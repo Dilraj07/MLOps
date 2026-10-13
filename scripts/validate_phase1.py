@@ -106,7 +106,10 @@ def main():
         ("dvc.yaml", "DVC pipeline specification"),
         ("reports/drift_benchmark.csv", "Drift & fault monitoring benchmark"),
         ("reports/gate_audit.json", "Safety promotion gate audit log"),
-        ("configs/descriptors/unseen_supercapacitor_buffer.yaml", "Zero-shot asset descriptor schema")
+        ("configs/descriptors/unseen_supercapacitor_buffer.yaml", "Zero-shot asset descriptor schema"),
+        (".github/workflows/ci.yml", "GitHub Actions Cloud CI/CD workflow"),
+        ("Dockerfile", "Production Docker container"),
+        ("Makefile", "Headless MLOps automation Makefile")
     ]
     for fpath, desc in key_artifacts:
         total_tests += 1

@@ -1,13 +1,15 @@
 # Explainable RL Controller for Flexible Energy Assets in Buildings
 
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
+[![CI/CD Pipeline](https://github.com/Dilraj07/MLPOS/actions/workflows/ci.yml/badge.svg)](https://github.com/Dilraj07/MLPOS/actions)
+[![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](Dockerfile)
 [![CityLearn 3.0.2](https://img.shields.io/badge/citylearn-3.0.2-green.svg)](https://github.com/citylearn-project/CityLearn)
 [![Stable-Baselines3 2.0.0](https://img.shields.io/badge/stable--baselines3-2.0.0-orange.svg)](https://stable-baselines3.readthedocs.io/)
 [![DVC Versioned](https://img.shields.io/badge/data-DVC--tracked-9cf.svg)](https://dvc.org/)
 [![MLflow Tracked](https://img.shields.io/badge/experiments-MLflow-0194E2.svg)](https://mlflow.org/)
 
 **Phase 1 Deliverable: Development, Baselines, and Reproducibility**  
-*Repo & Notebook ready for local execution and Kaggle Notebook deployment.*
+*Production MLOps architecture featuring GitHub Actions Cloud CI/CD, Docker containerization, DVC data versioning, MLflow Model Registry, and Kaggle Cloud execution.*
 
 ---
 
