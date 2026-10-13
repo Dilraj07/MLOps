@@ -1,5 +1,5 @@
 # Phase 1 – Initial Evaluation (auto-generated)
-- **Generated:** 2026-10-13 15:09 · **Git Commit:** `4ff03f5`
+- **Generated:** 2026-10-13 15:18 · **Git Commit:** `7146a4e`
 - **Environment:** Python 3.11, CityLearn 3.0.2, Stable-Baselines3 2.0.0, MLflow
 
 KPIs are CityLearn ratios versus the no-control run on the same held-out test window: **1.0 = no control, lower is better, >1.0 is worse**.
