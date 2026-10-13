@@ -23,3 +23,24 @@ stages:
       md5: 31fb26b5df4f52d5069a873a30492286.dir
       size: 545000
       nfiles: 10
+  eda:
+    cmd: python -m src.rle.eda
+    deps:
+    - path: data/raw/citylearn_challenge_2023_phase_1
+      hash: md5
+      md5: 31fb26b5df4f52d5069a873a30492286.dir
+      size: 545000
+      nfiles: 10
+    - path: src/rle/eda.py
+      hash: md5
+      md5: d82bc9d74a5c8f7e6adb12acfcfba44a
+      size: 9724
+    outs:
+    - path: reports/eda/EDA_SUMMARY.md
+      hash: md5
+      md5: 325ab8f484afce577084f5ee580aef75
+      size: 2582
+    - path: reports/eda/smoke_2023_quality.csv
+      hash: md5
+      md5: 98cf88e1de0192f8ff6f40ebf948b475
+      size: 920
