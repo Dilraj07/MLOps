@@ -103,7 +103,10 @@ def main():
         ("README.md", "Project README"),
         ("notebooks/kaggle_phase1_run.ipynb", "Kaggle submission notebook"),
         ("notebooks/01_eda.ipynb", "Interactive EDA notebook"),
-        ("dvc.yaml", "DVC pipeline specification")
+        ("dvc.yaml", "DVC pipeline specification"),
+        ("reports/drift_benchmark.csv", "Drift & fault monitoring benchmark"),
+        ("reports/gate_audit.json", "Safety promotion gate audit log"),
+        ("configs/descriptors/unseen_supercapacitor_buffer.yaml", "Zero-shot asset descriptor schema")
     ]
     for fpath, desc in key_artifacts:
         total_tests += 1

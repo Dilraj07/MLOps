@@ -1,0 +1,10 @@
+asset_id: commercial_chiller_50kw
+family: cooling_device
+capacity: 50.0
+power_limit: 50.0
+efficiency: 0.94
+action_type: continuous
+action_min: 0.0
+action_max: 1.0
+service_requirement: null
+notes: Commercial variable-speed HVAC chiller

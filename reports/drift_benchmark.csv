@@ -1,0 +1,4 @@
+experiment,feature,overall_PSI,KS_statistic,p_value,detection_delay_hours,false_alarms_per_month,alarm_triggered
+Clean (Benign Season),outdoor_dry_bulb_temperature,0.258,0.149,0.0,0,672.0,True
+Sensor Drift (+5C Bias),outdoor_dry_bulb_temperature,1.768,0.319,0.0,0,547.2,True
+Sensor Stuck (Frozen Temp),indoor_dry_bulb_temperature,0.932,0.308,0.0,0,653.54,True

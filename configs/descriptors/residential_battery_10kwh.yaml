@@ -1,0 +1,10 @@
+asset_id: residential_battery_10kwh
+family: electrical_storage
+capacity: 10.0
+power_limit: 5.0
+efficiency: 0.92
+action_type: continuous
+action_min: -1.0
+action_max: 1.0
+service_requirement: null
+notes: Residential Lithium Iron Phosphate battery

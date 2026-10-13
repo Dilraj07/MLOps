@@ -1,0 +1,52 @@
+[
+  {
+    "candidate_id": "forecaster_hist_gbm_v1",
+    "decision": "PASS",
+    "violations": [],
+    "kpis_evaluated": {
+      "cost": 1.0,
+      "daily_peak": 1.0,
+      "discomfort_cold": 0.0,
+      "unserved_energy": 0.0
+    },
+    "timestamp": 1791902644.5029738,
+    "promoted": true,
+    "current_production": "forecaster_hist_gbm_v1"
+  },
+  {
+    "candidate_id": "tou_rbc_v1",
+    "decision": "PASS",
+    "violations": [],
+    "kpis_evaluated": {
+      "cost": 0.489,
+      "daily_peak": 0.691,
+      "discomfort_cold": 0.0,
+      "unserved_energy": 0.0
+    },
+    "timestamp": 1791902644.5311997,
+    "promoted": true,
+    "current_production": "tou_rbc_v1"
+  },
+  {
+    "candidate_id": "degraded_agent_v1",
+    "decision": "FAIL",
+    "violations": [
+      "Cost ratio 1.150 exceeds threshold 1.050",
+      "Daily peak ratio 1.300 exceeds threshold 1.050",
+      "Thermal discomfort 0.080 exceeds threshold 0.000"
+    ],
+    "kpis_evaluated": {
+      "cost": 1.15,
+      "daily_peak": 1.3,
+      "discomfort_cold": 0.08,
+      "unserved_energy": 0.0
+    },
+    "timestamp": 1791902644.5512576,
+    "promoted": false
+  },
+  {
+    "status": "ROLLBACK_SUCCESSFUL",
+    "active_production": "forecaster_hist_gbm_v1",
+    "rolled_back_from": "tou_rbc_v1"
+  }
+]

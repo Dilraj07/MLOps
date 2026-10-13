@@ -1,0 +1,37 @@
+{
+  "production": {
+    "model_id": "forecaster_hist_gbm_v1",
+    "kpis": {
+      "cost": 1.0,
+      "daily_peak": 1.0,
+      "discomfort_cold": 0.0,
+      "unserved_energy": 0.0
+    },
+    "promoted_at": 1791902644.5291975,
+    "previous_production": null
+  },
+  "history": [
+    {
+      "model_id": "forecaster_hist_gbm_v1",
+      "kpis": {
+        "cost": 1.0,
+        "daily_peak": 1.0,
+        "discomfort_cold": 0.0,
+        "unserved_energy": 0.0
+      },
+      "promoted_at": 1791902644.5291975,
+      "previous_production": null
+    },
+    {
+      "model_id": "tou_rbc_v1",
+      "kpis": {
+        "cost": 0.489,
+        "daily_peak": 0.691,
+        "discomfort_cold": 0.0,
+        "unserved_energy": 0.0
+      },
+      "promoted_at": 1791902644.5492594,
+      "previous_production": "forecaster_hist_gbm_v1"
+    }
+  ]
+}

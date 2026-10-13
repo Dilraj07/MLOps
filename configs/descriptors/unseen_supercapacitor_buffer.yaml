@@ -1,0 +1,10 @@
+asset_id: unseen_supercapacitor_buffer
+family: supercapacitor_buffer
+capacity: 2.5
+power_limit: 15.0
+efficiency: 0.98
+action_type: continuous
+action_min: -1.0
+action_max: 1.0
+service_requirement: null
+notes: Unseen fast-response supercapacitor frequency buffer (held-out test asset)

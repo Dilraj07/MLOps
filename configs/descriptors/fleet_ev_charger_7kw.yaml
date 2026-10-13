@@ -1,0 +1,10 @@
+asset_id: fleet_ev_charger_7kw
+family: electric_vehicle_storage
+capacity: 60.0
+power_limit: 7.4
+efficiency: 0.95
+action_type: continuous
+action_min: 0.0
+action_max: 1.0
+service_requirement: 0.85
+notes: Smart Level-2 EV fleet charger with departure SOC constraint
