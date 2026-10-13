@@ -47,6 +47,7 @@ models/*.pt
 models/*.pth
 models/*.joblib
 !models/.gitkeep
+phase1_presentation_assets.zip
 
 # MLflow
 mlruns/
