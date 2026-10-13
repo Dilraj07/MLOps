@@ -1,0 +1,25 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python scripts/fetch_data.py
+    deps:
+    - path: scripts/fetch_data.py
+      hash: md5
+      md5: 0431fb90626736a197c3b2ab59e8bd56
+      size: 3244
+    outs:
+    - path: data/raw/citylearn_challenge_2020_climate_zone_1
+      hash: md5
+      md5: d64903a8c86df451f1680ccb0e395f29.dir
+      size: 4727453
+      nfiles: 12
+    - path: data/raw/citylearn_challenge_2022_phase_all_plus_evs
+      hash: md5
+      md5: 7b45e560d0c28ddb7a0e29883f523afe.dir
+      size: 13077248
+      nfiles: 31
+    - path: data/raw/citylearn_challenge_2023_phase_1
+      hash: md5
+      md5: 31fb26b5df4f52d5069a873a30492286.dir
+      size: 545000
+      nfiles: 10
