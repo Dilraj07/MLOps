@@ -1,0 +1,13 @@
+column,count,missing,missing_pct,mean,std,min,max
+month,78840,0,0.0,6.526,3.448,1.0,12.0
+hour,78840,0,0.0,12.5,6.922,1.0,24.0
+day_type,78840,0,0.0,3.992,2.003,1.0,7.0
+daylight_savings_status,78840,0,0.0,0.655,0.475,0.0,1.0
+indoor_dry_bulb_temperature,78840,0,0.0,22.273,1.449,16.51,28.69
+average_unmet_cooling_setpoint_difference,78840,0,0.0,0.039,0.18,0.0,2.51
+indoor_relative_humidity,78840,0,0.0,41.256,14.347,7.89,90.61
+non_shiftable_load,78840,0,0.0,11.042,8.494,0.36,70.91
+dhw_demand,78840,0,0.0,2.763,4.054,0.0,44.04
+cooling_demand,78840,0,0.0,20.791,35.229,0.0,324.15
+heating_demand,78840,0,0.0,0.0,0.0,0.0,0.0
+solar_generation,78840,0,0.0,67.887,164.317,0.0,818.656

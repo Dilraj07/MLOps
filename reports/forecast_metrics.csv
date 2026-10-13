@@ -1,0 +1,9 @@
+scenario,model,MAE,RMSE,nMAE
+hvac_cz1,persistence,49.7053,84.3806,0.398
+hvac_cz1,seasonal_naive,77.4081,143.7691,0.62
+hvac_cz1,ridge,36.1321,50.3043,0.289
+hvac_cz1,hist_gbm,16.8717,28.6519,0.135
+ev_2022,persistence,74.9343,121.0761,0.295
+ev_2022,seasonal_naive,48.7293,125.036,0.192
+ev_2022,ridge,46.3385,85.5193,0.183
+ev_2022,hist_gbm,30.3,68.3527,0.119

@@ -1,0 +1,9 @@
+file,rows,unconnected_count,connected_idle_count,charging_count
+charger_10_1.csv,35807,23426,1987,10394
+charger_12_1.csv,35807,23423,3248,9136
+charger_15_1.csv,35807,23555,2094,10158
+charger_15_2.csv,35807,23539,2143,10125
+charger_1_1.csv,9527,6279,529,2719
+charger_4_1.csv,9527,6619,533,2375
+charger_5_1.csv,35807,23534,2512,9761
+charger_7_1.csv,35807,23591,3039,9177

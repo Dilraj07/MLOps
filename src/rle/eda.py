@@ -1,0 +1,200 @@
+"""
+Exploratory Data Analysis (EDA) module for CityLearn Phase 1 scenarios.
+Performs data quality audits, calculates load/solar correlations,
+daily/weekly profile aggregations, EV charger connection patterns,
+and generates EDA figures and markdown summary.
+"""
+import os
+import glob
+import json
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from src.rle.common import SCENARIO_DATASET_MAP, resolve_dataset_path
+
+def audit_dataset_quality(data_dir: str, sname: str, out_dir: str) -> pd.DataFrame:
+    """Audit data quality (missing counts, min, max, std) across building CSVs."""
+    b_files = sorted(glob.glob(os.path.join(data_dir, "Building_*.csv")))
+    frames = []
+    for f in b_files:
+        df = pd.read_csv(f)
+        frames.append(df)
+
+    if not frames:
+        return pd.DataFrame()
+
+    concat_df = pd.concat(frames, ignore_index=True)
+    stats = []
+    for col in concat_df.columns:
+        s = concat_df[col]
+        missing = int(s.isna().sum())
+        stats.append({
+            "column": col,
+            "count": int(s.count()),
+            "missing": missing,
+            "missing_pct": round(missing / len(concat_df) * 100, 2),
+            "mean": round(float(s.mean()), 3) if np.issubdtype(s.dtype, np.number) else None,
+            "std": round(float(s.std()), 3) if np.issubdtype(s.dtype, np.number) else None,
+            "min": round(float(s.min()), 3) if np.issubdtype(s.dtype, np.number) else None,
+            "max": round(float(s.max()), 3) if np.issubdtype(s.dtype, np.number) else None,
+        })
+
+    q_df = pd.DataFrame(stats)
+    q_csv = os.path.join(out_dir, f"{sname}_quality.csv")
+    q_df.to_csv(q_csv, index=False)
+    return q_df
+
+def plot_daily_profiles(data_dir: str, sname: str, out_dir: str):
+    """Plot hourly 24h mean profiles for load and solar generation."""
+    b1_path = os.path.join(data_dir, "Building_1.csv")
+    if not os.path.exists(b1_path):
+        return
+    df = pd.read_csv(b1_path)
+    if "hour" not in df.columns:
+        return
+
+    plt.figure(figsize=(9, 4.5))
+    hourly = df.groupby("hour").mean(numeric_only=True)
+
+    if "non_shiftable_load" in hourly.columns:
+        plt.plot(hourly.index, hourly["non_shiftable_load"], label="Non-shiftable load (kWh)", color="#2b5c8f", lw=2)
+    if "cooling_demand" in hourly.columns:
+        plt.plot(hourly.index, hourly["cooling_demand"], label="Cooling demand (kWh)", color="#00a896", lw=2)
+    if "solar_generation" in hourly.columns:
+        plt.plot(hourly.index, hourly["solar_generation"], label="Solar generation (kWh)", color="#f4a261", lw=2, linestyle="--")
+
+    plt.title(f"24-Hour Mean Energy Profiles: {sname} (Building 1)", fontsize=12, pad=10)
+    plt.xlabel("Hour of Day (0-23)")
+    plt.ylabel("Energy (kWh)")
+    plt.grid(True, alpha=0.3)
+    plt.legend(frameon=True)
+    plt.tight_layout()
+
+    out_png = os.path.join(out_dir, f"{sname}_daily_profiles.png")
+    plt.savefig(out_png, dpi=120)
+    plt.close()
+
+def audit_ev_chargers(data_dir: str, sname: str, out_dir: str):
+    """Audit EV charger profiles handling varying sampling rates without index mismatch."""
+    charger_files = sorted(glob.glob(os.path.join(data_dir, "charger_*.csv")))
+    if not charger_files:
+        return None
+
+    c_summary = []
+    for f in charger_files:
+        fname = os.path.basename(f)
+        cdf = pd.read_csv(f)
+        if "electric_vehicle_charger_state" in cdf.columns:
+            st = cdf["electric_vehicle_charger_state"].value_counts().to_dict()
+            c_summary.append({
+                "file": fname,
+                "rows": len(cdf),
+                "unconnected_count": st.get(1, 0),
+                "connected_idle_count": st.get(2, 0),
+                "charging_count": st.get(3, 0),
+            })
+    return pd.DataFrame(c_summary)
+
+def generate_eda_summary(summaries: dict, out_dir: str):
+    """Generate comprehensive EDA_SUMMARY.md report."""
+    md_lines = [
+        "# EDA summary (auto-generated)\n",
+        "Exploratory Data Analysis across Phase 1 CityLearn scenarios.\n"
+    ]
+
+    for sname, info in summaries.items():
+        md_lines.append(f"## {sname} (`{info['dataset']}`)")
+        md_lines.append(f"- **Buildings:** {info['buildings_count']} | **Steps:** {info['steps']} hourly steps")
+        md_lines.append(f"- **Data Quality:** Missing values in building core loads: {info.get('missing_core', 0)}")
+        md_lines.append(f"- **Peak Hour:** Load peaks at hour {info.get('peak_load_hour', 'N/A')}; Solar peaks at hour {info.get('peak_solar_hour', 'N/A')}")
+        md_lines.append(f"- **Load/Solar Correlation:** {info.get('load_solar_corr', 'N/A'):+.2f}")
+        md_lines.append(f"- **Carbon Intensity:** {info.get('carbon_info', 'N/A')}")
+        md_lines.append(f"- **Tariff Structure:** {info.get('tariff_info', 'N/A')}\n")
+
+    summary_md = os.path.join(out_dir, "EDA_SUMMARY.md")
+    with open(summary_md, "w", encoding="utf-8") as f:
+        f.write("\n".join(md_lines))
+    print(f"EDA Summary markdown written to {summary_md}")
+
+def main():
+    print("Running exploratory data analysis...")
+    out_dir = os.path.join("reports", "eda")
+    os.makedirs(out_dir, exist_ok=True)
+
+    eda_results = {}
+
+    for sname, dname in SCENARIO_DATASET_MAP.items():
+        data_dir = resolve_dataset_path(sname)
+        if not os.path.exists(data_dir):
+            continue
+
+        # 1. Quality audit
+        q_df = audit_dataset_quality(data_dir, sname, out_dir)
+
+        # 2. Daily profiles plot
+        plot_daily_profiles(data_dir, sname, out_dir)
+
+        # 3. Read Building 1 for correlation and peaks
+        b1_file = os.path.join(data_dir, "Building_1.csv")
+        corr = 0.0
+        peak_h = 12
+        solar_h = 12
+        steps = 0
+        if os.path.exists(b1_file):
+            b1 = pd.read_csv(b1_file)
+            steps = len(b1)
+            if "solar_generation" in b1.columns and "non_shiftable_load" in b1.columns:
+                corr = float(b1["solar_generation"].corr(b1["non_shiftable_load"]))
+                h_grp = b1.groupby("hour").mean(numeric_only=True)
+                if "non_shiftable_load" in h_grp.columns:
+                    peak_h = int(h_grp["non_shiftable_load"].idxmax())
+                if "solar_generation" in h_grp.columns:
+                    solar_h = int(h_grp["solar_generation"].idxmax())
+
+        # Carbon info
+        c_file = os.path.join(data_dir, "carbon_intensity.csv")
+        carbon_info = "Not provided"
+        if os.path.exists(c_file):
+            cdf = pd.read_csv(c_file)
+            if "carbon_intensity" in cdf.columns:
+                p10 = cdf["carbon_intensity"].quantile(0.10)
+                p90 = cdf["carbon_intensity"].quantile(0.90)
+                carbon_info = f"p10/p90: {p10:.3f} / {p90:.3f} kgCO2/kWh"
+
+        # Pricing info
+        p_file = os.path.join(data_dir, "pricing.csv")
+        tariff_info = "Flat / no dynamic tariff in dataset (carbon/peak metrics prioritized)"
+        if os.path.exists(p_file):
+            pdf = pd.read_csv(p_file)
+            if "electricity_pricing" in pdf.columns:
+                p10 = pdf["electricity_pricing"].quantile(0.10)
+                p90 = pdf["electricity_pricing"].quantile(0.90)
+                spread = p90 / p10 if p10 > 1e-5 else 1.0
+                tariff_info = f"p10/p90: {p10:.3f} / {p90:.3f} (spread {spread:.2f}x)"
+
+        b_count = len(glob.glob(os.path.join(data_dir, "Building_*.csv")))
+        eda_results[sname] = {
+            "dataset": dname,
+            "buildings_count": b_count,
+            "steps": steps,
+            "peak_load_hour": peak_h,
+            "peak_solar_hour": solar_h,
+            "load_solar_corr": corr,
+            "carbon_info": carbon_info,
+            "tariff_info": tariff_info,
+        }
+
+    # EV charger audit
+    ev_dir = resolve_dataset_path("ev_2022")
+    if os.path.exists(ev_dir):
+        ev_summary = audit_ev_chargers(ev_dir, "ev_2022", out_dir)
+        if ev_summary is not None:
+            ev_summary.to_csv(os.path.join(out_dir, "ev_chargers_summary.csv"), index=False)
+
+    generate_eda_summary(eda_results, out_dir)
+    print("EDA execution completed successfully.")
+
+if __name__ == "__main__":
+    main()

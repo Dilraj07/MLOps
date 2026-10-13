@@ -1,0 +1,100 @@
+scenarios:
+  smoke_2023:
+    dataset: citylearn_challenge_2023_phase_1
+    description: "CityLearn 2023 Phase 1 (3 buildings, 720 hours) - Smoke & rapid evaluation"
+    buildings_count: 3
+    assets:
+      - cooling_device
+      - dhw_storage
+      - electrical_storage
+      - pv
+    actions:
+      - cooling_device
+      - dhw_storage
+      - electrical_storage
+    has_pricing: true
+    has_carbon: true
+
+  hvac_cz1:
+    dataset: citylearn_challenge_2020_climate_zone_1
+    description: "Climate Zone 1 (9 buildings, 8760 hours) - Tropical / Hot Humid"
+    buildings_count: 9
+    assets:
+      - cooling_device
+      - cooling_storage
+      - dhw_storage
+      - electrical_storage
+      - pv
+    actions:
+      - cooling_storage
+      - dhw_storage
+      - electrical_storage
+    has_pricing: false
+    has_carbon: true
+
+  hvac_cz2:
+    dataset: citylearn_challenge_2020_climate_zone_2
+    description: "Climate Zone 2 (9 buildings, 8760 hours) - Mixed Humid"
+    buildings_count: 9
+    assets:
+      - cooling_device
+      - cooling_storage
+      - dhw_storage
+      - electrical_storage
+      - pv
+    actions:
+      - cooling_storage
+      - dhw_storage
+      - electrical_storage
+    has_pricing: false
+    has_carbon: true
+
+  hvac_cz3:
+    dataset: citylearn_challenge_2020_climate_zone_3
+    description: "Climate Zone 3 (9 buildings, 8760 hours) - Hot Dry"
+    buildings_count: 9
+    assets:
+      - cooling_device
+      - cooling_storage
+      - dhw_storage
+      - electrical_storage
+      - pv
+    actions:
+      - cooling_storage
+      - dhw_storage
+      - electrical_storage
+    has_pricing: false
+    has_carbon: true
+
+  hvac_cz4:
+    dataset: citylearn_challenge_2020_climate_zone_4
+    description: "Climate Zone 4 (9 buildings, 8760 hours) - Marine / Mild"
+    buildings_count: 9
+    assets:
+      - cooling_device
+      - cooling_storage
+      - dhw_storage
+      - electrical_storage
+      - pv
+    actions:
+      - cooling_storage
+      - dhw_storage
+      - electrical_storage
+    has_pricing: false
+    has_carbon: true
+
+  ev_2022:
+    dataset: citylearn_challenge_2022_phase_all_plus_evs
+    description: "CityLearn 2022 All Plus EVs (17 buildings, 8760 hours) - Battery, EV Chargers & Appliances"
+    buildings_count: 17
+    assets:
+      - electrical_storage
+      - pv
+      - electric_vehicle_charger
+      - deferrable_appliance
+    actions:
+      - electrical_storage
+      - electric_vehicle_storage
+      - deferrable_appliance
+    has_pricing: true
+    has_carbon: true

@@ -1,0 +1,58 @@
+fast_mode: true
+
+seeds:
+  - 0
+
+sac:
+  train_timesteps_fast: 1500
+  train_timesteps_full: 50000
+  learning_rate: 0.0003
+  buffer_size: 50000
+  batch_size: 256
+  tau: 0.005
+  gamma: 0.99
+
+forecast:
+  models:
+    - persistence
+    - seasonal_naive
+    - ridge
+    - hist_gbm
+
+scenarios:
+  smoke_2023:
+    dataset: citylearn_challenge_2023_phase_1
+    train_start: 0
+    train_end: 480
+    test_start: 480
+    test_end: 720
+  hvac_cz1:
+    dataset: citylearn_challenge_2020_climate_zone_1
+    train_start: 0
+    train_end: 6000
+    test_start: 6000
+    test_end: 8760
+  hvac_cz2:
+    dataset: citylearn_challenge_2020_climate_zone_2
+    train_start: 0
+    train_end: 6000
+    test_start: 6000
+    test_end: 8760
+  hvac_cz3:
+    dataset: citylearn_challenge_2020_climate_zone_3
+    train_start: 0
+    train_end: 6000
+    test_start: 6000
+    test_end: 8760
+  hvac_cz4:
+    dataset: citylearn_challenge_2020_climate_zone_4
+    train_start: 0
+    train_end: 6000
+    test_start: 6000
+    test_end: 8760
+  ev_2022:
+    dataset: citylearn_challenge_2022_phase_all_plus_evs
+    train_start: 0
+    train_end: 6000
+    test_start: 6000
+    test_end: 8760

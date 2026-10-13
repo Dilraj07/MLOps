@@ -1,0 +1,127 @@
+# Explainable RL Controller for Flexible Energy Assets in Buildings
+
+[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
+[![CityLearn 3.0.2](https://img.shields.io/badge/citylearn-3.0.2-green.svg)](https://github.com/citylearn-project/CityLearn)
+[![Stable-Baselines3 2.0.0](https://img.shields.io/badge/stable--baselines3-2.0.0-orange.svg)](https://stable-baselines3.readthedocs.io/)
+[![DVC Versioned](https://img.shields.io/badge/data-DVC--tracked-9cf.svg)](https://dvc.org/)
+[![MLflow Tracked](https://img.shields.io/badge/experiments-MLflow-0194E2.svg)](https://mlflow.org/)
+
+**Phase 1 Deliverable: Development, Baselines, and Reproducibility**  
+*Repo & Notebook ready for local execution and Kaggle Notebook deployment.*
+
+---
+
+## 1. Executive Summary & Findings
+
+This project develops an explainable reinforcement learning controller to coordinate flexible building energy assets (HVAC, thermal energy storage, electrical batteries, and EV chargers) to minimize electricity costs, reduce grid carbon emissions, and shave peak demand without sacrificing occupant comfort.
+
+### Key Phase 1 Architectural Findings
+1. **Scenario Unification (HVAC vs. EV):** No single CityLearn dataset bundles HVAC and EV charging together. Phase 1 evaluates two complementary scenarios under a unified interface:
+   - **S1 (HVAC Scenario):** `citylearn_challenge_2023_phase_1` (3 buildings, 720 hours) and `2020_climate_zone_1-4` (9 buildings each, 8,760 hours multi-climate tests) featuring heat pump cooling devices, DHW storage tanks, and battery storage.
+   - **S2 (EV Scenario):** `citylearn_challenge_2022_phase_all_plus_evs` (17 buildings, 8,760 hours) featuring stationary batteries, solar PV, EV chargers, and deferrable appliances.
+2. **Environment & Dependency Compatibility:** Strict pinning ensures zero dependency conflicts on Python 3.11: `citylearn==3.0.2`, `gymnasium==0.28.1`, `numpy==1.26.4`, `scikit-learn==1.2.2`, `stable-baselines3==2.0.0`, `mlflow>=3.0.0`, `dvc>=3.50.0`, `sqlalchemy>=2.0.30,<2.1`.
+3. **Data Quality & Leakage Protection:** EV charger sessions operate with discrete arrival/departure states. Rolling lag features and observation normalizers strictly fit only on the training split to eliminate data leakage.
+
+---
+
+## 2. Phase 1 Deliverables Checklist
+
+- [x] **Git Repository Structure:** Modular structure (`src/rle/`, `configs/`, `scripts/`, `tests/`, `reports/`).
+- [x] **Dataset Acquisition & Catalog:** Direct reproducible fetcher (`scripts/fetch_data.py`), documented in [`DATASETS.md`](DATASETS.md).
+- [x] **DVC Dataset Versioning:** Tracked raw and processed artifacts with stage pipeline (`dvc.yaml`).
+- [x] **Exploratory Data Analysis (EDA):** Automated data quality audits, correlation analysis, and 24-hour profile figures ([`reports/eda/`](reports/eda/)).
+- [x] **Feature Engineering:** Strict non-leaking scalers, temporal cyclical encodings, lag and net load features ([`configs/features.yaml`](configs/features.yaml)).
+- [x] **Baseline Models:**
+  - Standard reference: `NoControlAgent` (normalized ratio = 1.0)
+  - Rule-based controllers: `BasicRBC` and adaptive `TimeOfUseRBC`
+  - Load forecasting: Persistence, Seasonal Naive, Ridge, and HistGradientBoostingRegressor
+  - Reinforcement learning: Untrained-to-trained Soft Actor-Critic (SAC) smoke baseline
+- [x] **MLflow Experiment Tracking:** SQLite tracking backend logging params, metrics, and KPI artifacts.
+- [x] **Evaluation Summary:** Auto-generated KPI tables in [`reports/PHASE1_EVALUATION.md`](reports/PHASE1_EVALUATION.md).
+- [x] **Kaggle Deployment:** Self-contained executable notebook (`notebooks/kaggle_phase1_run.ipynb`) and compute guide ([`RUNBOOK_KAGGLE.md`](RUNBOOK_KAGGLE.md)).
+
+---
+
+## 3. Repository Structure
+
+```
+rl-energy-controller/
+├── configs/
+│   ├── features.yaml                # Feature registry (named signals for Phase 2 XAI)
+│   └── scenarios.yaml               # Scenario specifications, building counts & assets
+├── data/
+│   ├── raw/                         # Raw CityLearn CSVs (DVC-tracked)
+│   └── processed/                   # Engineered feature tables
+├── notebooks/
+│   ├── 01_eda.ipynb                 # Interactive data exploration notebook
+│   └── kaggle_phase1_run.ipynb      # Complete ready-to-run Kaggle submission notebook
+├── reports/
+│   ├── PHASE1_EVALUATION.md         # Final KPI comparison report
+│   ├── baseline_kpis.csv            # Detailed district KPI metrics
+│   ├── forecast_metrics.csv         # Load forecasting benchmark metrics
+│   └── eda/
+│       ├── EDA_SUMMARY.md           # EDA narrative & quality audit summary
+│       └── *_daily_profiles.png     # 24-hour mean profile figures
+├── scripts/
+│   ├── fetch_data.py                # Direct dataset fetcher from GitHub
+│   ├── setup_env.sh / .bat          # Pinned environment setup
+│   ├── init_repo.sh / .bat          # Git & DVC initialisation
+│   └── run_all.sh / .bat            # End-to-end pipeline runner
+├── src/rle/
+│   ├── __init__.py
+│   ├── common.py                    # Environment factory, KPI parser, MLflow
+│   ├── features.py                  # Feature engineering & strict scaler
+│   ├── build_features.py            # Feature pipeline CLI
+│   ├── agents.py                    # NoControl, BasicRBC, TimeOfUseRBC
+│   ├── forecast.py                  # Load forecasting baselines
+│   ├── run_baselines.py             # Simulation baselines & SAC RL runner
+│   ├── eda.py                       # Automated EDA & figures
+│   └── report.py                    # Markdown report compiler
+├── tests/
+│   ├── conftest.py                  # Test fixtures
+│   ├── test_features.py             # Cyclical encoding & leakage unit tests
+│   └── test_env_smoke.py            # Environment stepping & KPI smoke tests
+├── dvc.yaml, params.yaml            # DVC pipeline stages and parameters
+├── pyproject.toml, requirements.lock# Pinned dependencies
+├── DATASETS.md                      # Dataset provenance and catalog
+├── RUNBOOK_KAGGLE.md                # Kaggle execution specifications & limits
+└── README.md                        # Documentation
+```
+
+---
+
+## 4. Quickstart: Reproducing Locally
+
+### Linux / macOS / WSL
+```bash
+# 1. Setup environment and install pinned dependencies
+bash scripts/setup_env.sh
+
+# 2. Run the full pipeline end-to-end (fast mode)
+bash scripts/run_all.sh
+```
+
+### Windows (PowerShell / Command Prompt)
+```cmd
+# 1. Setup environment
+scripts\setup_env.bat
+
+# 2. Run the full pipeline end-to-end
+scripts\run_all.bat
+```
+
+To run with full SAC training timesteps (e.g. 50,000 steps), set `P1_FAST=0`:
+```bash
+P1_FAST=0 bash scripts/run_all.sh
+```
+
+---
+
+## 5. Running on Kaggle
+
+The pipeline is pre-packaged and verified to run in under 4 minutes on Kaggle CPU/GPU kernels.
+1. Open [Kaggle Notebooks](https://www.kaggle.com/code).
+2. Click **File -> Import Notebook** and upload `notebooks/kaggle_phase1_run.ipynb`.
+3. In the sidebar, ensure **Internet is ON**.
+4. Click **Run All**.
+5. See [`RUNBOOK_KAGGLE.md`](RUNBOOK_KAGGLE.md) for detailed performance metrics, memory footprints, and troubleshooting.

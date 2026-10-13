@@ -1,0 +1,112 @@
+# Feature Registry for Explainable RL Controller
+features:
+  temporal:
+    - name: hour_sin
+      description: "Sine transform of hour of day [0..23]"
+      type: continuous
+      range: [-1.0, 1.0]
+    - name: hour_cos
+      description: "Cosine transform of hour of day [0..23]"
+      type: continuous
+      range: [-1.0, 1.0]
+    - name: day_type
+      description: "Day category (1=weekday, 2=weekend, 3=holiday)"
+      type: categorical
+    - name: month_sin
+      description: "Sine transform of month [1..12]"
+      type: continuous
+      range: [-1.0, 1.0]
+    - name: month_cos
+      description: "Cosine transform of month [1..12]"
+      type: continuous
+      range: [-1.0, 1.0]
+
+  grid_signals:
+    - name: electricity_pricing
+      description: "Current electricity tariff (currency / kWh)"
+      type: continuous
+    - name: electricity_pricing_predicted_1
+      description: "1-hour ahead predicted electricity tariff"
+      type: continuous
+    - name: electricity_pricing_predicted_2
+      description: "2-hour ahead predicted electricity tariff"
+      type: continuous
+    - name: electricity_pricing_predicted_3
+      description: "3-hour ahead predicted electricity tariff"
+      type: continuous
+    - name: carbon_intensity
+      description: "Current grid carbon emissions intensity (kg CO2 / kWh)"
+      type: continuous
+
+  weather:
+    - name: outdoor_dry_bulb_temperature
+      description: "Current outdoor temperature (deg C)"
+      type: continuous
+    - name: outdoor_relative_humidity
+      description: "Current outdoor relative humidity (%)"
+      type: continuous
+    - name: direct_solar_irradiance
+      description: "Direct beam solar irradiance (W/m2)"
+      type: continuous
+    - name: diffuse_solar_irradiance
+      description: "Diffuse solar irradiance (W/m2)"
+      type: continuous
+    - name: solar_generation
+      description: "Building rooftop PV generation (kWh)"
+      type: continuous
+
+  building_state:
+    - name: non_shiftable_load
+      description: "Base electrical non-shiftable load (kWh)"
+      type: continuous
+    - name: cooling_demand
+      description: "Sensible and latent cooling demand (kWh)"
+      type: continuous
+    - name: dhw_demand
+      description: "Domestic hot water energy demand (kWh)"
+      type: continuous
+    - name: indoor_dry_bulb_temperature
+      description: "Current indoor dry bulb temperature (deg C)"
+      type: continuous
+    - name: average_unmet_cooling_setpoint_difference
+      description: "Deviation from thermostat cooling setpoint (deg C)"
+      type: continuous
+
+  asset_state:
+    - name: electrical_storage_soc
+      description: "Battery state of charge [0..1]"
+      type: continuous
+      range: [0.0, 1.0]
+    - name: cooling_storage_soc
+      description: "Chilled water / thermal cooling storage state of charge [0..1]"
+      type: continuous
+      range: [0.0, 1.0]
+    - name: dhw_storage_soc
+      description: "DHW storage tank state of charge [0..1]"
+      type: continuous
+      range: [0.0, 1.0]
+    - name: ev_charger_state
+      description: "EV charger connection status (1=disconnected, 2=connected idle, 3=charging)"
+      type: categorical
+    - name: ev_required_soc_departure
+      description: "Target EV battery state of charge required at departure"
+      type: continuous
+
+  derived:
+    - name: net_load
+      description: "Total building load minus solar generation (kWh)"
+      type: continuous
+    - name: load_lag_1
+      description: "Building net load 1 hour prior (kWh)"
+      type: continuous
+    - name: load_lag_24
+      description: "Building net load 24 hours prior (kWh)"
+      type: continuous
+    - name: rolling_peak_24h
+      description: "Max net load over the trailing 24 hours (kWh)"
+      type: continuous
+
+normalization:
+  method: standard
+  fit_on: train_split_only
+  clip_range: [-5.0, 5.0]

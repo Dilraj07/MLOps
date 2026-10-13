@@ -1,0 +1,85 @@
+"""
+Report generation script: compiles baseline simulation evaluation KPIs
+and load forecasting metrics into reports/PHASE1_EVALUATION.md.
+"""
+import os
+import subprocess
+import pandas as pd
+from datetime import datetime
+
+def get_git_commit() -> str:
+    try:
+        res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+        return res.stdout.strip() if res.returncode == 0 else "initial"
+    except Exception:
+        return "initial"
+
+def generate_evaluation_report(
+    kpi_csv_path: str = "reports/baseline_kpis.csv",
+    forecast_csv_path: str = "reports/forecast_metrics.csv",
+    out_md_path: str = "reports/PHASE1_EVALUATION.md"
+):
+    commit = get_git_commit()
+    date_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    md_lines = [
+        "# Phase 1 – Initial Evaluation (auto-generated)",
+        f"- **Generated:** {date_str} · **Git Commit:** `{commit}`",
+        "- **Environment:** Python 3.11, CityLearn 3.0.2, Stable-Baselines3 2.0.0, MLflow",
+        "",
+        "KPIs are CityLearn ratios versus the no-control run on the same held-out test window: **1.0 = no control, lower is better, >1.0 is worse**.",
+        "Thermal discomfort and unserved energy are absolute penalties (0 = no violation).",
+        "Rule-based agents and SAC are evaluated on the exact same test window; SAC trains solely on the earlier train window.",
+        ""
+    ]
+
+    # Baseline tables per scenario
+    if os.path.exists(kpi_csv_path):
+        df_kpi = pd.read_csv(kpi_csv_path)
+        for sname, grp in df_kpi.groupby("scenario"):
+            md_lines.append(f"## {sname}")
+            md_lines.append("| agent | seeds | cost | carbon | daily peak | all-time peak | 1-load factor | cold disc. | hot disc. | unserved |")
+            md_lines.append("|---|---|---|---|---|---|---|---|---|---|")
+            for _, r in grp.iterrows():
+                agent = r.get("agent", "unknown")
+                seeds = r.get("seeds", 1)
+                cost = f"{r.get('cost_total', 1.0):.3f}"
+                carb = f"{r.get('carbon_emissions_total', 1.0):.3f}"
+                dpeak = f"{r.get('daily_peak_average', 1.0):.3f}"
+                apeak = f"{r.get('all_time_peak_average', 1.0):.3f}"
+                lf = f"{r.get('one_minus_load_factor_average', 1.0):.3f}"
+                cdisc = f"{r.get('discomfort_cold', 0.0):.3f}"
+                hdisc = f"{r.get('discomfort_hot', 0.0):.3f}"
+                uns = f"{r.get('unserved_energy', 0.0):.3f}"
+                md_lines.append(f"| {agent} | {seeds} | {cost} | {carb} | {dpeak} | {apeak} | {lf} | {cdisc} | {hdisc} | {uns} |")
+            md_lines.append("")
+    else:
+        md_lines.append("*Baseline simulation KPIs pending execution.*\n")
+
+    # Forecasting baseline table
+    if os.path.exists(forecast_csv_path):
+        df_fc = pd.read_csv(forecast_csv_path)
+        md_lines.append("## Next-hour load forecasting baselines (test period)")
+        md_lines.append("| scenario | model | MAE (kWh) | RMSE (kWh) | normalised MAE |")
+        md_lines.append("|---|---|---|---|---|")
+        for _, r in df_fc.iterrows():
+            sc = r.get("scenario", "")
+            m = r.get("model", "")
+            mae = f"{r.get('MAE', 0.0):.4f}"
+            rmse = f"{r.get('RMSE', 0.0):.4f}"
+            nmae = f"{r.get('nMAE', 0.0):.3f}"
+            md_lines.append(f"| {sc} | {m} | {mae} | {rmse} | {nmae} |")
+        md_lines.append("")
+    else:
+        md_lines.append("*Load forecasting metrics pending execution.*\n")
+
+    os.makedirs(os.path.dirname(out_md_path), exist_ok=True)
+    with open(out_md_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(md_lines))
+    print(f"Evaluation report generated at {out_md_path}")
+
+def main():
+    generate_evaluation_report()
+
+if __name__ == "__main__":
+    main()
