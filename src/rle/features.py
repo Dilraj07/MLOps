@@ -3,8 +3,10 @@ Feature engineering and leakage-free observation processing for CityLearn enviro
 """
 import os
 from typing import Dict, List, Optional, Tuple, Union
+
 import numpy as np
 import pandas as pd
+
 
 def add_temporal_features(df: pd.DataFrame) -> pd.DataFrame:
     """Add cyclical sine/cosine encodings for hour and month, plus weekend flag."""

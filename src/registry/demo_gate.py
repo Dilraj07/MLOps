@@ -2,9 +2,11 @@
 Demonstrate model registry safety promotion gate, violation rejection, and rollback.
 Exports reports/gate_audit.json.
 """
-import os
 import json
+import os
+
 from src.registry.gate import PromotionGate
+
 
 def run_gate_demonstration():
     print("Running Model Registry & Promotion Gate Demonstration...")

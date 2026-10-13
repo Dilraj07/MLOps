@@ -3,9 +3,11 @@ Rule-based and baseline agents for CityLearn energy asset control.
 Includes NoControlAgent, BasicRBC, and a robust TimeOfUseRBC supporting both
 HVAC/thermal storage and EV/battery/appliance scenarios.
 """
-from typing import List, Mapping, Any, Optional
+from typing import Any, List, Mapping, Optional
+
 import numpy as np
 from citylearn.agents.base import BaselineAgent
+
 
 class NoControlAgent(BaselineAgent):
     """

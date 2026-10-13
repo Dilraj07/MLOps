@@ -4,15 +4,18 @@ Computes Permutation Feature Importance on held-out test splits to identify
 primary drivers of predictive performance, addressing Audit Section 3 findings.
 """
 import os
+
+import matplotlib
 import numpy as np
 import pandas as pd
-import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from sklearn.inspection import permutation_importance
 from sklearn.ensemble import HistGradientBoostingRegressor
-from src.rle.features import build_scenario_feature_table
+from sklearn.inspection import permutation_importance
+
 from src.rle.common import resolve_dataset_path
+from src.rle.features import build_scenario_feature_table
 
 FEATURE_COLS = [
     "hour_sin", "hour_cos", "month_sin", "month_cos", "is_weekend",

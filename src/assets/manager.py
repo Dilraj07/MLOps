@@ -1,11 +1,13 @@
 """
 Asset Manager for extracting descriptors from CityLearn schemas and onboarding new assets.
 """
-import os
 import json
+import os
 from typing import Dict, List, Optional
+
 from src.assets.schema import AssetDescriptor
 from src.rle.common import resolve_dataset_path
+
 
 def extract_scenario_descriptors(scenario_or_path: str) -> List[AssetDescriptor]:
     """Parse scenario schema.json and extract standard AssetDescriptors for active controllable assets."""

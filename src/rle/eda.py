@@ -4,16 +4,20 @@ Performs data quality audits, calculates load/solar correlations,
 daily/weekly profile aggregations, EV charger connection patterns,
 and generates EDA figures and markdown summary.
 """
-import os
 import glob
 import json
+import os
+
+import matplotlib
 import numpy as np
 import pandas as pd
-import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy import stats
-from src.rle.common import SCENARIO_DATASET_MAP, resolve_dataset_path, get_building_pv_nominal_power
+
+from src.rle.common import SCENARIO_DATASET_MAP, get_building_pv_nominal_power, resolve_dataset_path
+
 
 def audit_dataset_quality(data_dir: str, sname: str, out_dir: str) -> pd.DataFrame:
     """Audit data quality (missing counts, min, max, std) across building CSVs."""

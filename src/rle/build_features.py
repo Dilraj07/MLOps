@@ -4,10 +4,13 @@ verifies columns against features.yaml, and saves outputs to data/processed/.
 """
 import os
 import sys
-import yaml
+
 import pandas as pd
-from src.rle.features import build_scenario_feature_table
+import yaml
+
 from src.rle.common import SCENARIO_DATASET_MAP, resolve_dataset_path
+from src.rle.features import build_scenario_feature_table
+
 
 def main():
     print("Building engineered feature tables...")

@@ -2,9 +2,11 @@
 Pytest fixtures for Phase 1 testing.
 """
 import os
-import pytest
+
 import numpy as np
 import pandas as pd
+import pytest
+
 
 @pytest.fixture
 def sample_timeseries_df():

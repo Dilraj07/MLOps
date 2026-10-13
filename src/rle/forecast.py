@@ -8,15 +8,18 @@ Evaluates:
 Computes MAE, RMSE, and normalized MAE (nMAE) on held-out test periods.
 """
 import os
-import yaml
+
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import Ridge
+import yaml
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.model_selection import TimeSeriesSplit
-from src.rle.features import build_scenario_feature_table
+
 from src.rle.common import resolve_dataset_path, setup_mlflow
+from src.rle.features import build_scenario_feature_table
+
 
 def evaluate_scenario_forecasts(
     scenario_name: str,

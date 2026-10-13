@@ -4,8 +4,10 @@ and load forecasting metrics into reports/PHASE1_EVALUATION.md.
 """
 import os
 import subprocess
-import pandas as pd
 from datetime import datetime
+
+import pandas as pd
+
 
 def get_git_commit() -> str:
     try:
@@ -129,7 +131,7 @@ def generate_evaluation_report(
         df_kpi = pd.read_csv(kpi_csv_path)
         comparison_scenarios = ["smoke_2023", "hvac_cz1"]
         comparison_agents = ["tou_rbc", "forecast_driven", "sac"]
-        
+
         md_lines.append("## 3-Model Comparison (Phase 1 Model Selection)")
         md_lines.append("")
         md_lines.append("Three candidate models were evaluated to select the best baseline for Phase 2:")
@@ -137,7 +139,7 @@ def generate_evaluation_report(
         md_lines.append("2. **ForecastDrivenController** — HistGBM load forecast driving charge/discharge decisions")
         md_lines.append("3. **SAC (Soft Actor-Critic)** — Deep RL agent trained on the environment")
         md_lines.append("")
-        
+
         for sc in comparison_scenarios:
             sc_df = df_kpi[df_kpi["scenario"] == sc]
             if sc_df.empty:
@@ -153,7 +155,7 @@ def generate_evaluation_report(
                 bold = "**" if agent in comparison_agents else ""
                 md_lines.append(f"| {bold}{agent}{bold} | {cost} | {carb} | {peak} |")
             md_lines.append("")
-        
+
         # Model selection
         md_lines.append("### Selected Baseline")
         md_lines.append("")

@@ -1,7 +1,10 @@
 import os
+
 import pytest
-from src.assets.schema import AssetDescriptor
+
 from src.assets.manager import extract_scenario_descriptors
+from src.assets.schema import AssetDescriptor
+
 
 def test_asset_descriptor_validation():
     d = AssetDescriptor(
@@ -112,7 +115,8 @@ def test_descriptor_expanded_fields():
     assert tvec[6] == -1.0 # no deadline -> -1.0
 
     # YAML roundtrip preserves new fields
-    import tempfile, os as _os
+    import os as _os
+    import tempfile
     with tempfile.NamedTemporaryFile(suffix=".yaml", delete=False, dir="configs/descriptors") as f:
         path = f.name
     try:

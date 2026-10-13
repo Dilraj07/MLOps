@@ -3,8 +3,10 @@ Smoke tests for CityLearn environment initialization, stepping,
 action spaces, and district KPI computation.
 """
 import pytest
-from src.rle.common import make_env, district_kpis
+
 from src.rle.agents import NoControlAgent, TimeOfUseRBC
+from src.rle.common import district_kpis, make_env
+
 
 def test_smoke_2023_no_control_simulation():
     """Test 24-hour smoke simulation on 2023 HVAC dataset with NoControlAgent."""

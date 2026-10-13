@@ -1,6 +1,9 @@
 import os
+
 import pytest
+
 from src.registry.gate import PromotionGate
+
 
 def test_promotion_gate_pass_and_rollback(tmp_path):
     reg_file = str(tmp_path / "registry.json")

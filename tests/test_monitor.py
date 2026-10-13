@@ -1,8 +1,10 @@
-import pytest
 import numpy as np
 import pandas as pd
-from src.monitor.injectors import inject_tariff_shock, inject_sensor_drift, inject_sensor_stuck
-from src.monitor.detectors import compute_psi, compute_ks_test, evaluate_monitor_performance
+import pytest
+
+from src.monitor.detectors import compute_ks_test, compute_psi, evaluate_monitor_performance
+from src.monitor.injectors import inject_sensor_drift, inject_sensor_stuck, inject_tariff_shock
+
 
 def test_psi_identical_distributions():
     arr = np.random.normal(20.0, 5.0, 500)

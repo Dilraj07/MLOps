@@ -2,9 +2,11 @@
 Drift and fault injection harness for testing MLOps monitoring baselines.
 Injects labeled perturbations: tariff shifts, sensor bias/stuck, and hardware degradation.
 """
-from typing import Dict, Any, Tuple
+from typing import Any, Dict, Tuple
+
 import numpy as np
 import pandas as pd
+
 
 def inject_tariff_shock(
     df: pd.DataFrame,

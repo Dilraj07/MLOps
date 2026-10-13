@@ -3,16 +3,19 @@ Unit tests for feature engineering, cyclical encoding,
 and strict train/test data leakage prevention.
 """
 import os
-import yaml
+
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
+
 from src.rle.features import (
+    StrictStandardScaler,
+    add_lag_features,
     add_temporal_features,
     compute_net_load,
-    add_lag_features,
-    StrictStandardScaler
 )
+
 
 def test_temporal_cyclical_encoding(sample_timeseries_df):
     df_feat = add_temporal_features(sample_timeseries_df)

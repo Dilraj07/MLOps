@@ -5,17 +5,19 @@ across all defined scenarios, extracts district KPIs, and logs to MLflow.
 """
 import os
 import time
-import yaml
+from typing import Any, Dict, List
+
 import numpy as np
 import pandas as pd
-from typing import Dict, List, Any
-from src.rle.common import make_env, district_kpis, setup_mlflow, resolve_dataset_path
-from src.rle.agents import NoControlAgent, TimeOfUseRBC, ForecastDrivenController
+import yaml
+
+from src.rle.agents import ForecastDrivenController, NoControlAgent, TimeOfUseRBC
+from src.rle.common import district_kpis, make_env, resolve_dataset_path, setup_mlflow
 
 # Check optional SB3 / Torch
 try:
-    from stable_baselines3 import SAC
     from citylearn.wrappers import NormalizedObservationWrapper, StableBaselines3Wrapper
+    from stable_baselines3 import SAC
     HAS_SB3 = True
 except ImportError:
     HAS_SB3 = False
@@ -52,8 +54,8 @@ def run_agent_simulation(
             if os.path.exists(model_path):
                 forecaster = joblib.load(model_path)
             # Compute load stats from training data
-            from src.rle.features import build_scenario_feature_table
             from src.rle.common import resolve_dataset_path
+            from src.rle.features import build_scenario_feature_table
             data_dir = resolve_dataset_path(scenario_name)
             df_feat = build_scenario_feature_table(data_dir, building_id="Building_1")
             if "net_load" in df_feat.columns and len(df_feat) > 0:

@@ -3,9 +3,11 @@ Asset descriptor module for generic, asset-conditioned RL controller onboarding.
 Descriptor fields are designed to carry enough physics for zero-shot transfer (L2)
 without revealing the asset family name to the policy.
 """
-from typing import Dict, Any, Optional
 import os
+from typing import Any, Dict, Optional
+
 import yaml
+
 
 class AssetDescriptor:
     """
