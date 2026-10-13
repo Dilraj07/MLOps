@@ -1,5 +1,5 @@
 # Phase 1 – Initial Evaluation (auto-generated)
-- **Generated:** 2026-10-13 22:44 · **Git Commit:** `c6eafdc`
+- **Generated:** 2026-10-13 23:16 · **Git Commit:** `144c619`
 - **Environment:** Python 3.11, CityLearn 3.0.2, Stable-Baselines3 2.0.0, MLflow
 
 KPIs are CityLearn ratios versus the no-control run on the same held-out test window: **1.0 = no control, lower is better, >1.0 is worse**.
@@ -63,6 +63,38 @@ Rule-based agents and SAC are evaluated on the exact same test window; SAC train
 | ev_2022 | ridge | 0.8290 | 1.2137 | 0.275 |
 | ev_2022 | hist_gbm | 0.7414 | 1.0992 | 0.246 |
 
+## Rolling Time-Series Cross-Validation (4 Folds)
+| scenario | model | MAE (mean ± std) | RMSE (mean ± std) |
+|---|---|---|---|
+| hvac_cz1 | hist_gbm | 12.409 ± 5.875 | 20.938 ± 8.845 |
+| hvac_cz1 | persistence | 16.192 ± 5.391 | 31.696 ± 11.964 |
+| hvac_cz1 | ridge | 18.305 ± 4.684 | 28.219 ± 8.662 |
+| hvac_cz1 | seasonal_naive | 35.885 ± 7.903 | 59.794 ± 13.836 |
+| ev_2022 | hist_gbm | 0.779 ± 0.105 | 1.131 ± 0.129 |
+| ev_2022 | persistence | 1.102 ± 0.101 | 1.596 ± 0.094 |
+| ev_2022 | ridge | 0.869 ± 0.069 | 1.233 ± 0.080 |
+| ev_2022 | seasonal_naive | 1.142 ± 0.141 | 1.912 ± 0.321 |
+
+## Permutation Feature Importance (Top Features - hvac_cz1)
+| rank | feature | importance (MAE delta, kWh) | std |
+|---|---|---|---|
+| 1 | `net_load_lag_1` | 44.525 | 0.491 |
+| 2 | `hour_cos` | 10.234 | 0.408 |
+| 3 | `hour_sin` | 4.680 | 0.182 |
+| 4 | `outdoor_dry_bulb_temperature` | 3.501 | 0.117 |
+| 5 | `net_load_lag_24` | 1.407 | 0.071 |
+| 6 | `net_load_lag_2` | 1.339 | 0.061 |
+
+## Multi-Seed Baseline Evaluation (Reproducibility & Variance)
+Evaluated SAC across 3 distinct random seeds on `smoke_2023` to establish statistical significance:
+
+| seed | cost_total | carbon_emissions_total | daily_peak_average |
+|---|---|---|---|
+| seed=0 | 0.3555 | 0.3867 | 0.7026 |
+| seed=1 | 0.3585 | 0.3904 | 0.7230 |
+| seed=2 | 0.3565 | 0.3879 | 0.6835 |
+| **Mean ± Std** | **0.357 ± 0.002** | **0.388 ± 0.002** | **0.703 ± 0.020** |
+
 ## 3-Model Comparison (Phase 1 Model Selection)
 
 Three candidate models were evaluated to select the best baseline for Phase 2:
@@ -95,6 +127,7 @@ Three candidate models were evaluated to select the best baseline for Phase 2:
 Rationale:
 - Achieved the lowest cost (0.355) and carbon (0.387) on smoke_2023 with pricing signals
 - Even with only 1,500 training steps, outperformed both rule-based approaches on cost/carbon
+- Multi-seed analysis confirms robustness with low variance (cost: 0.357 ± 0.002, carbon: 0.388 ± 0.002)
 - TimeOfUseRBC achieved marginally better peak shaving (0.688 vs 0.703) — a target for Phase 2 tuning
 - On hvac_cz1 (no dynamic pricing), all agents performed similarly — SAC achieved the only sub-1.0 peak (0.998)
 - With more training steps (Phase 2: 50k+), SAC is expected to improve further

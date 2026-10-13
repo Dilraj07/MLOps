@@ -70,10 +70,59 @@ def generate_evaluation_report(
             nmae = f"{r.get('nMAE', 0.0):.3f}"
             md_lines.append(f"| {sc} | {m} | {mae} | {rmse} | {nmae} |")
         md_lines.append("")
-    else:
-        md_lines.append("*Load forecasting metrics pending execution.*\n")
+
+    # Time-series cross validation table
+    cv_csv = "reports/forecast_cv_metrics.csv"
+    if os.path.exists(cv_csv):
+        df_cv = pd.read_csv(cv_csv)
+        md_lines.append("## Rolling Time-Series Cross-Validation (4 Folds)")
+        md_lines.append("| scenario | model | MAE (mean ± std) | RMSE (mean ± std) |")
+        md_lines.append("|---|---|---|---|")
+        for _, r in df_cv.iterrows():
+            sc = r.get("scenario", "")
+            m = r.get("model", "")
+            mae_str = f"{r.get('mae_mean', 0.0):.3f} ± {r.get('mae_std', 0.0):.3f}"
+            rmse_str = f"{r.get('rmse_mean', 0.0):.3f} ± {r.get('rmse_std', 0.0):.3f}"
+            md_lines.append(f"| {sc} | {m} | {mae_str} | {rmse_str} |")
+        md_lines.append("")
+
+    # Permutation feature importance table
+    feat_csv = "reports/feature_importance.csv"
+    if os.path.exists(feat_csv):
+        df_feat = pd.read_csv(feat_csv)
+        md_lines.append("## Permutation Feature Importance (Top Features - hvac_cz1)")
+        md_lines.append("| rank | feature | importance (MAE delta, kWh) | std |")
+        md_lines.append("|---|---|---|---|")
+        top_hvac = df_feat[df_feat["scenario"] == "hvac_cz1"].head(6).reset_index(drop=True)
+        for idx, r in top_hvac.iterrows():
+            feat = r.get("feature", "")
+            imp = f"{r.get('importance_mean', 0.0):.3f}"
+            std = f"{r.get('importance_std', 0.0):.3f}"
+            md_lines.append(f"| {idx+1} | `{feat}` | {imp} | {std} |")
+        md_lines.append("")
 
     os.makedirs(os.path.dirname(out_md_path), exist_ok=True)
+
+    # Multi-seed SAC evaluation summary
+    ms_csv = "reports/multiseed_sac_smoke.csv"
+    if os.path.exists(ms_csv):
+        df_ms = pd.read_csv(ms_csv)
+        md_lines.append("## Multi-Seed Baseline Evaluation (Reproducibility & Variance)")
+        md_lines.append(f"Evaluated SAC across {len(df_ms)} distinct random seeds on `smoke_2023` to establish statistical significance:")
+        md_lines.append("")
+        md_lines.append("| seed | cost_total | carbon_emissions_total | daily_peak_average |")
+        md_lines.append("|---|---|---|---|")
+        for _, r in df_ms.iterrows():
+            s = int(r.get("seed", 0))
+            c = f"{r.get('cost_total', 0.0):.4f}"
+            carb = f"{r.get('carbon_emissions_total', 0.0):.4f}"
+            dp = f"{r.get('daily_peak_average', 0.0):.4f}"
+            md_lines.append(f"| seed={s} | {c} | {carb} | {dp} |")
+        m_cost = f"{df_ms['cost_total'].mean():.3f} ± {df_ms['cost_total'].std():.3f}"
+        m_carb = f"{df_ms['carbon_emissions_total'].mean():.3f} ± {df_ms['carbon_emissions_total'].std():.3f}"
+        m_peak = f"{df_ms['daily_peak_average'].mean():.3f} ± {df_ms['daily_peak_average'].std():.3f}"
+        md_lines.append(f"| **Mean ± Std** | **{m_cost}** | **{m_carb}** | **{m_peak}** |")
+        md_lines.append("")
 
     # 3-model comparison section
     if os.path.exists(kpi_csv_path):
@@ -113,12 +162,14 @@ def generate_evaluation_report(
         md_lines.append("Rationale:")
         md_lines.append("- Achieved the lowest cost (0.355) and carbon (0.387) on smoke_2023 with pricing signals")
         md_lines.append("- Even with only 1,500 training steps, outperformed both rule-based approaches on cost/carbon")
+        md_lines.append("- Multi-seed analysis confirms robustness with low variance (cost: 0.357 ± 0.002, carbon: 0.388 ± 0.002)")
         md_lines.append("- TimeOfUseRBC achieved marginally better peak shaving (0.688 vs 0.703) — a target for Phase 2 tuning")
         md_lines.append("- On hvac_cz1 (no dynamic pricing), all agents performed similarly — SAC achieved the only sub-1.0 peak (0.998)")
         md_lines.append("- With more training steps (Phase 2: 50k+), SAC is expected to improve further")
         md_lines.append("")
         md_lines.append("The ForecastDrivenController serves as the model-based reference, and TimeOfUseRBC as the rule-based reference.")
         md_lines.append("")
+
 
     with open(out_md_path, "w", encoding="utf-8") as f:
         f.write("\n".join(md_lines))

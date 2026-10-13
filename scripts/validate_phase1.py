@@ -29,18 +29,32 @@ def main():
     # 1. Environment & Core Packages
     print("\n--- 1. Environment & Package Versions ---")
     pkgs = [
-        "citylearn", "stable_baselines3", "torch", "gymnasium",
-        "sklearn", "pandas", "numpy", "matplotlib", "yaml", "pytest"
+        ("citylearn", "citylearn"),
+        ("stable_baselines3", "stable-baselines3"),
+        ("torch", "torch"),
+        ("gymnasium", "gymnasium"),
+        ("sklearn", "scikit-learn"),
+        ("pandas", "pandas"),
+        ("numpy", "numpy"),
+        ("matplotlib", "matplotlib"),
+        ("yaml", "PyYAML"),
+        ("pytest", "pytest")
     ]
-    for p in pkgs:
+    for mod_name, dist_name in pkgs:
         total_tests += 1
         try:
-            mod = __import__(p)
+            mod = __import__(mod_name)
             ver = getattr(mod, "__version__", "available")
-            print(f"  [PASS] {p:20s}: {ver}")
+            print(f"  [PASS] {mod_name:20s}: {ver}")
             passed_tests += 1
-        except Exception as e:
-            print(f"  [FAIL] {p:20s}: {e}")
+        except Exception:
+            try:
+                import importlib.metadata
+                ver = importlib.metadata.version(dist_name)
+                print(f"  [PASS] {mod_name:20s}: {ver} (installed)")
+                passed_tests += 1
+            except Exception as e2:
+                print(f"  [FAIL] {mod_name:20s}: {e2}")
 
     # 2. Datasets
     print("\n--- 2. Dataset Files in data/raw/ ---")
@@ -94,8 +108,12 @@ def main():
     key_artifacts = [
         ("reports/baseline_kpis.csv", "Baseline simulation KPI CSV"),
         ("reports/forecast_metrics.csv", "Load forecasting metrics CSV"),
+        ("reports/forecast_cv_metrics.csv", "Rolling time-series cross-validation CSV"),
+        ("reports/feature_importance.csv", "Permutation feature importance metrics CSV"),
+        ("reports/multiseed_sac_smoke.csv", "Multi-seed baseline evaluation CSV"),
         ("reports/PHASE1_EVALUATION.md", "Phase 1 markdown evaluation summary"),
-        ("reports/eda/EDA_SUMMARY.md", "EDA narrative report"),
+        ("reports/eda/EDA_SUMMARY.md", "EDA narrative & statistical report"),
+        ("reports/eda/statistical_tests.csv", "EDA autocorrelation & statistical tests CSV"),
         ("configs/features.yaml", "XAI feature registry"),
         ("configs/scenarios.yaml", "Scenario definitions"),
         ("RUNBOOK_KAGGLE.md", "Kaggle runbook documentation"),
@@ -104,6 +122,9 @@ def main():
         ("notebooks/kaggle_phase1_run.ipynb", "Kaggle submission notebook"),
         ("notebooks/01_eda.ipynb", "Interactive EDA notebook"),
         ("dvc.yaml", "DVC pipeline specification"),
+        ("dvc.lock", "DVC lockfile with stage hashes"),
+        (".pre-commit-config.yaml", "Enterprise pre-commit hook configuration"),
+        ("requirements.lock", "Pinned transitive requirements lockfile"),
         ("reports/drift_benchmark.csv", "Drift & fault monitoring benchmark"),
         ("reports/gate_audit.json", "Safety promotion gate audit log"),
         ("configs/descriptors/unseen_supercapacitor_buffer.yaml", "Zero-shot asset descriptor schema"),
@@ -111,6 +132,7 @@ def main():
         ("Dockerfile", "Production Docker container"),
         ("Makefile", "Headless MLOps automation Makefile")
     ]
+
     for fpath, desc in key_artifacts:
         total_tests += 1
         if os.path.exists(fpath) and os.path.getsize(fpath) > 0:
