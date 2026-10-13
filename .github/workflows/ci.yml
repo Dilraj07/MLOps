@@ -34,6 +34,20 @@ jobs:
       run: |
         ruff check src/ tests/
 
+    - name: Cache Raw Datasets
+      id: cache-data
+      uses: actions/cache@v4
+      with:
+        path: data/raw
+        key: citylearn-datasets-v1
+
+    - name: Fetch Datasets & Build Features
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        python scripts/fetch_data.py
+        python -m src.rle.build_features
+
     - name: Run Unit Test Suite (20 tests)
       run: |
         python -m pytest tests/ -v

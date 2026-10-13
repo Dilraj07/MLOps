@@ -1,7 +1,8 @@
 """Log all Phase 1 baseline results to MLflow and regenerate evaluation report."""
 import os
-import pandas as pd
+
 import mlflow
+import pandas as pd
 
 # Setup MLflow with SQLite backend
 os.makedirs("mlflow", exist_ok=True)
@@ -26,7 +27,7 @@ for _, row in kpis.iterrows():
     agent = row["agent"]
     exp_name = f"phase1_{scenario}"
     mlflow.set_experiment(exp_name)
-    
+
     with mlflow.start_run(run_name=f"{agent}_seed0"):
         mlflow.set_tag("agent", agent)
         mlflow.set_tag("scenario", scenario)
@@ -35,8 +36,8 @@ for _, row in kpis.iterrows():
         mlflow.log_param("agent_type", agent)
         mlflow.log_param("scenario", scenario)
         mlflow.log_param("seed", 0)
-        
-        for col in ["cost_total", "carbon_emissions_total", "daily_peak_average", 
+
+        for col in ["cost_total", "carbon_emissions_total", "daily_peak_average",
                      "all_time_peak_average", "one_minus_load_factor_average"]:
             if col in row and pd.notna(row[col]):
                 mlflow.log_metric(col, float(row[col]))
@@ -48,7 +49,7 @@ for _, row in forecast.iterrows():
     scenario = row["scenario"]
     model = row["model"]
     mlflow.set_experiment(f"phase1_{scenario}_forecast")
-    
+
     with mlflow.start_run(run_name=f"forecast_{model}"):
         mlflow.set_tag("model", model)
         mlflow.set_tag("phase", "1")
@@ -68,5 +69,5 @@ with mlflow.start_run(run_name="phase1_evaluation_summary"):
     mlflow.log_artifact("reports/baseline_kpis.csv")
     mlflow.log_artifact("reports/forecast_metrics.csv")
 
-print(f"\nMLflow DB: mlflow/mlflow.db")
-print(f"Run 'mlflow ui --backend-store-uri sqlite:///mlflow/mlflow.db' to view.")
+print("\nMLflow DB: mlflow/mlflow.db")
+print("Run 'mlflow ui --backend-store-uri sqlite:///mlflow/mlflow.db' to view.")

@@ -3,11 +3,11 @@ Dataset fetcher for CityLearn Phase 1 scenarios.
 Downloads datasets from citylearn-project/CityLearn (commit 834575c)
 directly into data/raw/ without external dependencies.
 """
+import json
 import os
 import sys
-import json
-import urllib.request
 import urllib.error
+import urllib.request
 
 GITHUB_TREE_URL = "https://api.github.com/repos/citylearn-project/CityLearn/git/trees/master?recursive=1"
 RAW_BASE_URL = "https://raw.githubusercontent.com/citylearn-project/CityLearn/master/"
@@ -39,9 +39,13 @@ def fetch_file(raw_path, target_path):
 def main():
     dest_dir = os.path.join("data", "raw")
     os.makedirs(dest_dir, exist_ok=True)
-    print(f"Fetching CityLearn dataset tree from GitHub...")
+    print("Fetching CityLearn dataset tree from GitHub...")
 
-    req = urllib.request.Request(GITHUB_TREE_URL, headers={"User-Agent": "CityLearn-Fetcher/1.0"})
+    headers = {"User-Agent": "CityLearn-Fetcher/1.0"}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"token {token}"
+    req = urllib.request.Request(GITHUB_TREE_URL, headers=headers)
     try:
         with urllib.request.urlopen(req) as resp:
             tree_data = json.loads(resp.read().decode("utf-8"))

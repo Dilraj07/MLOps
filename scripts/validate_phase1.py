@@ -8,12 +8,14 @@ Checks:
 5. Notebook JSON structure and cell counts
 6. Git status, commits, and tags
 """
-import os
-import sys
-import json
 import glob
+import json
+import os
 import subprocess
+import sys
+
 import pandas as pd
+
 
 def check_mark(status: bool) -> str:
     return "[PASS]" if status else "[FAIL]"
