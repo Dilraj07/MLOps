@@ -40,6 +40,20 @@ def resolve_dataset_path(scenario_or_dataset: str) -> str:
             return abs_c
     return dataset_name
 
+def get_building_pv_nominal_power(data_dir: str, building_id: str = "Building_1") -> float:
+    """Extract PV nominal capacity (kW) for a building from scenario schema.json."""
+    schema_path = os.path.join(data_dir, "schema.json")
+    if os.path.exists(schema_path):
+        try:
+            with open(schema_path, "r", encoding="utf-8") as f:
+                schema = json.load(f)
+            b_meta = schema.get("buildings", {}).get(building_id, {})
+            pv_meta = b_meta.get("pv", {})
+            return float(pv_meta.get("attributes", {}).get("nominal_power", 0.0))
+        except Exception:
+            return 0.0
+    return 0.0
+
 def make_env(
     scenario_or_dataset: str,
     start: Optional[int] = None,

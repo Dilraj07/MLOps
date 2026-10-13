@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from src.rle.common import SCENARIO_DATASET_MAP, resolve_dataset_path
+from src.rle.common import SCENARIO_DATASET_MAP, resolve_dataset_path, get_building_pv_nominal_power
 
 def audit_dataset_quality(data_dir: str, sname: str, out_dir: str) -> pd.DataFrame:
     """Audit data quality (missing counts, min, max, std) across building CSVs."""
@@ -47,7 +47,7 @@ def audit_dataset_quality(data_dir: str, sname: str, out_dir: str) -> pd.DataFra
     return q_df
 
 def plot_daily_profiles(data_dir: str, sname: str, out_dir: str):
-    """Plot hourly 24h mean profiles for load and solar generation."""
+    """Plot hourly 24h mean profiles for load, physical PV generation, and Net Load."""
     b1_path = os.path.join(data_dir, "Building_1.csv")
     if not os.path.exists(b1_path):
         return
@@ -55,25 +55,47 @@ def plot_daily_profiles(data_dir: str, sname: str, out_dir: str):
     if "hour" not in df.columns:
         return
 
-    plt.figure(figsize=(9, 4.5))
+    # Extract physical PV capacity from scenario schema
+    pv_nominal = get_building_pv_nominal_power(data_dir, "Building_1")
+    df = df.copy()
+
+    # Convert inverter AC power (W/kW) to physical building energy (kWh)
+    if "solar_generation" in df.columns:
+        if pv_nominal > 0.0:
+            df["solar_kwh"] = df["solar_generation"] * (pv_nominal / 1000.0)
+        elif df["solar_generation"].mean() > 50.0:
+            df["solar_kwh"] = df["solar_generation"] * 0.0025
+        else:
+            df["solar_kwh"] = df["solar_generation"]
+    else:
+        df["solar_kwh"] = 0.0
+
+    gross_cols = [c for c in ["non_shiftable_load", "cooling_demand", "dhw_demand"] if c in df.columns]
+    df["gross_demand"] = df[gross_cols].sum(axis=1) if gross_cols else 0.0
+    df["net_load"] = df["gross_demand"] - df["solar_kwh"]
+
+    plt.figure(figsize=(10, 5))
     hourly = df.groupby("hour").mean(numeric_only=True)
 
     if "non_shiftable_load" in hourly.columns:
-        plt.plot(hourly.index, hourly["non_shiftable_load"], label="Non-shiftable load (kWh)", color="#2b5c8f", lw=2)
+        plt.plot(hourly.index, hourly["non_shiftable_load"], label="Non-shiftable Baseload (kWh)", color="#2b5c8f", lw=1.8)
     if "cooling_demand" in hourly.columns:
-        plt.plot(hourly.index, hourly["cooling_demand"], label="Cooling demand (kWh)", color="#00a896", lw=2)
-    if "solar_generation" in hourly.columns:
-        plt.plot(hourly.index, hourly["solar_generation"], label="Solar generation (kWh)", color="#f4a261", lw=2, linestyle="--")
+        plt.plot(hourly.index, hourly["cooling_demand"], label="Cooling Heat Pump Demand (kWh)", color="#00a896", lw=1.8)
+    if "solar_kwh" in hourly.columns:
+        label_pv = f"Rooftop Solar PV ({pv_nominal:.1f} kW peak)" if pv_nominal > 0 else "Rooftop Solar PV (kWh)"
+        plt.plot(hourly.index, hourly["solar_kwh"], label=label_pv, color="#f4a261", lw=2.2, linestyle="--")
+    if "net_load" in hourly.columns:
+        plt.plot(hourly.index, hourly["net_load"], label="Net Grid Demand (Duck Curve)", color="#d62828", lw=2.5, linestyle="-.")
 
-    plt.title(f"24-Hour Mean Energy Profiles: {sname} (Building 1)", fontsize=12, pad=10)
-    plt.xlabel("Hour of Day (0-23)")
-    plt.ylabel("Energy (kWh)")
-    plt.grid(True, alpha=0.3)
-    plt.legend(frameon=True)
+    plt.title(f"24-Hour Energy Balance & Net Demand: {sname} (Building 1)", fontsize=13, pad=12, fontweight="bold")
+    plt.xlabel("Hour of Day (1-24)", fontsize=11)
+    plt.ylabel("Physical Energy (kWh)", fontsize=11)
+    plt.grid(True, alpha=0.3, linestyle=":")
+    plt.legend(frameon=True, facecolor="#fafafa", edgecolor="#cccccc", fontsize=9.5)
     plt.tight_layout()
 
     out_png = os.path.join(out_dir, f"{sname}_daily_profiles.png")
-    plt.savefig(out_png, dpi=120)
+    plt.savefig(out_png, dpi=150)
     plt.close()
 
 def audit_ev_chargers(data_dir: str, sname: str, out_dir: str):

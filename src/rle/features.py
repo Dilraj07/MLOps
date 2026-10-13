@@ -25,18 +25,33 @@ def add_temporal_features(df: pd.DataFrame) -> pd.DataFrame:
 
     return out
 
-def compute_net_load(df: pd.DataFrame) -> pd.Series:
-    """Compute building net electrical load: non_shiftable + cooling + dhw - solar."""
-    net = pd.Series(0.0, index=df.index)
+def compute_net_load(df: pd.DataFrame, pv_nominal: Optional[float] = None) -> pd.Series:
+    """
+    Compute building net electrical load: (non_shiftable + cooling + dhw) - pv_generation.
+    In CityLearn, raw CSV 'solar_generation' is inverter power in [W/kW].
+    When pv_nominal (kW) is supplied, converts to actual physical [kWh]:
+        pv_generation_kwh = solar_generation * (pv_nominal / 1000.0)
+    """
+    gross = pd.Series(0.0, index=df.index)
     if "non_shiftable_load" in df.columns:
-        net += df["non_shiftable_load"].fillna(0.0)
+        gross += df["non_shiftable_load"].fillna(0.0)
     if "cooling_demand" in df.columns:
-        net += df["cooling_demand"].fillna(0.0)
+        gross += df["cooling_demand"].fillna(0.0)
     if "dhw_demand" in df.columns:
-        net += df["dhw_demand"].fillna(0.0)
+        gross += df["dhw_demand"].fillna(0.0)
+
+    pv = pd.Series(0.0, index=df.index)
     if "solar_generation" in df.columns:
-        net -= df["solar_generation"].fillna(0.0)
-    return net
+        raw_solar = df["solar_generation"].fillna(0.0)
+        if pv_nominal is not None and pv_nominal > 0.0:
+            pv = raw_solar * (pv_nominal / 1000.0)
+        elif raw_solar.mean() > 50.0:
+            # Heuristic fallback if schema is missing: raw CSV is in W/kW, normalize to typical 2.5 kW array
+            pv = raw_solar * 0.0025
+        else:
+            pv = raw_solar
+
+    return gross - pv
 
 def add_lag_features(df: pd.DataFrame, target_col: str = "net_load", lags: List[int] = [1, 2, 24]) -> pd.DataFrame:
     """Add backward-looking lag features strictly without future leakage."""
@@ -124,8 +139,10 @@ def build_scenario_feature_table(
                     merged[col] = df_other[col].values[:len(merged)]
 
     # Add features
+    from src.rle.common import get_building_pv_nominal_power
+    pv_nominal = get_building_pv_nominal_power(data_dir, building_id=building_id)
     merged = add_temporal_features(merged)
-    merged["net_load"] = compute_net_load(merged)
+    merged["net_load"] = compute_net_load(merged, pv_nominal=pv_nominal)
     merged = add_lag_features(merged, target_col="net_load", lags=[1, 2, 24])
 
     return merged

@@ -103,6 +103,14 @@ def evaluate_scenario_forecasts(
         "MAE": round(mae, 4), "RMSE": round(rmse, 4), "nMAE": round(nmae, 3)
     })
 
+    # Save model artifact
+    try:
+        import joblib
+        os.makedirs("models", exist_ok=True)
+        joblib.dump(hgbm, f"models/hist_gbm_{scenario_name}.joblib")
+    except Exception:
+        pass
+
     for r in results:
         print(f"[{scenario_name}] {r['model']}: MAE={r['MAE']:.4f} nMAE={r['nMAE']:.3f}")
 

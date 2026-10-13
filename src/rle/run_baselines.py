@@ -96,6 +96,9 @@ def train_and_eval_sac(
         verbose=0
     )
     model.learn(total_timesteps=total_timesteps)
+    os.makedirs("models", exist_ok=True)
+    model.save("models/sac_cz1.zip")
+    print(f"[{scenario_name}] sac: Model checkpoint saved to models/sac_cz1.zip")
 
     # Test environment
     test_env = make_env(scenario_name, start=test_start, end=test_end, central_agent=True)

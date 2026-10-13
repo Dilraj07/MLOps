@@ -45,6 +45,7 @@ data/
 models/*.zip
 models/*.pt
 models/*.pth
+models/*.joblib
 !models/.gitkeep
 
 # MLflow
