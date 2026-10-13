@@ -1,0 +1,4 @@
+cost_total,carbon_emissions_total,daily_peak_average,all_time_peak_average,one_minus_load_factor_average,discomfort_cold,discomfort_hot,unserved_energy,scenario,agent,seed,duration_seconds
+0.3555,0.3867,0.7026,0.8348,1.0,0.0,0.0,0.0,smoke_2023,sac,0,44.1
+0.3585,0.3904,0.723,0.8349,1.0,0.0,0.0,0.0,smoke_2023,sac,1,44.7
+0.3565,0.3879,0.6835,0.8335,1.0,0.0,0.0,0.0,smoke_2023,sac,2,72.5

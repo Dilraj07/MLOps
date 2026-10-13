@@ -2,7 +2,7 @@ name: MLOps Phase 1 CI/CD Pipeline
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, "feature/**" ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -24,11 +24,15 @@ jobs:
     - name: Install Core Dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "simplejson" "pyyaml" "matplotlib" "seaborn" "lz4" "pytest" "scipy"
+        pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "simplejson" "pyyaml" "matplotlib" "seaborn" "lz4" "pytest" "scipy" "ruff>=0.1.0"
         pip install --no-deps "citylearn==3.0.2"
         pip install -r requirements.txt || true
 
-    - name: Run Unit Test Suite (18 tests)
+    - name: Code Quality & Linting (Ruff)
+      run: |
+        ruff check src/ tests/
+
+    - name: Run Unit Test Suite (20 tests)
       run: |
         python -m pytest tests/ -v
 
@@ -38,6 +42,7 @@ jobs:
         python -m src.monitor.benchmark
         python -m src.registry.demo_gate
 
-    - name: Run Deliverables Validation Audit (42 checks)
+    - name: Run Deliverables Validation Audit (Comprehensive)
       run: |
         python scripts/validate_phase1.py
+

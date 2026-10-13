@@ -1,5 +1,7 @@
 """
 Asset descriptor module for generic, asset-conditioned RL controller onboarding.
+Descriptor fields are designed to carry enough physics for zero-shot transfer (L2)
+without revealing the asset family name to the policy.
 """
 from typing import Dict, Any, Optional
 import os
@@ -22,6 +24,9 @@ class AssetDescriptor:
         action_min: float = -1.0,
         action_max: float = 1.0,
         service_requirement: Optional[float] = None,
+        deadline: Optional[float] = None,
+        response_time: str = "fast",
+        reversible: bool = True,
         notes: str = ""
     ):
         self.asset_id = asset_id
@@ -33,6 +38,9 @@ class AssetDescriptor:
         self.action_min = float(action_min)
         self.action_max = float(action_max)
         self.service_requirement = float(service_requirement) if service_requirement is not None else None
+        self.deadline = float(deadline) if deadline is not None else None  # e.g., EV departure hour
+        self.response_time = response_time  # 'fast' (battery), 'medium', 'slow' (thermal)
+        self.reversible = reversible  # Can asset both charge and discharge?
         self.notes = notes
 
     def to_dict(self) -> Dict[str, Any]:
@@ -46,8 +54,27 @@ class AssetDescriptor:
             "action_min": self.action_min,
             "action_max": self.action_max,
             "service_requirement": self.service_requirement,
+            "deadline": self.deadline,
+            "response_time": self.response_time,
+            "reversible": self.reversible,
             "notes": self.notes,
         }
+
+    def to_vector(self) -> list:
+        """Convert descriptor to a fixed-length numeric vector for policy conditioning.
+        This is concatenated with the observation to enable zero-shot transfer (L2).
+        The vector intentionally omits family name so the policy cannot memorize families."""
+        return [
+            self.capacity,
+            self.power_limit,
+            self.efficiency,
+            self.action_min,
+            self.action_max,
+            self.service_requirement if self.service_requirement is not None else 0.0,
+            self.deadline if self.deadline is not None else -1.0,
+            {"fast": 0.0, "medium": 0.5, "slow": 1.0}.get(self.response_time, 0.0),
+            1.0 if self.reversible else 0.0,
+        ]
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AssetDescriptor":
@@ -61,6 +88,9 @@ class AssetDescriptor:
             action_min=data.get("action_min", -1.0),
             action_max=data.get("action_max", 1.0),
             service_requirement=data.get("service_requirement"),
+            deadline=data.get("deadline"),
+            response_time=data.get("response_time", "fast"),
+            reversible=data.get("reversible", True),
             notes=data.get("notes", "")
         )
 
@@ -76,10 +106,14 @@ class AssetDescriptor:
         return cls.from_dict(data)
 
     def validate(self) -> bool:
-        """Validate physical physical plausibility."""
+        """Validate physical plausibility of descriptor fields."""
         assert len(self.asset_id) > 0, "asset_id cannot be empty"
         assert self.capacity >= 0.0, "capacity must be non-negative"
         assert self.power_limit >= 0.0, "power_limit must be non-negative"
         assert 0.0 < self.efficiency <= 1.0, "efficiency must be in (0, 1]"
         assert self.action_min <= self.action_max, "action_min must be <= action_max"
+        assert self.response_time in ("fast", "medium", "slow"), "response_time must be fast/medium/slow"
+        assert isinstance(self.reversible, bool), "reversible must be boolean"
+        vec = self.to_vector()
+        assert len(vec) == 9, f"descriptor vector must be length 9, got {len(vec)}"
         return True

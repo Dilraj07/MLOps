@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from typing import Dict, List, Any
 from src.rle.common import make_env, district_kpis, setup_mlflow, resolve_dataset_path
-from src.rle.agents import NoControlAgent, TimeOfUseRBC
+from src.rle.agents import NoControlAgent, TimeOfUseRBC, ForecastDrivenController
 
 # Check optional SB3 / Torch
 try:
@@ -42,6 +42,29 @@ def run_agent_simulation(
             agent = TimeOfUseRBC(env)
     elif agent_name == "tou_rbc":
         agent = TimeOfUseRBC(env)
+    elif agent_name == "forecast_driven":
+        # Load pre-trained forecaster if available
+        forecaster = None
+        load_stats = None
+        try:
+            import joblib
+            model_path = f"models/hist_gbm_{scenario_name}.joblib"
+            if os.path.exists(model_path):
+                forecaster = joblib.load(model_path)
+            # Compute load stats from training data
+            from src.rle.features import build_scenario_feature_table
+            from src.rle.common import resolve_dataset_path
+            data_dir = resolve_dataset_path(scenario_name)
+            df_feat = build_scenario_feature_table(data_dir, building_id="Building_1")
+            if "net_load" in df_feat.columns and len(df_feat) > 0:
+                train_loads = df_feat["net_load"].iloc[:test_start].dropna()
+                load_stats = {
+                    "p30": float(train_loads.quantile(0.30)),
+                    "p70": float(train_loads.quantile(0.70))
+                }
+        except Exception as e:
+            print(f"  [forecast_driven] Could not load forecaster: {e}")
+        agent = ForecastDrivenController(env, forecaster=forecaster, load_stats=load_stats)
     else:
         agent = NoControlAgent(env)
 
@@ -165,15 +188,32 @@ def main():
         kpi_tou = run_agent_simulation(sc_name, "tou_rbc", test_start, test_end, seed=0)
         results.append(kpi_tou)
 
-        # 4. SAC baseline for representative HVAC scenario (hvac_cz1)
-        if sc_name == "hvac_cz1":
+        # 4. Forecast-driven controller (3rd model for comparison)
+        if sc_name in ("smoke_2023", "hvac_cz1"):
+            kpi_fc = run_agent_simulation(sc_name, "forecast_driven", test_start, test_end, seed=0)
+            results.append(kpi_fc)
+
+        # 5. SAC RL agent on key scenarios (for 3-model comparison)
+        if sc_name in ("smoke_2023", "hvac_cz1"):
             kpi_sac = train_and_eval_sac(sc_name, train_start, train_end, test_start, test_end, total_timesteps=sac_steps, seed=0)
             results.append(kpi_sac)
 
     res_df = pd.DataFrame(results)
     os.makedirs("reports", exist_ok=True)
     res_df.to_csv("reports/baseline_kpis.csv", index=False)
-    print("Baseline simulations completed. Results saved to reports/baseline_kpis.csv")
+    print("\n" + "="*60)
+    print("BASELINE COMPARISON COMPLETE")
+    print("="*60)
+    # Print 3-model comparison for key scenarios
+    for sc in ("smoke_2023", "hvac_cz1"):
+        sc_df = res_df[res_df["scenario"] == sc]
+        if sc_df.empty:
+            continue
+        print(f"\n--- {sc} ---")
+        compare_cols = ["agent", "cost_total", "carbon_emissions_total", "daily_peak_average"]
+        avail_cols = [c for c in compare_cols if c in sc_df.columns]
+        print(sc_df[avail_cols].to_string(index=False))
+    print("\nResults saved to reports/baseline_kpis.csv")
 
 if __name__ == "__main__":
     main()

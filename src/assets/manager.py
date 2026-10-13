@@ -36,6 +36,8 @@ def extract_scenario_descriptors(scenario_or_path: str) -> List[AssetDescriptor]
                 action_type="continuous",
                 action_min=-1.0,
                 action_max=1.0,
+                response_time="fast",
+                reversible=True,
                 notes=f"Stationary battery for {b_name}"
             ))
 
@@ -53,6 +55,8 @@ def extract_scenario_descriptors(scenario_or_path: str) -> List[AssetDescriptor]
                 action_type="continuous",
                 action_min=-1.0,
                 action_max=1.0,
+                response_time="slow",
+                reversible=True,
                 notes=f"Chilled water thermal storage tank for {b_name}"
             ))
 
@@ -70,6 +74,8 @@ def extract_scenario_descriptors(scenario_or_path: str) -> List[AssetDescriptor]
                 action_type="continuous",
                 action_min=0.0,
                 action_max=1.0,
+                response_time="medium",
+                reversible=False,
                 notes=f"Cooling heat pump for {b_name} (non-negative power fraction)"
             ))
 
@@ -89,6 +95,8 @@ def generate_default_descriptors(out_dir: str = "configs/descriptors"):
             action_type="continuous",
             action_min=-1.0,
             action_max=1.0,
+            response_time="fast",
+            reversible=True,
             notes="Residential Lithium Iron Phosphate battery"
         ),
         AssetDescriptor(
@@ -100,6 +108,8 @@ def generate_default_descriptors(out_dir: str = "configs/descriptors"):
             action_type="continuous",
             action_min=0.0,
             action_max=1.0,
+            response_time="medium",
+            reversible=False,
             notes="Commercial variable-speed HVAC chiller"
         ),
         AssetDescriptor(
@@ -112,9 +122,12 @@ def generate_default_descriptors(out_dir: str = "configs/descriptors"):
             action_min=0.0,
             action_max=1.0,
             service_requirement=0.85,
+            deadline=7.0,
+            response_time="fast",
+            reversible=False,
             notes="Smart Level-2 EV fleet charger with departure SOC constraint"
         ),
-        # Unseen dummy asset for Section 3.9 zero-shot onboarding test
+        # Unseen dummy asset for Section 3.9 zero-shot onboarding test (L2 evaluation)
         AssetDescriptor(
             asset_id="unseen_supercapacitor_buffer",
             family="supercapacitor_buffer",
@@ -124,6 +137,8 @@ def generate_default_descriptors(out_dir: str = "configs/descriptors"):
             action_type="continuous",
             action_min=-1.0,
             action_max=1.0,
+            response_time="fast",
+            reversible=True,
             notes="Unseen fast-response supercapacitor frequency buffer (held-out test asset)"
         ),
     ]

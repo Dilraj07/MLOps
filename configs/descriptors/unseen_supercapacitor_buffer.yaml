@@ -7,4 +7,7 @@ action_type: continuous
 action_min: -1.0
 action_max: 1.0
 service_requirement: null
+deadline: null
+response_time: fast
+reversible: true
 notes: Unseen fast-response supercapacitor frequency buffer (held-out test asset)

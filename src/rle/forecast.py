@@ -14,6 +14,7 @@ import pandas as pd
 from sklearn.linear_model import Ridge
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.model_selection import TimeSeriesSplit
 from src.rle.features import build_scenario_feature_table
 from src.rle.common import resolve_dataset_path, setup_mlflow
 
@@ -116,6 +117,87 @@ def evaluate_scenario_forecasts(
 
     return pd.DataFrame(results)
 
+def evaluate_time_series_cv(
+    scenario_name: str,
+    n_splits: int = 4,
+    seed: int = 0
+) -> pd.DataFrame:
+    """Run rolling/expanding-window time-series cross-validation on net load."""
+    data_dir = resolve_dataset_path(scenario_name)
+    df = build_scenario_feature_table(data_dir, building_id="Building_1")
+    if df.empty:
+        return pd.DataFrame()
+
+    target_col = "net_load"
+    feature_cols = [
+        "hour_sin", "hour_cos", "month_sin", "month_cos", "is_weekend",
+        "outdoor_dry_bulb_temperature", "outdoor_relative_humidity",
+        "direct_solar_irradiance", "diffuse_solar_irradiance",
+        "net_load_lag_1", "net_load_lag_2", "net_load_lag_24"
+    ]
+    feature_cols = [c for c in feature_cols if c in df.columns]
+    df_clean = df.dropna(subset=[target_col] + feature_cols).reset_index(drop=True)
+
+    X = df_clean[feature_cols].values
+    y = df_clean[target_col].values
+    tscv = TimeSeriesSplit(n_splits=n_splits)
+
+    fold_records = []
+    fold = 1
+    for train_idx, val_idx in tscv.split(X):
+        X_tr, y_tr = X[train_idx], y[train_idx]
+        X_val, y_val = X[val_idx], y[val_idx]
+        val_df = df_clean.iloc[val_idx]
+
+        # 1. Persistence
+        if "net_load_lag_1" in val_df.columns:
+            pred_p = val_df["net_load_lag_1"].values
+            fold_records.append({
+                "scenario": scenario_name, "fold": fold, "model": "persistence",
+                "MAE": float(mean_absolute_error(y_val, pred_p)),
+                "RMSE": float(np.sqrt(mean_squared_error(y_val, pred_p)))
+            })
+
+        # 2. Seasonal naive
+        if "net_load_lag_24" in val_df.columns:
+            pred_sn = val_df["net_load_lag_24"].values
+            fold_records.append({
+                "scenario": scenario_name, "fold": fold, "model": "seasonal_naive",
+                "MAE": float(mean_absolute_error(y_val, pred_sn)),
+                "RMSE": float(np.sqrt(mean_squared_error(y_val, pred_sn)))
+            })
+
+        # 3. Ridge
+        ridge = Ridge(alpha=1.0, random_state=seed)
+        ridge.fit(X_tr, y_tr)
+        pred_r = ridge.predict(X_val)
+        fold_records.append({
+            "scenario": scenario_name, "fold": fold, "model": "ridge",
+            "MAE": float(mean_absolute_error(y_val, pred_r)),
+            "RMSE": float(np.sqrt(mean_squared_error(y_val, pred_r)))
+        })
+
+        # 4. HistGBM
+        hgbm = HistGradientBoostingRegressor(max_iter=100, random_state=seed)
+        hgbm.fit(X_tr, y_tr)
+        pred_h = hgbm.predict(X_val)
+        fold_records.append({
+            "scenario": scenario_name, "fold": fold, "model": "hist_gbm",
+            "MAE": float(mean_absolute_error(y_val, pred_h)),
+            "RMSE": float(np.sqrt(mean_squared_error(y_val, pred_h)))
+        })
+
+        fold += 1
+
+    df_folds = pd.DataFrame(fold_records)
+    summary = df_folds.groupby(["scenario", "model"]).agg(
+        mae_mean=("MAE", "mean"),
+        mae_std=("MAE", "std"),
+        rmse_mean=("RMSE", "mean"),
+        rmse_std=("RMSE", "std")
+    ).reset_index()
+    return summary
+
 def main():
     print("Running forecast baselines...")
     params_path = "params.yaml"
@@ -131,7 +213,7 @@ def main():
     })
 
     all_dfs = []
-    # Test on key representative scenarios: hvac_cz1 and ev_2022
+    cv_dfs = []
     target_evals = ["hvac_cz1", "ev_2022"]
 
     for sc_name in target_evals:
@@ -147,11 +229,22 @@ def main():
         if not df_res.empty:
             all_dfs.append(df_res)
 
+        print(f"Running rolling time-series CV for {sc_name}...")
+        df_cv = evaluate_time_series_cv(sc_name, n_splits=4, seed=0)
+        if not df_cv.empty:
+            cv_dfs.append(df_cv)
+
+    os.makedirs("reports", exist_ok=True)
     if all_dfs:
         res_df = pd.concat(all_dfs, ignore_index=True)
-        os.makedirs("reports", exist_ok=True)
         res_df.to_csv("reports/forecast_metrics.csv", index=False)
         print("Forecast baselines completed. Saved to reports/forecast_metrics.csv")
 
+    if cv_dfs:
+        cv_combined = pd.concat(cv_dfs, ignore_index=True)
+        cv_combined.to_csv("reports/forecast_cv_metrics.csv", index=False)
+        print("Time-series cross-validation completed. Saved to reports/forecast_cv_metrics.csv")
+
 if __name__ == "__main__":
     main()
+
