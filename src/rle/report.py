@@ -43,14 +43,14 @@ def generate_evaluation_report(
             for _, r in grp.iterrows():
                 agent = r.get("agent", "unknown")
                 seeds = r.get("seeds", 1)
-                cost = f"{r.get('cost_total', 1.0):.3f}"
-                carb = f"{r.get('carbon_emissions_total', 1.0):.3f}"
-                dpeak = f"{r.get('daily_peak_average', 1.0):.3f}"
-                apeak = f"{r.get('all_time_peak_average', 1.0):.3f}"
-                lf = f"{r.get('one_minus_load_factor_average', 1.0):.3f}"
-                cdisc = f"{r.get('discomfort_cold', 0.0):.3f}"
-                hdisc = f"{r.get('discomfort_hot', 0.0):.3f}"
-                uns = f"{r.get('unserved_energy', 0.0):.3f}"
+                cost = f"{float(r.get('cost_total', r.get('cost', 1.0))):.3f}"
+                carb = f"{float(r.get('carbon_emissions_total', r.get('carbon', 1.0))):.3f}"
+                dpeak = f"{float(r.get('daily_peak_average', r.get('daily_peak', 1.0))):.3f}"
+                apeak = f"{float(r.get('all_time_peak_average', r.get('all_time_peak', 1.0))):.3f}"
+                lf = f"{float(r.get('one_minus_load_factor_average', r.get('one_minus_load_factor', 1.0))):.3f}"
+                cdisc = f"{float(r.get('discomfort_cold', 0.0)):.3f}"
+                hdisc = f"{float(r.get('discomfort_hot', 0.0)):.3f}"
+                uns = f"{float(r.get('unserved_energy', 0.0)):.3f}"
                 md_lines.append(f"| {agent} | {seeds} | {cost} | {carb} | {dpeak} | {apeak} | {lf} | {cdisc} | {hdisc} | {uns} |")
             md_lines.append("")
     else:
