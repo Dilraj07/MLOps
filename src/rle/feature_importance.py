@@ -99,9 +99,9 @@ def main():
         combined = pd.concat(all_imp, ignore_index=True)
         os.makedirs("reports", exist_ok=True)
         combined.to_csv("reports/feature_importance.csv", index=False)
-        print("Feature importance saved to reports/feature_importance.csv")
+        plot_feature_importance(all_imp[0], "reports/figures/feature_importance.png")
         plot_feature_importance(all_imp[0], "reports/feature_importance.png")
-        print("Feature importance plot saved to reports/feature_importance.png")
+        print("Feature importance plot saved to reports/figures/feature_importance.png")
 
 if __name__ == "__main__":
     main()

@@ -56,47 +56,78 @@ This project develops an explainable reinforcement learning controller to coordi
 
 ```
 rl-energy-controller/
+├── .github/workflows/ci.yml         # Cloud CI/CD automation workflow
+├── .pre-commit-config.yaml          # Enterprise code formatting & linting hooks
+├── Dockerfile, Makefile             # Containerization & automation targets
+├── dvc.yaml, dvc.lock, params.yaml  # DVC data/model pipeline & hyperparameters
+├── pyproject.toml, requirements.lock# Pinned reproducible dependency specifications
+├── DATASETS.md, RUNBOOK_KAGGLE.md   # Dataset catalog & Kaggle reproducibility guide
+├── README.md                        # Project architecture & executive documentation
+│
 ├── configs/
+│   ├── descriptors/                 # Asset descriptor schemas & unseen asset configs
 │   ├── features.yaml                # Feature registry (named signals for Phase 2 XAI)
-│   └── scenarios.yaml               # Scenario specifications, building counts & assets
+│   └── scenarios.yaml               # 6-scenario specifications, buildings & asset maps
+│
 ├── data/
-│   ├── raw/                         # Raw CityLearn CSVs (DVC-tracked)
-│   └── processed/                   # Engineered feature tables
+│   ├── raw/                         # Raw CityLearn CSVs (89 files, DVC-tracked)
+│   └── processed/                   # Engineered non-leaking feature tables
+│
+├── docs/
+│   ├── Phase1_Plan.md               # Master Phase 1 architecture & experimental framework
+│   └── phase1_professional_audit.md # Professional MLOps audit & governance report
+│
+├── models/                          # Model checkpoints & registry state
+│
 ├── notebooks/
 │   ├── 01_eda.ipynb                 # Interactive data exploration notebook
 │   └── kaggle_phase1_run.ipynb      # Complete ready-to-run Kaggle submission notebook
+│
 ├── reports/
-│   ├── PHASE1_EVALUATION.md         # Final KPI comparison report
-│   ├── baseline_kpis.csv            # Detailed district KPI metrics
-│   ├── forecast_metrics.csv         # Load forecasting benchmark metrics
-│   └── eda/
-│       ├── EDA_SUMMARY.md           # EDA narrative & quality audit summary
-│       └── *_daily_profiles.png     # 24-hour mean profile figures
+│   ├── PHASE1_EVALUATION.md         # Final KPI comparison report & model selection
+│   ├── baseline_kpis.csv            # Detailed district KPI metrics across all 6 scenarios
+│   ├── forecast_metrics.csv         # Next-hour load forecasting benchmark metrics
+│   ├── forecast_cv_metrics.csv      # Rolling time-series cross-validation metrics
+│   ├── feature_importance.csv       # Permutation feature importance rankings
+│   ├── multiseed_sac_smoke.csv      # Multi-seed baseline evaluation metrics
+│   ├── drift_benchmark.csv          # Drift injection & KS/PSI monitor benchmarks
+│   ├── gate_audit.json              # Safety promotion gate audit trail
+│   ├── eda/                         # EDA quality summaries, profiles & statistical tests
+│   └── figures/                     # Evaluation charts & feature importance figures
+│
 ├── scripts/
-│   ├── fetch_data.py                # Direct dataset fetcher from GitHub
+│   ├── fetch_data.py                # Direct dataset fetcher from CityLearn source
 │   ├── setup_env.sh / .bat          # Pinned environment setup
 │   ├── init_repo.sh / .bat          # Git & DVC initialisation
-│   └── run_all.sh / .bat            # End-to-end pipeline runner
-├── src/rle/
-│   ├── __init__.py
-│   ├── common.py                    # Environment factory, KPI parser, MLflow
-│   ├── features.py                  # Feature engineering & strict scaler
-│   ├── build_features.py            # Feature pipeline CLI
-│   ├── agents.py                    # NoControl, BasicRBC, TimeOfUseRBC
-│   ├── forecast.py                  # Load forecasting baselines
-│   ├── run_baselines.py             # Simulation baselines & SAC RL runner
-│   ├── eda.py                       # Automated EDA & figures
-│   └── report.py                    # Markdown report compiler
-├── tests/
-│   ├── conftest.py                  # Test fixtures
-│   ├── test_features.py             # Cyclical encoding & leakage unit tests
-│   └── test_env_smoke.py            # Environment stepping & KPI smoke tests
-├── dvc.yaml, params.yaml            # DVC pipeline stages, parameters, and Phase 2 experiment config
-├── pyproject.toml, requirements.lock# Pinned dependencies
-├── DATASETS.md                      # Dataset provenance and catalog
-├── RUNBOOK_KAGGLE.md                # Kaggle execution specifications & limits
-└── README.md                        # Documentation
+│   ├── run_all.sh / .bat            # End-to-end headless pipeline runner
+│   ├── log_to_mlflow.py             # MLflow experiment tracking logger
+│   ├── run_multiseed_eval.py        # Multi-seed SAC evaluation runner
+│   └── validate_phase1.py           # Comprehensive 52-check automated deliverables audit
+│
+├── src/
+│   ├── assets/                      # Asset descriptor schema & onboarding manager
+│   ├── monitor/                     # Drift injection & statistical detection benchmarks
+│   ├── registry/                    # Model promotion gate & safety verification
+│   └── rle/                         # Core RL Energy Controller logic
+│       ├── agents.py                # NoControl, BasicRBC, TimeOfUseRBC, ForecastDriven
+│       ├── features.py              # Feature engineering & strict non-leaking scaler
+│       ├── build_features.py        # Feature pipeline builder
+│       ├── forecast.py              # Load forecasting baselines & rolling CV
+│       ├── feature_importance.py    # Permutation feature importance analysis
+│       ├── run_baselines.py         # Multi-model simulation baselines & SAC RL runner
+│       ├── eda.py                   # Automated EDA, statistical tests & profiles
+│       ├── report.py                # Markdown evaluation report compiler
+│       └── common.py                # Environment factory, KPI parser, MLflow config
+│
+└── tests/
+    ├── conftest.py                  # Pytest fixtures & environment setup
+    ├── test_assets.py               # Asset descriptor schema & vectorization tests
+    ├── test_env_smoke.py            # Environment stepping & KPI smoke tests
+    ├── test_features.py             # Cyclical encoding & leakage unit tests
+    ├── test_monitor.py              # PSI/KS drift detection tests
+    └── test_registry.py             # Safety promotion gate verification tests
 ```
+
 
 ---
 
