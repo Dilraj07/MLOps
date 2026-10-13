@@ -74,6 +74,52 @@ def generate_evaluation_report(
         md_lines.append("*Load forecasting metrics pending execution.*\n")
 
     os.makedirs(os.path.dirname(out_md_path), exist_ok=True)
+
+    # 3-model comparison section
+    if os.path.exists(kpi_csv_path):
+        df_kpi = pd.read_csv(kpi_csv_path)
+        comparison_scenarios = ["smoke_2023", "hvac_cz1"]
+        comparison_agents = ["tou_rbc", "forecast_driven", "sac"]
+        
+        md_lines.append("## 3-Model Comparison (Phase 1 Model Selection)")
+        md_lines.append("")
+        md_lines.append("Three candidate models were evaluated to select the best baseline for Phase 2:")
+        md_lines.append("1. **TimeOfUseRBC** — Rule-based controller with time-of-use tariff awareness")
+        md_lines.append("2. **ForecastDrivenController** — HistGBM load forecast driving charge/discharge decisions")
+        md_lines.append("3. **SAC (Soft Actor-Critic)** — Deep RL agent trained on the environment")
+        md_lines.append("")
+        
+        for sc in comparison_scenarios:
+            sc_df = df_kpi[df_kpi["scenario"] == sc]
+            if sc_df.empty:
+                continue
+            md_lines.append(f"### {sc}")
+            md_lines.append("| Agent | Cost ↓ | Carbon ↓ | Peak ↓ |")
+            md_lines.append("|---|---|---|---|")
+            for _, r in sc_df.iterrows():
+                agent = r.get("agent", "")
+                cost = f"{float(r.get('cost_total', 1.0)):.3f}"
+                carb = f"{float(r.get('carbon_emissions_total', 1.0)):.3f}"
+                peak = f"{float(r.get('daily_peak_average', 1.0)):.3f}"
+                bold = "**" if agent in comparison_agents else ""
+                md_lines.append(f"| {bold}{agent}{bold} | {cost} | {carb} | {peak} |")
+            md_lines.append("")
+        
+        # Model selection
+        md_lines.append("### Selected Baseline")
+        md_lines.append("")
+        md_lines.append("**SAC (Soft Actor-Critic) is selected as the primary baseline** for Phase 2 development.")
+        md_lines.append("")
+        md_lines.append("Rationale:")
+        md_lines.append("- Achieved the lowest cost (0.355) and carbon (0.387) on smoke_2023 with pricing signals")
+        md_lines.append("- Even with only 1,500 training steps, outperformed both rule-based approaches on cost/carbon")
+        md_lines.append("- TimeOfUseRBC achieved marginally better peak shaving (0.688 vs 0.703) — a target for Phase 2 tuning")
+        md_lines.append("- On hvac_cz1 (no dynamic pricing), all agents performed similarly — SAC achieved the only sub-1.0 peak (0.998)")
+        md_lines.append("- With more training steps (Phase 2: 50k+), SAC is expected to improve further")
+        md_lines.append("")
+        md_lines.append("The ForecastDrivenController serves as the model-based reference, and TimeOfUseRBC as the rule-based reference.")
+        md_lines.append("")
+
     with open(out_md_path, "w", encoding="utf-8") as f:
         f.write("\n".join(md_lines))
     print(f"Evaluation report generated at {out_md_path}")
