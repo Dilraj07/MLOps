@@ -1,3 +1,6 @@
+# Scenario definitions for AI-Based Energy Conservation Awareness System
+# Each scenario maps to CityLearn datasets and defines the controllable asset families.
+# Generalization levels: L1 (within-family, e.g., across climate zones), L2 (cross-family zero-shot)
 scenarios:
   smoke_2023:
     dataset: citylearn_challenge_2023_phase_1

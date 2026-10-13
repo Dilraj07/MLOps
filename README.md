@@ -1,4 +1,5 @@
-# Explainable RL Controller for Flexible Energy Assets in Buildings
+# AI-Based Energy Conservation Awareness System
+## Explainable RL Controller for Adaptive Energy Assets in Buildings
 
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
 [![CI/CD Pipeline](https://github.com/Dilraj07/MLPOS/actions/workflows/ci.yml/badge.svg)](https://github.com/Dilraj07/MLPOS/actions)
@@ -17,12 +18,16 @@
 
 This project develops an explainable reinforcement learning controller to coordinate flexible building energy assets (HVAC, thermal energy storage, electrical batteries, and EV chargers) to minimize electricity costs, reduce grid carbon emissions, and shave peak demand without sacrificing occupant comfort.
 
+**Research question:** Can an asset-conditioned RL controller transfer learned energy-management behavior to a previously unseen asset family, and can an MLOps pipeline detect when the transfer or its explanations fail before KPI harm occurs?
+
 ### Key Phase 1 Architectural Findings
 1. **Scenario Unification (HVAC vs. EV):** No single CityLearn dataset bundles HVAC and EV charging together. Phase 1 evaluates two complementary scenarios under a unified interface:
    - **S1 (HVAC Scenario):** `citylearn_challenge_2023_phase_1` (3 buildings, 720 hours) and `2020_climate_zone_1-4` (9 buildings each, 8,760 hours multi-climate tests) featuring heat pump cooling devices, DHW storage tanks, and battery storage.
    - **S2 (EV Scenario):** `citylearn_challenge_2022_phase_all_plus_evs` (17 buildings, 8,760 hours) featuring stationary batteries, solar PV, EV chargers, and deferrable appliances.
-2. **Environment & Dependency Compatibility:** Strict pinning ensures zero dependency conflicts on Python 3.11: `citylearn==3.0.2`, `gymnasium==0.28.1`, `numpy==1.26.4`, `scikit-learn==1.2.2`, `stable-baselines3==2.0.0`, `mlflow>=3.0.0`, `dvc>=3.50.0`, `sqlalchemy>=2.0.30,<2.1`.
-3. **Data Quality & Leakage Protection:** EV charger sessions operate with discrete arrival/departure states. Rolling lag features and observation normalizers strictly fit only on the training split to eliminate data leakage.
+2. **Three Levels of Generalization:** The evaluation cleanly separates L1 (within-family: unseen configs of known assets), L2 (cross-family zero-shot: held-out asset family), and L3 (few-shot adaptation: ≤500 steps on held-out family).
+3. **Specialist vs. Generalist Comparison:** Phase 2 will compare per-asset specialist SAC (upper bound) against a single generalist asset-conditioned SAC to measure the *transfer gap*.
+4. **Environment & Dependency Compatibility:** Strict pinning ensures zero dependency conflicts on Python 3.11: `citylearn==3.0.2`, `gymnasium==0.28.1`, `numpy==1.26.4`, `scikit-learn==1.2.2`, `stable-baselines3==2.0.0`, `mlflow>=3.0.0`, `dvc>=3.50.0`, `sqlalchemy>=2.0.30,<2.1`.
+5. **Data Quality & Leakage Protection:** EV charger sessions operate with discrete arrival/departure states. Rolling lag features and observation normalizers strictly fit only on the training split to eliminate data leakage.
 
 ---
 
@@ -38,8 +43,11 @@ This project develops an explainable reinforcement learning controller to coordi
   - Rule-based controllers: `BasicRBC` and adaptive `TimeOfUseRBC`
   - Load forecasting: Persistence, Seasonal Naive, Ridge, and HistGradientBoostingRegressor
   - Reinforcement learning: Untrained-to-trained Soft Actor-Critic (SAC) smoke baseline
+  - *(Phase 2)* Per-asset specialist SAC — upper bound for transfer evaluation
+  - *(Phase 2)* Generalist asset-conditioned SAC — single policy tested at L1/L2/L3
+  - *(Phase 2, optional)* Linear MPC baseline — optimization-based comparator
 - [x] **MLflow Experiment Tracking:** SQLite tracking backend logging params, metrics, and KPI artifacts.
-- [x] **Evaluation Summary:** Auto-generated KPI tables in [`reports/PHASE1_EVALUATION.md`](reports/PHASE1_EVALUATION.md).
+- [x] **Evaluation Summary:** Auto-generated KPI tables in [`reports/PHASE1_EVALUATION.md`](reports/PHASE1_EVALUATION.md). Phase 2 evaluation framework (E1–E6 experiments) documented.
 - [x] **Kaggle Deployment:** Self-contained executable notebook (`notebooks/kaggle_phase1_run.ipynb`) and compute guide ([`RUNBOOK_KAGGLE.md`](RUNBOOK_KAGGLE.md)).
 
 ---
@@ -83,7 +91,7 @@ rl-energy-controller/
 │   ├── conftest.py                  # Test fixtures
 │   ├── test_features.py             # Cyclical encoding & leakage unit tests
 │   └── test_env_smoke.py            # Environment stepping & KPI smoke tests
-├── dvc.yaml, params.yaml            # DVC pipeline stages and parameters
+├── dvc.yaml, params.yaml            # DVC pipeline stages, parameters, and Phase 2 experiment config
 ├── pyproject.toml, requirements.lock# Pinned dependencies
 ├── DATASETS.md                      # Dataset provenance and catalog
 ├── RUNBOOK_KAGGLE.md                # Kaggle execution specifications & limits
