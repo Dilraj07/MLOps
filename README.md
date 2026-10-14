@@ -1,5 +1,4 @@
-# AI-Based Energy Conservation Awareness System
-## Explainable RL Controller for Adaptive Energy Assets in Buildings
+# RL Controller for Adaptive Energy Assets
 
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
 [![CI/CD Pipeline](https://github.com/Dilraj07/MLPOS/actions/workflows/ci.yml/badge.svg)](https://github.com/Dilraj07/MLPOS/actions)
