@@ -65,6 +65,7 @@ dvc_remote/
 # Logs and scratch
 *.log
 scratch/
+PHASE1_PRESENTATION_GUIDE.md
 
 # OS and Editors
 .DS_Store
