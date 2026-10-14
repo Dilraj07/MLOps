@@ -105,27 +105,6 @@ def generate_evaluation_report(
 
     os.makedirs(os.path.dirname(out_md_path), exist_ok=True)
 
-    # Multi-seed SAC evaluation summary
-    ms_csv = "reports/multiseed_sac_smoke.csv"
-    if os.path.exists(ms_csv):
-        df_ms = pd.read_csv(ms_csv)
-        md_lines.append("## Multi-Seed Baseline Evaluation (Reproducibility & Variance)")
-        md_lines.append(f"Evaluated SAC across {len(df_ms)} distinct random seeds on `smoke_2023` to establish statistical significance:")
-        md_lines.append("")
-        md_lines.append("| seed | cost_total | carbon_emissions_total | daily_peak_average |")
-        md_lines.append("|---|---|---|---|")
-        for _, r in df_ms.iterrows():
-            s = int(r.get("seed", 0))
-            c = f"{r.get('cost_total', 0.0):.4f}"
-            carb = f"{r.get('carbon_emissions_total', 0.0):.4f}"
-            dp = f"{r.get('daily_peak_average', 0.0):.4f}"
-            md_lines.append(f"| seed={s} | {c} | {carb} | {dp} |")
-        m_cost = f"{df_ms['cost_total'].mean():.3f} ± {df_ms['cost_total'].std():.3f}"
-        m_carb = f"{df_ms['carbon_emissions_total'].mean():.3f} ± {df_ms['carbon_emissions_total'].std():.3f}"
-        m_peak = f"{df_ms['daily_peak_average'].mean():.3f} ± {df_ms['daily_peak_average'].std():.3f}"
-        md_lines.append(f"| **Mean ± Std** | **{m_cost}** | **{m_carb}** | **{m_peak}** |")
-        md_lines.append("")
-
     # 3-model comparison section
     if os.path.exists(kpi_csv_path):
         df_kpi = pd.read_csv(kpi_csv_path)

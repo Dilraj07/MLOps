@@ -52,6 +52,7 @@ phase1_presentation_assets.zip
 # MLflow
 mlruns/
 mlflow/*.db
+mlflow/*.sqlite
 mlflow/artifacts/
 !mlflow/.gitkeep
 
@@ -61,8 +62,16 @@ mlflow/artifacts/
 .dvc/config.local
 dvc_remote/
 
+# Logs and scratch
+*.log
+scratch/
+
 # OS and Editors
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+.antigravity/

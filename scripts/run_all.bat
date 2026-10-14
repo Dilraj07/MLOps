@@ -5,28 +5,32 @@ echo === Running Phase 1 Pipeline End-to-End ===
 set "PYTHONPATH=src;%PYTHONPATH%"
 if "%P1_FAST%"=="" set "P1_FAST=1"
 
+if exist ".venv\Scripts\activate.bat" (
+    call .venv\Scripts\activate.bat
+)
+
 echo Step 1: Running automated unit and smoke tests...
-.venv\Scripts\pytest.exe tests/ -v
+python -m pytest tests/ -v
 if %errorlevel% neq 0 exit /b %errorlevel%
 
 echo Step 2: Running Exploratory Data Analysis (EDA)...
-.venv\Scripts\python.exe -m src.rle.eda
+python -m src.rle.eda
 if %errorlevel% neq 0 exit /b %errorlevel%
 
 echo Step 3: Building feature engineering tables...
-.venv\Scripts\python.exe -m src.rle.build_features
+python -m src.rle.build_features
 if %errorlevel% neq 0 exit /b %errorlevel%
 
 echo Step 4: Running next-hour load forecasting baselines...
-.venv\Scripts\python.exe -m src.rle.forecast
+python -m src.rle.forecast
 if %errorlevel% neq 0 exit /b %errorlevel%
 
 echo Step 5: Running simulation baselines and RL smoke evaluation...
-.venv\Scripts\python.exe -m src.rle.run_baselines
+python -m src.rle.run_baselines
 if %errorlevel% neq 0 exit /b %errorlevel%
 
 echo Step 6: Generating Phase 1 evaluation report...
-.venv\Scripts\python.exe -m src.rle.report
+python -m src.rle.report
 if %errorlevel% neq 0 exit /b %errorlevel%
 
 echo === Pipeline Completed Successfully! ===

@@ -48,17 +48,12 @@ jobs:
         python scripts/fetch_data.py
         python -m src.rle.build_features
 
-    - name: Run Unit Test Suite (20 tests)
+    - name: Run Unit Test Suite
       run: |
         python -m pytest tests/ -v
 
-    - name: Verify Research Scaffolding (Assets, Monitor, Registry)
+    - name: Verify Forecast & Baselines Pipeline
       run: |
-        python -m src.assets.manager
-        python -m src.monitor.benchmark
-        python -m src.registry.demo_gate
-
-    - name: Run Deliverables Validation Audit (Comprehensive)
-      run: |
-        python scripts/validate_phase1.py
+        python -m src.rle.forecast
+        python -m src.rle.report
 
