@@ -65,7 +65,11 @@ dvc_remote/
 # Logs and scratch
 *.log
 scratch/
+CODEBASE_GUIDE.md
 PHASE1_PRESENTATION_GUIDE.md
+MLOPS_TOOLS_AND_FEATURE_ALTERNATIVES.md
+INDIAN_CONTEXT_DEFENSE_CHEAT_SHEET.md
+app.py
 
 # OS and Editors
 .DS_Store
