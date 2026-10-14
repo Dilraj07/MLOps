@@ -1,5 +1,5 @@
 # Phase 1 – Initial Evaluation (auto-generated)
-- **Generated:** 2026-10-13 23:16 · **Git Commit:** `144c619`
+- **Generated:** 2026-10-14 07:06 · **Git Commit:** `b5d8a0d`
 - **Environment:** Python 3.11, CityLearn 3.0.2, Stable-Baselines3 2.0.0, MLflow
 
 KPIs are CityLearn ratios versus the no-control run on the same held-out test window: **1.0 = no control, lower is better, >1.0 is worse**.
@@ -84,16 +84,6 @@ Rule-based agents and SAC are evaluated on the exact same test window; SAC train
 | 4 | `outdoor_dry_bulb_temperature` | 3.501 | 0.117 |
 | 5 | `net_load_lag_24` | 1.407 | 0.071 |
 | 6 | `net_load_lag_2` | 1.339 | 0.061 |
-
-## Multi-Seed Baseline Evaluation (Reproducibility & Variance)
-Evaluated SAC across 3 distinct random seeds on `smoke_2023` to establish statistical significance:
-
-| seed | cost_total | carbon_emissions_total | daily_peak_average |
-|---|---|---|---|
-| seed=0 | 0.3555 | 0.3867 | 0.7026 |
-| seed=1 | 0.3585 | 0.3904 | 0.7230 |
-| seed=2 | 0.3565 | 0.3879 | 0.6835 |
-| **Mean ± Std** | **0.357 ± 0.002** | **0.388 ± 0.002** | **0.703 ± 0.020** |
 
 ## 3-Model Comparison (Phase 1 Model Selection)
 
