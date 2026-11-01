@@ -1,7 +1,7 @@
 """
 Simulation baseline evaluation runner for Phase 1.
 Runs rule-based agents (no_control, basic_rbc, tou_rbc) and SAC RL agent
-across all defined scenarios, extracts district KPIs, and logs to MLflow.
+across all defined scenarios, extracts district KPIs, and logs to W&B.
 """
 import os
 import time
@@ -12,7 +12,7 @@ import pandas as pd
 import yaml
 
 from src.rle.agents import ForecastDrivenController, NoControlAgent, TimeOfUseRBC
-from src.rle.common import district_kpis, make_env, resolve_dataset_path, setup_mlflow
+from src.rle.common import district_kpis, make_env, resolve_dataset_path, setup_wandb
 
 # Check optional SB3 / Torch
 try:
@@ -147,7 +147,7 @@ def train_and_eval_sac(
 
 def main():
     print("Starting simulation baselines evaluation...")
-    mlflow_module = setup_mlflow()
+    wandb_run = setup_wandb(job_type="baselines", tags=["phase1"])
 
     params_path = "params.yaml"
     fast_mode = os.environ.get("P1_FAST", "1") == "1"
