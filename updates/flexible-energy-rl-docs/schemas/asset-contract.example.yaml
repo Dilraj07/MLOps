@@ -1,0 +1,51 @@
+schema_version: "1.0"
+asset:
+  asset_id: "battery_demo_001"
+  asset_family: "electrical_storage"
+  adapter_version: "0.1.0"
+  description: "Illustrative simulated stationary battery"
+time:
+  timezone: "UTC"
+  dt_seconds: 900
+observation:
+  encoding: "fixed_vector"
+  features:
+    - name: "state_of_charge"
+      unit: "1"
+      required: true
+      min: 0.0
+      max: 1.0
+      normalization: "training_statistics"
+    - name: "power_kw"
+      unit: "kW"
+      required: true
+      normalization: "training_statistics"
+    - name: "energy_price"
+      unit: "currency/kWh"
+      required: true
+      normalization: "training_statistics"
+action:
+  type: "continuous"
+  shape: [1]
+  bounds: [-1.0, 1.0]
+  semantics: "normalized_charge_discharge_request"
+  sign_convention: "positive_charge_negative_discharge"
+constraints:
+  state:
+    state_of_charge:
+      min: 0.1
+      max: 0.9
+  action:
+    max_charge_power_kw: 5.0
+    max_discharge_power_kw: 5.0
+    ramp_limit_kw_per_step: 5.0
+service_requirement:
+  type: "availability_and_state_bounds"
+  hard_constraints: true
+capabilities:
+  supports_charge: true
+  supports_discharge: true
+  supports_reactive_power: false
+notes:
+  - "Illustrative only; values must come from verified asset specifications or simulator config."
+  - "The schema describes metadata; the adapter must implement actual encode/decode behavior."

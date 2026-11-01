@@ -1,0 +1,41 @@
+manifest_version: "1.0"
+model:
+  model_id: "shared-sac-example"
+  artifact_uri: "wandb-artifact-or-approved-storage-reference"
+  checksum: "REPLACE_WITH_SHA256"
+  algorithm: "SAC"
+  framework: "Stable-Baselines3"
+  framework_version: "PINNED_VERSION"
+  created_at_utc: "YYYY-MM-DDTHH:MM:SSZ"
+lineage:
+  git_commit: "FULL_COMMIT_SHA"
+  dvc_revision: "DVC_REVISION"
+  wandb_run_id: "RUN_ID"
+  config_path: "configs/rl/sac.yaml"
+  config_hash: "CONFIG_HASH"
+  dataset_versions:
+    - "DATASET_VERSION"
+  scenario_versions:
+    - "SCENARIO_VERSION"
+training:
+  seeds: [11, 22, 33, 44, 55]
+  total_environment_steps: 300000
+  hardware: "DOCUMENT_HARDWARE"
+interface:
+  asset_schema_versions: ["1.0"]
+  supported_asset_families:
+    - "electrical_storage"
+  observation_schema_hash: "HASH"
+  action_schema_hash: "HASH"
+  normalization_artifact: "REFERENCE"
+evaluation:
+  report_uri: "EVALUATION_REPORT_REFERENCE"
+  compatibility_report_uri: "COMPATIBILITY_REPORT_REFERENCE"
+  model_card_uri: "MODEL_CARD_REFERENCE"
+approval:
+  status: "candidate"
+  approved_by: null
+  approved_at_utc: null
+  release_id: null
+limitations:
+  - "Illustrative manifest; do not deploy until all placeholders are replaced and validated."

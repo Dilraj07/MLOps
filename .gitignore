@@ -75,3 +75,10 @@ Thumbs.db
 *.swo
 *~
 .antigravity/
+
+# Generated figures and plots
+*.png
+*.jpg
+*.jpeg
+*.svg
+!reports/figures/.gitkeep
