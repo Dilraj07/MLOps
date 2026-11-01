@@ -1,0 +1,32 @@
+{
+  "dashboard": {
+    "title": "Energy RL Controller",
+    "panels": [
+      {
+        "title": "Inference Requests/sec",
+        "type": "graph",
+        "targets": [{"expr": "rate(inference_requests_total[5m])"}],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+      },
+      {
+        "title": "Inference Latency (p95)",
+        "type": "graph",
+        "targets": [{"expr": "histogram_quantile(0.95, rate(inference_latency_seconds_bucket[5m]))"}],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+      },
+      {
+        "title": "Constraint Violations",
+        "type": "graph",
+        "targets": [{"expr": "rate(constraint_violations_total[5m])"}],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+      },
+      {
+        "title": "Transfer Attempts",
+        "type": "stat",
+        "targets": [{"expr": "transfer_attempts_total"}],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+      }
+    ]
+  }
+}
+

@@ -1,6 +1,6 @@
 """
 Common utilities for CityLearn environment creation, evaluation KPI extraction,
-and MLflow experiment tracking.
+and W&B experiment tracking.
 """
 import json
 import logging
@@ -10,11 +10,11 @@ from typing import Any, Dict, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 
-# MLflow imports (lazy loaded or initialized gracefully)
+# W&B imports (lazy loaded or initialized gracefully)
 try:
-    import mlflow
+    import wandb
 except ImportError:
-    mlflow = None
+    wandb = None
 
 logger = logging.getLogger(__name__)
 
@@ -119,21 +119,13 @@ def district_kpis(env) -> Dict[str, float]:
         logger.warning(f"Error calling env.evaluate(): {e}")
 
     # Standardize primary KPIs expected in Phase 1 report
-    # 1. cost
     cost = kpis.get("cost_total", kpis.get("district_cost_ratio_to_business_as_usual_total_ratio", 1.0))
-    # 2. carbon
     carbon = kpis.get("carbon_emissions_total", kpis.get("district_carbon_emissions_total_ratio", 1.0))
-    # 3. daily peak
     daily_peak = kpis.get("daily_peak_average", kpis.get("district_daily_peak_average_ratio", 1.0))
-    # 4. all-time peak
     all_time_peak = kpis.get("all_time_peak_average", kpis.get("district_all_time_peak_average_ratio", 1.0))
-    # 5. 1 - load factor
     load_factor = kpis.get("one_minus_load_factor_average", kpis.get("district_one_minus_load_factor_average_ratio", 1.0))
-    # 6. cold discomfort
     cold_disc = kpis.get("thermal_discomfort_cold_ratio", kpis.get("district_comfort_resilience_discomfort_cold_ratio", 0.0))
-    # 7. hot discomfort
     hot_disc = kpis.get("thermal_discomfort_hot_ratio", kpis.get("district_comfort_resilience_discomfort_hot_ratio", 0.0))
-    # 8. unserved energy
     unserved = kpis.get("unserved_energy_average", kpis.get("district_unserved_energy_average", 0.0))
 
     summary = {
@@ -154,22 +146,23 @@ def district_kpis(env) -> Dict[str, float]:
 
     return summary
 
-def setup_mlflow(
-    experiment_name: str = "Phase1_Energy_Baselines",
-    tracking_uri: str = "sqlite:///mlflow/mlflow.db"
+def setup_wandb(
+    project: str = "energy-rl-controller",
+    entity: str = None,
+    config: dict = None,
+    job_type: str = "evaluation",
+    tags: list = None,
 ):
-    """Initialize MLflow experiment with SQLite tracking backend."""
-    if mlflow is None:
-        logger.warning("MLflow not installed, skipping experiment setup.")
+    """Initialize Weights & Biases experiment tracking."""
+    if wandb is None:
+        logger.warning("wandb not installed, skipping experiment setup.")
         return None
-
-    os.makedirs("mlflow", exist_ok=True)
-    mlflow.set_tracking_uri(tracking_uri)
-    try:
-        exp = mlflow.get_experiment_by_name(experiment_name)
-        if exp is None:
-            mlflow.create_experiment(experiment_name)
-        mlflow.set_experiment(experiment_name)
-    except Exception as e:
-        logger.warning(f"Error setting MLflow experiment: {e}")
-    return mlflow
+    run = wandb.init(
+        project=project,
+        entity=entity,
+        config=config or {},
+        job_type=job_type,
+        tags=tags or [],
+        reinit=True,
+    )
+    return run

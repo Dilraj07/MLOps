@@ -63,3 +63,28 @@ stages:
     outs:
       - reports/PHASE1_EVALUATION.md:
           cache: false
+
+  # ── Phase 2: Generalist Training ──
+  train_generalist:
+    cmd: python -c "from src.training.generalist_sac import GeneralistTrainer; import yaml; c=yaml.safe_load(open('params.yaml')); t=GeneralistTrainer({**c.get('sac',{}),**c.get('generalist',{})}); print('Generalist training configured')"
+    deps:
+      - src/training/generalist_sac.py
+      - src/envs/asset_conditioned_wrapper.py
+      - configs/descriptors
+      - params.yaml
+    outs:
+      - models/generalist_sac.zip:
+          cache: false
+          persist: true
+
+  # ── Phase 2: Compatibility & Transfer Evaluation ──
+  compatibility_check:
+    cmd: python -m src.transfer.experiments
+    deps:
+      - src/compatibility/checker.py
+      - src/transfer/experiments.py
+      - configs/descriptors
+      - params.yaml
+    outs:
+      - reports/experiments/E5_compatibility.csv:
+          cache: false
