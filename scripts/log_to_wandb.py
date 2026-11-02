@@ -2,12 +2,18 @@
 import os
 import subprocess
 
+from dotenv import load_dotenv
 import pandas as pd
+
+load_dotenv()
 
 try:
     import wandb
 except ImportError:
     raise ImportError("wandb is required: pip install wandb")
+
+entity = os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e")
+project = os.getenv("WANDB_PROJECT", "energy-rl-controller")
 
 # Get git commit hash
 try:
@@ -21,13 +27,14 @@ except Exception:
 kpis = pd.read_csv("reports/baseline_kpis.csv")
 forecast = pd.read_csv("reports/forecast_metrics.csv")
 
-print("Logging baseline runs to W&B...")
+print(f"Logging baseline runs to W&B (entity={entity}, project={project})...")
 
 for _, row in kpis.iterrows():
     scenario = row["scenario"]
     agent = row["agent"]
     run = wandb.init(
-        project="energy-rl-controller",
+        entity=entity,
+        project=project,
         name=f"{agent}_{scenario}_seed{row.get('seed', 0)}",
         group=scenario,
         job_type="baseline-evaluation",
@@ -63,7 +70,8 @@ for _, row in forecast.iterrows():
     scenario = row["scenario"]
     model_name = row["model"]
     run = wandb.init(
-        project="energy-rl-controller",
+        entity=entity,
+        project=project,
         name=f"forecast_{model_name}_{scenario}",
         group=f"{scenario}_forecast",
         job_type="forecast-evaluation",
@@ -85,7 +93,8 @@ for _, row in forecast.iterrows():
 print(f"Logged {len(forecast)} forecast runs to W&B.")
 
 run = wandb.init(
-    project="energy-rl-controller",
+    entity=entity,
+    project=project,
     name="phase1_evaluation_summary",
     job_type="summary",
     tags=["phase1", "summary"],
