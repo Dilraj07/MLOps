@@ -81,7 +81,16 @@ generalization:
   generalist:
     train_timesteps: 50000
     seeds: [0, 1, 2, 3, 4]
-    descriptor_vector_dim: 9  # Matches AssetDescriptor.to_vector() output
+    descriptor_vector_dim: 9
+    algorithm: SAC
+    learning_rate: 0.0003
+    buffer_size: 50000
+    batch_size: 256
+    gamma: 0.99
+    tau: 0.005
+    domain_randomization: true
+    obs_noise_std: 0.02
+    save_dir: models
 
 experiments:
   E1_within_family:

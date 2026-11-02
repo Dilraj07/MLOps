@@ -21,7 +21,7 @@ from src.assets.schema import AssetDescriptor
 from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
 from src.envs.domain_randomization import DomainRandomizationWrapper
 from src.rle.common import make_env
-from src.training.callbacks import CheckpointCallback, SafetyConstraintCallback, WandbTrainingCallback
+from src.training.callbacks import CheckpointCallback, SafetyConstraintCallback, TrajectoryParquetCallback, WandbTrainingCallback
 
 
 def _wrap_citylearn_env(scenario, start, end, descriptor):
@@ -98,6 +98,9 @@ class GeneralistTrainer:
             CheckpointCallback(save_freq=max(self.total_timesteps // 5, 1000),
                                save_path=os.path.join(self.save_dir, "checkpoints"),
                                name_prefix=f"generalist_{self.algorithm.lower()}"),
+            TrajectoryParquetCallback(save_dir="data/trajectories",
+                                       flush_freq=max(self.total_timesteps // 10, 1000),
+                                       run_name=run_name),
         ])
 
         t0 = time.time()

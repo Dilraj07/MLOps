@@ -15,7 +15,7 @@ from stable_baselines3 import SAC, PPO
 from stable_baselines3.common.callbacks import CallbackList
 from src.assets.schema import AssetDescriptor
 from src.rle.common import district_kpis, make_env
-from src.training.callbacks import CheckpointCallback, WandbTrainingCallback
+from src.training.callbacks import CheckpointCallback, TrajectoryParquetCallback, WandbTrainingCallback
 
 
 class SpecialistTrainer:
@@ -70,6 +70,9 @@ class SpecialistTrainer:
             CheckpointCallback(save_freq=max(self.total_timesteps // 3, 1000),
                                save_path=os.path.join(self.save_dir, "checkpoints"),
                                name_prefix=f"specialist_{scenario_name}"),
+            TrajectoryParquetCallback(save_dir="data/trajectories",
+                                       flush_freq=max(self.total_timesteps // 10, 1000),
+                                       run_name=run_name),
         ])
 
         t0 = time.time()

@@ -1,8 +1,10 @@
 """
-Stable-Baselines3 callbacks for training monitoring, checkpointing, and W&B logging.
+Stable-Baselines3 callbacks for training monitoring, checkpointing, W&B logging,
+and Parquet trajectory storage.
 """
 import os
 import numpy as np
+import pandas as pd
 from stable_baselines3.common.callbacks import BaseCallback
 
 try:
@@ -85,3 +87,76 @@ class CheckpointCallback(BaseCallback):
                 wandb.log_artifact(artifact)
         return True
 
+
+
+class TrajectoryParquetCallback(BaseCallback):
+    """Save RL trajectories (obs, action, reward, next_obs, done) to Parquet files.
+
+    Writes a Parquet file every `flush_freq` steps to `save_dir`.
+    This fulfills the Parquet data management requirement for storing RL trajectories.
+    """
+
+    def __init__(self, save_dir: str = "data/trajectories", flush_freq: int = 5000,
+                 run_name: str = "default", verbose: int = 0):
+        super().__init__(verbose)
+        self.save_dir = save_dir
+        self.flush_freq = flush_freq
+        self.run_name = run_name
+        self._buffer = []
+
+    def _init_callback(self) -> None:
+        os.makedirs(self.save_dir, exist_ok=True)
+
+    def _on_step(self) -> bool:
+        obs = self.locals.get("obs_tensor")
+        if obs is None:
+            obs = self.locals.get("new_obs")
+        actions = self.locals.get("actions")
+        rewards = self.locals.get("rewards")
+        dones = self.locals.get("dones")
+
+        if obs is not None and actions is not None and rewards is not None:
+            obs_np = obs.cpu().numpy() if hasattr(obs, "cpu") else np.asarray(obs)
+            act_np = actions.cpu().numpy() if hasattr(actions, "cpu") else np.asarray(actions)
+            rew_np = rewards.cpu().numpy() if hasattr(rewards, "cpu") else np.asarray(rewards)
+            done_np = dones.cpu().numpy() if hasattr(dones, "cpu") else np.asarray(dones) if dones is not None else np.zeros_like(rew_np)
+
+            for i in range(len(rew_np)):
+                row = {"timestep": self.num_timesteps, "reward": float(rew_np[i]),
+                       "done": bool(done_np[i])}
+                obs_flat = obs_np[i].flatten() if obs_np.ndim > 1 else obs_np.flatten()
+                for j, val in enumerate(obs_flat):
+                    row[f"obs_{j}"] = float(val)
+                act_flat = act_np[i].flatten() if act_np.ndim > 1 else act_np.flatten()
+                for j, val in enumerate(act_flat):
+                    row[f"action_{j}"] = float(val)
+                self._buffer.append(row)
+
+        if self.n_calls % self.flush_freq == 0 and self._buffer:
+            self._flush()
+        return True
+
+    def _flush(self):
+        """Write buffered trajectories to a Parquet file."""
+        if not self._buffer:
+            return
+        df = pd.DataFrame(self._buffer)
+        filename = f"{self.run_name}_step_{self.num_timesteps}.parquet"
+        filepath = os.path.join(self.save_dir, filename)
+        df.to_parquet(filepath, engine="pyarrow", index=False)
+        if self.verbose >= 1:
+            print(f"Saved {len(self._buffer)} trajectory rows to {filepath}")
+
+        if wandb is not None:
+            artifact = wandb.Artifact(name=f"trajectory-{self.run_name}",
+                                       type="trajectory",
+                                       metadata={"timestep": self.num_timesteps,
+                                                  "n_rows": len(self._buffer)})
+            artifact.add_file(filepath)
+            wandb.log_artifact(artifact)
+
+        self._buffer = []
+
+    def _on_training_end(self) -> None:
+        """Flush remaining buffer at end of training."""
+        self._flush()

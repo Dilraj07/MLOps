@@ -42,6 +42,7 @@ htmlcov/
 data/
 !data/raw/.gitkeep
 !data/processed/.gitkeep
+!data/trajectories/.gitkeep
 models/*.zip
 models/*.pt
 models/*.pth
@@ -49,18 +50,21 @@ models/*.joblib
 !models/.gitkeep
 phase1_presentation_assets.zip
 
-# MLflow
+# W&B (Weights & Biases)
+wandb/
+
+# Legacy MLflow (removed in Phase 2)
 mlruns/
-mlflow/*.db
-mlflow/*.sqlite
-mlflow/artifacts/
-!mlflow/.gitkeep
+mlflow/
 
 # DVC local remotes and cache
 .dvc/cache/
 .dvc/tmp/
 .dvc/config.local
 dvc_remote/
+
+# Monitoring runtime data
+monitoring/grafana/data/
 
 # Logs and scratch
 *.log
@@ -69,7 +73,6 @@ CODEBASE_GUIDE.md
 PHASE1_PRESENTATION_GUIDE.md
 MLOPS_TOOLS_AND_FEATURE_ALTERNATIVES.md
 INDIAN_CONTEXT_DEFENSE_CHEAT_SHEET.md
-app.py
 
 # OS and Editors
 .DS_Store

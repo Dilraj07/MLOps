@@ -1,168 +1,240 @@
-# AI-Based Energy Conservation Awareness System
+# Generalist Self-Learning RL Controller for Heterogeneous Energy Assets
 ## Explainable RL Controller for Adaptive Energy Assets in Buildings
 
-[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![CI/CD Pipeline](https://github.com/Dilraj07/MLPOS/actions/workflows/ci.yml/badge.svg)](https://github.com/Dilraj07/MLPOS/actions)
 [![Docker](https://img.shields.io/badge/docker-ready-blue.svg)](Dockerfile)
 [![CityLearn 3.0.2](https://img.shields.io/badge/citylearn-3.0.2-green.svg)](https://github.com/citylearn-project/CityLearn)
 [![Stable-Baselines3 2.0.0](https://img.shields.io/badge/stable--baselines3-2.0.0-orange.svg)](https://stable-baselines3.readthedocs.io/)
 [![DVC Versioned](https://img.shields.io/badge/data-DVC--tracked-9cf.svg)](https://dvc.org/)
-[![MLflow Tracked](https://img.shields.io/badge/experiments-MLflow-0194E2.svg)](https://mlflow.org/)
+[![W&B Tracked](https://img.shields.io/badge/experiments-W%26B-FFCC33.svg)](https://wandb.ai/)
 
-**Phase 1 Deliverable: Development, Baselines, and Reproducibility**  
-*Production MLOps architecture featuring GitHub Actions Cloud CI/CD, Docker containerization, DVC data versioning, MLflow Model Registry, and Kaggle Cloud execution.*
+**Phase 2 Deliverable: Generalist RL Controller, Transfer Learning & MLOps Pipeline**  
+*Production MLOps architecture featuring W&B experiment tracking, Prefect orchestration, FastAPI serving, Evidently drift monitoring, Docker + Prometheus + Grafana monitoring stack.*
 
 ---
 
 ## 1. Executive Summary & Findings
 
-This project develops an explainable reinforcement learning controller to coordinate flexible building energy assets (HVAC, thermal energy storage, electrical batteries, and EV chargers) to minimize electricity costs, reduce grid carbon emissions, and shave peak demand without sacrificing occupant comfort.
+This project develops a **generalist, self-learning reinforcement learning controller** capable of managing heterogeneous flexible energy assets (HVAC, batteries, EV chargers, water heaters, deferrable loads) to minimize electricity costs, reduce grid carbon emissions, and shave peak demand without sacrificing occupant comfort.
 
-**Research question:** Can an asset-conditioned RL controller transfer learned energy-management behavior to a previously unseen asset family, and can an MLOps pipeline detect when the transfer or its explanations fail before KPI harm occurs?
+**Research question:** Can a generalist RL controller learn reusable energy-management knowledge that transfers effectively to previously unseen energy asset families through zero-shot generalization and few-shot adaptation?
 
-### Key Phase 1 Architectural Findings
-1. **Scenario Unification (HVAC vs. EV):** No single CityLearn dataset bundles HVAC and EV charging together. Phase 1 evaluates two complementary scenarios under a unified interface:
-   - **S1 (HVAC Scenario):** `citylearn_challenge_2023_phase_1` (3 buildings, 720 hours) and `2020_climate_zone_1-4` (9 buildings each, 8,760 hours multi-climate tests) featuring heat pump cooling devices, DHW storage tanks, and battery storage.
-   - **S2 (EV Scenario):** `citylearn_challenge_2022_phase_all_plus_evs` (17 buildings, 8,760 hours) featuring stationary batteries, solar PV, EV chargers, and deferrable appliances.
-2. **Three Levels of Generalization:** The evaluation cleanly separates L1 (within-family: unseen configs of known assets), L2 (cross-family zero-shot: held-out asset family), and L3 (few-shot adaptation: ≤500 steps on held-out family).
-3. **Specialist vs. Generalist Comparison:** Phase 2 will compare per-asset specialist SAC (upper bound) against a single generalist asset-conditioned SAC to measure the *transfer gap*.
-4. **Environment & Dependency Compatibility:** Strict pinning ensures zero dependency conflicts on Python 3.11: `citylearn==3.0.2`, `gymnasium==0.28.1`, `numpy==1.26.4`, `scikit-learn==1.2.2`, `stable-baselines3==2.0.0`, `mlflow>=3.0.0`, `dvc>=3.50.0`, `sqlalchemy>=2.0.30,<2.1`.
-5. **Data Quality & Leakage Protection:** EV charger sessions operate with discrete arrival/departure states. Rolling lag features and observation normalizers strictly fit only on the training split to eliminate data leakage.
+### Key Architectural Decisions
+1. **Asset-Conditioned Policy:** A single SAC/PPO policy conditioned on a 9-dimensional asset descriptor vector, enabling transfer across asset types without retraining.
+2. **5-Dimension Compatibility Checker:** Assesses state, action, dynamics, constraint, and temporal compatibility before attempting transfer.
+3. **Transfer Failure Diagnosis:** Identifies root causes (action mismatch, dynamics divergence, constraint violations, etc.) and recommends corrective measures.
+4. **Explainability:** SHAP-based attribution + template-based explanations with automated faithfulness verification.
+5. **Full MLOps Pipeline:** Prefect orchestration → W&B tracking → FastAPI serving → Prometheus + Grafana monitoring → Evidently drift detection → automatic rollback.
 
 ---
 
-## 2. Phase 1 Deliverables Checklist
+## 2. Deliverables Checklist
 
-- [x] **Git Repository Structure:** Modular structure (`src/rle/`, `configs/`, `scripts/`, `tests/`, `reports/`).
-- [x] **Dataset Acquisition & Catalog:** Direct reproducible fetcher (`scripts/fetch_data.py`), documented in [`DATASETS.md`](DATASETS.md).
-- [x] **DVC Dataset Versioning:** Tracked raw and processed artifacts with stage pipeline (`dvc.yaml`).
-- [x] **Exploratory Data Analysis (EDA):** Automated data quality audits, correlation analysis, and 24-hour profile figures ([`reports/eda/`](reports/eda/)).
-- [x] **Feature Engineering:** Strict non-leaking scalers, temporal cyclical encodings, lag and net load features ([`configs/features.yaml`](configs/features.yaml)).
-- [x] **Baseline Models:**
-  - Standard reference: `NoControlAgent` (normalized ratio = 1.0)
-  - Rule-based controllers: `BasicRBC` and adaptive `TimeOfUseRBC`
-  - Load forecasting: Persistence, Seasonal Naive, Ridge, and HistGradientBoostingRegressor
-  - Reinforcement learning: Untrained-to-trained Soft Actor-Critic (SAC) smoke baseline
-  - *(Phase 2)* Per-asset specialist SAC — upper bound for transfer evaluation
-  - *(Phase 2)* Generalist asset-conditioned SAC — single policy tested at L1/L2/L3
-  - *(Phase 2, optional)* Linear MPC baseline — optimization-based comparator
-- [x] **MLflow Experiment Tracking:** SQLite tracking backend logging params, metrics, and KPI artifacts.
-- [x] **Evaluation Summary:** Auto-generated KPI tables in [`reports/PHASE1_EVALUATION.md`](reports/PHASE1_EVALUATION.md). Phase 2 evaluation framework (E1–E6 experiments) documented.
-- [x] **Kaggle Deployment:** Self-contained executable notebook (`notebooks/kaggle_phase1_run.ipynb`) and compute guide ([`RUNBOOK_KAGGLE.md`](RUNBOOK_KAGGLE.md)).
+### Phase 1 — Development & Reproducibility ✅
+- [x] Git repository with modular structure
+- [x] Dataset acquisition via CityLearn (6 scenarios, 3 climate zones)
+- [x] DVC dataset versioning with reproducible pipeline stages
+- [x] Exploratory data analysis and feature engineering
+- [x] Baseline models (NoControl, BasicRBC, TimeOfUseRBC, SAC smoke)
+- [x] W&B experiment tracking (migrated from MLflow)
+- [x] Load forecasting (Persistence, Seasonal Naive, Ridge, HistGBM)
+- [x] Drift monitoring with Evidently (+ legacy PSI/KS benchmarks)
+- [x] Safety promotion gate with rollback
+
+### Phase 2 — Generalist Controller & Transfer Learning ✅
+- [x] Generalist SAC/PPO trainer with asset-conditioned observations
+- [x] Custom environments (WaterHeater, DeferrableLoad, domain randomization)
+- [x] Asset compatibility assessment (5-dimension scoring)
+- [x] Transfer learning (zero-shot, few-shot, adapters)
+- [x] Transfer failure diagnosis with corrective recommendations
+- [x] Explainability (SHAP attribution, templates, faithfulness checks)
+- [x] Prefect pipeline orchestration (asset onboarding flow)
+- [x] FastAPI model serving with Prometheus metrics
+- [x] Docker Compose with Prometheus + Grafana monitoring
+- [x] Parquet trajectory logging for RL training data
+- [x] 44 tests passing (CI/CD verified)
 
 ---
 
-## 3. Repository Structure
+## 3. Technology Stack
+
+| Layer | Tool | Purpose |
+|-------|------|---------|
+| **RL Framework** | Stable-Baselines3 + PyTorch | SAC (primary), PPO (comparison) |
+| **Simulator** | CityLearn 3.0.2 + Gymnasium | Building energy environments |
+| **Experiment Tracking** | Weights & Biases (W&B) | Metrics, artifacts, model registry |
+| **Data Versioning** | DVC + Git | Dataset and pipeline versioning |
+| **Data Storage** | Parquet | RL trajectories and evaluation results |
+| **Pipeline Orchestration** | Prefect | Training, transfer, diagnosis flows |
+| **CI/CD** | GitHub Actions | Automated tests, linting, deployment |
+| **Model Serving** | FastAPI + Uvicorn | REST API for policy inference |
+| **Containerization** | Docker + Docker Compose | Reproducible deployment |
+| **Drift Monitoring** | Evidently | Data quality and distribution drift |
+| **Infrastructure Monitoring** | Prometheus + Grafana | Latency, errors, energy metrics |
+| **Explainability** | SHAP | Feature attribution for RL actions |
+
+---
+
+## 4. Repository Structure
 
 ```
-rl-energy-controller/
-├── .github/workflows/ci.yml         # Cloud CI/CD automation workflow
-├── .pre-commit-config.yaml          # Enterprise code formatting & linting hooks
-├── Dockerfile, Makefile             # Containerization & automation targets
-├── dvc.yaml, dvc.lock, params.yaml  # DVC data/model pipeline & hyperparameters
-├── pyproject.toml, requirements.lock# Pinned reproducible dependency specifications
-├── DATASETS.md, RUNBOOK_KAGGLE.md   # Dataset catalog & Kaggle reproducibility guide
-├── README.md                        # Project architecture & executive documentation
+MLOPs/
+├── .github/workflows/ci.yml         # CI/CD pipeline (tests, lint, build)
+├── Dockerfile                        # Container image definition
+├── docker-compose.yml                # Full stack: API + Prometheus + Grafana
+├── dvc.yaml, dvc.lock, params.yaml   # DVC pipeline & hyperparameters
+├── requirements.txt                  # Python dependencies
+├── README.md                         # This file
 │
 ├── configs/
-│   ├── descriptors/                 # Asset descriptor schemas & unseen asset configs
-│   ├── features.yaml                # Feature registry (named signals for Phase 2 XAI)
-│   └── scenarios.yaml               # 6-scenario specifications, buildings & asset maps
+│   ├── descriptors/                  # Asset descriptor YAMLs (battery, chiller, EV, etc.)
+│   ├── features.yaml                 # Feature registry for XAI
+│   └── scenarios.yaml                # 6 CityLearn scenario specifications
 │
 ├── data/
-│   ├── raw/                         # Raw CityLearn CSVs (89 files, DVC-tracked)
-│   └── processed/                   # Engineered non-leaking feature tables
+│   ├── raw/                          # Raw CityLearn CSVs (DVC-tracked)
+│   ├── processed/                    # Engineered feature tables
+│   └── trajectories/                 # Parquet RL trajectory logs
 │
-├── docs/
-│   ├── Phase1_Plan.md               # Master Phase 1 architecture & experimental framework
-│   └── phase1_professional_audit.md # Professional MLOps audit & governance report
-│
-├── models/                          # Model checkpoints & registry state
-│
-├── notebooks/
-│   ├── 01_eda.ipynb                 # Interactive data exploration notebook
-│   └── kaggle_phase1_run.ipynb      # Complete ready-to-run Kaggle submission notebook
-│
-├── reports/
-│   ├── PHASE1_EVALUATION.md         # Final KPI comparison report & model selection
-│   ├── baseline_kpis.csv            # Detailed district KPI metrics across all 6 scenarios
-│   ├── forecast_metrics.csv         # Next-hour load forecasting benchmark metrics
-│   ├── forecast_cv_metrics.csv      # Rolling time-series cross-validation metrics
-│   ├── feature_importance.csv       # Permutation feature importance rankings
-│   ├── multiseed_sac_smoke.csv      # Multi-seed baseline evaluation metrics
-│   ├── drift_benchmark.csv          # Drift injection & KS/PSI monitor benchmarks
-│   ├── gate_audit.json              # Safety promotion gate audit trail
-│   ├── eda/                         # EDA quality summaries, profiles & statistical tests
-│   └── figures/                     # Evaluation charts & feature importance figures
+├── monitoring/
+│   ├── prometheus.yml                # Prometheus scrape config
+│   └── grafana/                      # Dashboards and datasource provisioning
 │
 ├── scripts/
-│   ├── fetch_data.py                # Direct dataset fetcher from CityLearn source
-│   ├── setup_env.sh / .bat          # Pinned environment setup
-│   ├── init_repo.sh / .bat          # Git & DVC initialisation
-│   ├── run_all.sh / .bat            # End-to-end headless pipeline runner
-│   ├── log_to_mlflow.py             # MLflow experiment tracking logger
-│   ├── run_multiseed_eval.py        # Multi-seed SAC evaluation runner
-│   └── validate_phase1.py           # Comprehensive 52-check automated deliverables audit
+│   ├── fetch_data.py                 # Dataset fetcher
+│   ├── log_to_wandb.py               # W&B experiment logging
+│   ├── run_multiseed_eval.py         # Multi-seed SAC evaluation
+│   └── validate_phase1.py            # Automated deliverables audit
 │
 ├── src/
-│   ├── assets/                      # Asset descriptor schema & onboarding manager
-│   ├── monitor/                     # Drift injection & statistical detection benchmarks
-│   ├── registry/                    # Model promotion gate & safety verification
-│   └── rle/                         # Core RL Energy Controller logic
-│       ├── agents.py                # NoControl, BasicRBC, TimeOfUseRBC, ForecastDriven
-│       ├── features.py              # Feature engineering & strict non-leaking scaler
-│       ├── build_features.py        # Feature pipeline builder
-│       ├── forecast.py              # Load forecasting baselines & rolling CV
-│       ├── feature_importance.py    # Permutation feature importance analysis
-│       ├── run_baselines.py         # Multi-model simulation baselines & SAC RL runner
-│       ├── eda.py                   # Automated EDA, statistical tests & profiles
-│       ├── report.py                # Markdown evaluation report compiler
-│       └── common.py                # Environment factory, KPI parser, MLflow config
+│   ├── assets/                       # Asset descriptor schema & onboarding manager
+│   │   ├── schema.py                 # AssetDescriptor (9-dim vector)
+│   │   └── manager.py                # Asset registration & lookup
+│   │
+│   ├── compatibility/                # Transfer compatibility assessment
+│   │   ├── checker.py                # 5-dimension CompatibilityChecker
+│   │   ├── metrics.py                # Distance metrics (Wasserstein, cosine, etc.)
+│   │   └── report.py                 # Human-readable compatibility reports
+│   │
+│   ├── envs/                         # Custom Gymnasium environments
+│   │   ├── asset_conditioned_wrapper.py  # Prepends descriptor vector to obs
+│   │   ├── custom_assets.py          # WaterHeaterEnv, DeferrableLoadEnv
+│   │   ├── domain_randomization.py   # Noise injection for sim-to-real robustness
+│   │   └── multi_asset_env.py        # Multi-asset environment coordinator
+│   │
+│   ├── explain/                      # Explainability module
+│   │   ├── attributor.py             # SHAP + gradient-based attribution
+│   │   ├── templates.py              # Plain-language explanation generator
+│   │   └── faithfulness.py           # Automated faithfulness verification
+│   │
+│   ├── monitor/                      # Drift detection & data quality
+│   │   ├── detectors.py              # Evidently DriftMonitor + legacy PSI/KS
+│   │   ├── benchmark.py              # Drift benchmark evaluation
+│   │   └── injectors.py              # Synthetic fault injection
+│   │
+│   ├── pipeline/                     # Prefect orchestration flows
+│   │   └── flows.py                  # onboard_new_asset, train_generalist_flow
+│   │
+│   ├── registry/                     # Model promotion & safety gate
+│   │   └── gate.py                   # W&B Model Registry + safety verification
+│   │
+│   ├── rle/                          # Core RL Energy Controller
+│   │   ├── agents.py                 # NoControl, BasicRBC, TimeOfUseRBC
+│   │   ├── features.py               # Feature engineering & non-leaking scaler
+│   │   ├── build_features.py         # Feature pipeline builder
+│   │   ├── forecast.py               # Load forecasting baselines
+│   │   ├── run_baselines.py          # Baseline simulation runner
+│   │   ├── common.py                 # Environment factory, W&B config
+│   │   └── report.py                 # Evaluation report generator
+│   │
+│   ├── serving/                      # FastAPI model serving
+│   │   └── api.py                    # /predict, /health, /compatibility, /transfer
+│   │
+│   ├── training/                     # RL training infrastructure
+│   │   ├── generalist_sac.py         # Generalist multi-asset trainer
+│   │   ├── specialist_sac.py         # Per-asset specialist trainer
+│   │   └── callbacks.py              # W&B, safety, checkpoint callbacks
+│   │
+│   └── transfer/                     # Transfer learning module
+│       ├── evaluator.py              # Zero-shot & few-shot evaluation
+│       ├── diagnosis.py              # Transfer failure root-cause analysis
+│       ├── adapter.py                # Action/observation/constraint adapters
+│       ├── finetuner.py              # Few-shot fine-tuning
+│       └── experiments.py            # E1-E6 experiment runners
 │
-└── tests/
-    ├── conftest.py                  # Pytest fixtures & environment setup
-    ├── test_assets.py               # Asset descriptor schema & vectorization tests
-    ├── test_env_smoke.py            # Environment stepping & KPI smoke tests
-    ├── test_features.py             # Cyclical encoding & leakage unit tests
-    ├── test_monitor.py              # PSI/KS drift detection tests
-    └── test_registry.py             # Safety promotion gate verification tests
-```
-
-
----
-
-## 4. Quickstart: Reproducing Locally
-
-### Linux / macOS / WSL
-```bash
-# 1. Setup environment and install pinned dependencies
-bash scripts/setup_env.sh
-
-# 2. Run the full pipeline end-to-end (fast mode)
-bash scripts/run_all.sh
-```
-
-### Windows (PowerShell / Command Prompt)
-```cmd
-# 1. Setup environment
-scripts\setup_env.bat
-
-# 2. Run the full pipeline end-to-end
-scripts\run_all.bat
-```
-
-To run with full SAC training timesteps (e.g. 50,000 steps), set `P1_FAST=0`:
-```bash
-P1_FAST=0 bash scripts/run_all.sh
+└── tests/                            # 44 tests across 9 modules
+    ├── test_assets.py                # Asset descriptor tests (5)
+    ├── test_compatibility.py         # Compatibility checker tests (5)
+    ├── test_env_smoke.py             # CityLearn environment tests (3)
+    ├── test_envs.py                  # Custom environment tests (5)
+    ├── test_explain.py               # Explainability tests (7)
+    ├── test_features.py              # Feature engineering tests (5)
+    ├── test_monitor.py               # Drift detection tests (5)
+    ├── test_registry.py              # Safety gate tests (2)
+    └── test_transfer.py              # Transfer learning tests (7)
 ```
 
 ---
 
-## 5. Running on Kaggle
+## 5. Quickstart
 
-The pipeline is pre-packaged and verified to run in under 4 minutes on Kaggle CPU/GPU kernels.
-1. Open [Kaggle Notebooks](https://www.kaggle.com/code).
-2. Click **File -> Import Notebook** and upload `notebooks/kaggle_phase1_run.ipynb`.
-3. In the sidebar, ensure **Internet is ON**.
-4. Click **Run All**.
-5. See [`RUNBOOK_KAGGLE.md`](RUNBOOK_KAGGLE.md) for detailed performance metrics, memory footprints, and troubleshooting.
+### Local Development
+```bash
+# 1. Clone and install
+git clone https://github.com/Dilraj07/MLPOS.git
+cd MLPOS
+pip install -r requirements.txt
+
+# 2. Fetch datasets
+python scripts/fetch_data.py
+
+# 3. Build features
+python -m src.rle.build_features
+
+# 4. Run baselines
+python -m src.rle.run_baselines
+
+# 5. Run all tests
+python -m pytest tests/ -v
+```
+
+### Docker Deployment (API + Monitoring)
+```bash
+docker-compose up --build
+```
+This starts:
+- **FastAPI controller** at `http://localhost:8000` (endpoints: `/predict`, `/health`, `/compatibility/check`, `/transfer/evaluate`)
+- **Prometheus** at `http://localhost:9090`
+- **Grafana** at `http://localhost:3000` (default: admin/admin)
+
+### Prefect Pipeline
+```bash
+# Train generalist controller
+python -c "from src.pipeline.flows import train_generalist_flow; train_generalist_flow()"
+
+# Onboard a new asset
+python -c "from src.pipeline.flows import onboard_new_asset; onboard_new_asset('configs/descriptors/supercapacitor_buffer.yaml')"
+```
+
+---
+
+## 6. Experiment Structure
+
+| Experiment | Generalization Level | Description |
+|------------|---------------------|-------------|
+| E1 | L1 (Within-family) | Performance on unseen building configs of known asset types |
+| E2 | L2 (Cross-family) | Leave-one-asset-family-out; zero-shot transfer |
+| E3 | L3 (Few-shot) | Same held-out family, ≤500 interaction steps |
+| E4 | L2 | Explanation faithfulness on held-out family |
+| E5 | — | Benign vs harmful drift discrimination |
+| E6 | — | OPE-only vs OPE+faithfulness gate false-promotion rate |
+
+---
+
+## 7. Indian Grid Context
+
+- **Grid Carbon Intensity:** 0.716 kg CO₂/kWh (CEA, Ministry of Power)
+- **Time-of-Day Tariff:** Solar off-peak ₹3.00/kWh → Evening peak ₹10.50/kWh (MSEDCL/Tata Power schedule)
+- **Thermal Standard:** BEE ECBC / ISHRAE guidelines
+- **Climate Zones:** ASHRAE/ISHRAE Zone 1-4 mapped to Mumbai, Delhi, Bangalore, Jaipur
