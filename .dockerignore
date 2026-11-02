@@ -12,8 +12,7 @@ __pycache__
 htmlcov
 .mypy_cache
 .ruff_cache
-mlruns
-mlflow
+wandb
 data/
 models/*.zip
 models/*.joblib
@@ -31,3 +30,4 @@ scratch/
 Thumbs.db
 .vscode
 .idea
+monitoring/grafana/data/

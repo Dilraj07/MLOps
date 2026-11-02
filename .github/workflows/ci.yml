@@ -1,8 +1,8 @@
-name: MLOps Phase 1 CI/CD Pipeline
+name: MLOps Phase 2 CI/CD Pipeline
 
 on:
   push:
-    branches: [ main, "feature/**" ]
+    branches: [ main, "feature/**", phase2 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -23,7 +23,7 @@ jobs:
         python-version: "3.11"
         cache: "pip"
 
-    - name: Install Core Dependencies
+    - name: Install Dependencies
       run: |
         python -m pip install --upgrade pip
         pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "simplejson" "pyyaml" "matplotlib" "seaborn" "lz4" "pytest" "scipy" "ruff>=0.1.0"
@@ -48,12 +48,19 @@ jobs:
         python scripts/fetch_data.py
         python -m src.rle.build_features
 
-    - name: Run Unit Test Suite
+    - name: Run Full Test Suite (44 tests)
       run: |
-        python -m pytest tests/ -v
+        python -m pytest tests/ -v --tb=short
 
     - name: Verify Forecast & Baselines Pipeline
       run: |
         python -m src.rle.forecast
         python -m src.rle.report
 
+    - name: Verify Phase 2 Module Imports
+      run: |
+        python -c "from src.compatibility.checker import CompatibilityChecker; print('Compatibility OK')"
+        python -c "from src.transfer.diagnosis import TransferFailureDiagnoser; print('Transfer OK')"
+        python -c "from src.explain.templates import ExplanationGenerator; print('Explainability OK')"
+        python -c "from src.pipeline.flows import onboard_new_asset; print('Prefect OK')"
+        python -c "from src.serving.api import app; print('FastAPI OK')"

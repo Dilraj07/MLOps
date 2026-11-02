@@ -12,13 +12,10 @@ import urllib.request
 GITHUB_TREE_URL = "https://api.github.com/repos/citylearn-project/CityLearn/git/trees/master?recursive=1"
 RAW_BASE_URL = "https://raw.githubusercontent.com/citylearn-project/CityLearn/master/"
 
-# Datasets specified in Phase 1 plan
+# Datasets specified in Phase 1 plan (S1 HVAC + S2 EV)
 TARGET_DATASETS = [
     "citylearn_challenge_2023_phase_1",
     "citylearn_challenge_2020_climate_zone_1",
-    "citylearn_challenge_2020_climate_zone_2",
-    "citylearn_challenge_2020_climate_zone_3",
-    "citylearn_challenge_2020_climate_zone_4",
     "citylearn_challenge_2022_phase_all_plus_evs",
 ]
 
