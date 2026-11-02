@@ -6,7 +6,16 @@ HVAC/thermal storage and EV/battery/appliance scenarios.
 from typing import Any, List, Mapping, Optional
 
 import numpy as np
-from citylearn.agents.base import BaselineAgent
+
+try:
+    from citylearn.agents.base import BaselineAgent
+except ImportError:
+    class BaselineAgent:  # type: ignore
+        def __init__(self, env):
+            self.env = env
+
+        def predict(self, observations):
+            return [[0.0] * getattr(b, "action_space", np.zeros(1)).shape[0] for b in getattr(self.env, "buildings", [])]
 
 
 class NoControlAgent(BaselineAgent):

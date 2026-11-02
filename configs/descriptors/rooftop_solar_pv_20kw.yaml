@@ -1,0 +1,13 @@
+asset_id: rooftop_solar_pv_20kw
+family: solar_pv
+capacity: 0.0
+power_limit: 20.0
+efficiency: 0.98
+action_type: continuous
+action_min: 0.0
+action_max: 1.0
+service_requirement: 0.0
+deadline: -1.0
+response_time: fast
+reversible: false
+notes: Commercial rooftop solar array with smart inverter curtailment capability

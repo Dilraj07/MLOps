@@ -4,6 +4,8 @@ action spaces, and district KPI computation.
 """
 import pytest
 
+pytest.importorskip("citylearn")
+
 from src.rle.agents import NoControlAgent, TimeOfUseRBC
 from src.rle.common import district_kpis, make_env
 

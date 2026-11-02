@@ -1,0 +1,13 @@
+asset_id: agricultural_irrigation_pump_15kw
+family: deferrable_load
+capacity: 45.0
+power_limit: 15.0
+efficiency: 0.88
+action_type: continuous
+action_min: 0.0
+action_max: 1.0
+service_requirement: 0.90
+deadline: 12.0
+response_time: slow
+reversible: false
+notes: Agricultural solar/grid water pump with diurnal soil irrigation quota deadline

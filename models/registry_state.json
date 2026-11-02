@@ -1,18 +1,14 @@
 {
   "production": {
-    "model_id": "residential_battery_10kwh_prod",
+    "model_id": "forecaster_hist_gbm_v1",
     "kpis": {
-      "cost_total": 0.4054,
-      "carbon_emissions_total": 0.4489,
-      "daily_peak_average": 0.8374,
-      "all_time_peak_average": 0.7549,
-      "one_minus_load_factor_average": 1.0,
+      "cost": 1.0,
+      "daily_peak": 1.0,
       "discomfort_cold": 0.0,
-      "discomfort_hot": 0.0,
       "unserved_energy": 0.0
     },
-    "promoted_at": 1793644855.7424643,
-    "previous_production": "forecaster_hist_gbm_v1"
+    "promoted_at": 1791902644.5291975,
+    "previous_production": null
   },
   "history": [
     {
@@ -35,21 +31,6 @@
         "unserved_energy": 0.0
       },
       "promoted_at": 1791902644.5492594,
-      "previous_production": "forecaster_hist_gbm_v1"
-    },
-    {
-      "model_id": "residential_battery_10kwh_prod",
-      "kpis": {
-        "cost_total": 0.4054,
-        "carbon_emissions_total": 0.4489,
-        "daily_peak_average": 0.8374,
-        "all_time_peak_average": 0.7549,
-        "one_minus_load_factor_average": 1.0,
-        "discomfort_cold": 0.0,
-        "discomfort_hot": 0.0,
-        "unserved_energy": 0.0
-      },
-      "promoted_at": 1793644855.7424643,
       "previous_production": "forecaster_hist_gbm_v1"
     }
   ]

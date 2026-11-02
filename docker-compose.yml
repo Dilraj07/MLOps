@@ -7,13 +7,21 @@ services:
       - "8000:8000"
     environment:
       - WANDB_API_KEY=${WANDB_API_KEY}
+      - WANDB_ENTITY=${WANDB_ENTITY:-dilraj07-r-v-c-e}
+      - WANDB_PROJECT=${WANDB_PROJECT:-energy-rl-controller}
+      - PREFECT_API_KEY=${PREFECT_API_KEY}
+      - PREFECT_API_URL=${PREFECT_API_URL}
+      - SERVE_HOST=${SERVE_HOST:-0.0.0.0}
+      - SERVE_PORT=${SERVE_PORT:-8000}
+      - SERVE_MODEL_PATH=${SERVE_MODEL_PATH:-models/generalist_sac.zip}
     volumes:
       - ./models:/app/models
       - ./configs:/app/configs
       - ./data:/app/data
+      - ./reports:/app/reports
     command: uvicorn src.serving.api:app --host 0.0.0.0 --port 8000
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -32,10 +40,12 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:-admin}
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
     depends_on:
       - prometheus
+
 

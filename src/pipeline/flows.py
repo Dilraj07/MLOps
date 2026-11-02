@@ -2,13 +2,9 @@
 Prefect flows for the generalist RL controller pipeline.
 Orchestrates: training -> compatibility check -> transfer -> diagnosis -> promotion.
 """
-import os
 from typing import Dict, List, Optional
 
-from dotenv import load_dotenv
 from prefect import flow, get_run_logger, task
-
-load_dotenv()
 
 try:
     import wandb
@@ -167,25 +163,41 @@ def onboard_new_asset(
     print("Zero-shot failed. Running failure diagnosis...")
     diagnosis = diagnose_failure(compat_report, eval_results, descriptor)
 
-    # 7. Few-shot fine-tuning
+    # 7. Check if physical asset hardware optimization is required
+    active_descriptor = descriptor
+    if diagnosis.asset_optimization_plan and not diagnosis.asset_optimization_plan.is_physically_feasible:
+        if diagnosis.asset_optimization_plan.optimized_descriptor is not None:
+            print(f"Physical bottleneck detected in {descriptor.asset_id}. Applying AssetOptimizationPlan recommendations...")
+            active_descriptor = diagnosis.asset_optimization_plan.optimized_descriptor
+            print(f"Optimized descriptor: power_limit={active_descriptor.power_limit}kW, capacity={active_descriptor.capacity}")
+
+    # 8. Few-shot fine-tuning (using active/optimized descriptor)
     print(f"Applying fix: few-shot with {diagnosis.retrain_budget} steps")
     finetuned = few_shot_finetune(
         generalist_model_path, target_scenario, target_scenario_config,
-        descriptor, diagnosis.retrain_budget
+        active_descriptor, diagnosis.retrain_budget
     )
 
-    # 8. Re-evaluate
+    # 9. Re-evaluate against safety gate
     gate_result_ft = safety_gate_check(
-        f"{descriptor.asset_id}_fewshot", finetuned["kpis"], finetuned["model_path"]
+        f"{active_descriptor.asset_id}_fewshot", finetuned["kpis"], finetuned["model_path"]
     )
 
     status = "promoted_fewshot" if gate_result_ft["decision"] == "PASS" else "failed"
-    print(f"Few-shot result: {status}")
+    if active_descriptor.asset_id != descriptor.asset_id and status == "promoted_fewshot":
+        status = "promoted_with_asset_optimization"
+
+    print(f"Onboarding outcome: {status}")
 
     if wandb is not None:
         wandb.finish()
 
-    return {"status": status, "diagnosis": diagnosis, "kpis": finetuned["kpis"]}
+    return {
+        "status": status,
+        "diagnosis": diagnosis,
+        "kpis": finetuned["kpis"],
+        "active_descriptor": active_descriptor.to_dict(),
+    }
 
 
 @flow(name="train-generalist")
@@ -219,137 +231,3 @@ def train_generalist_flow(params_path: str = "params.yaml",
     result = trainer.train(pairs, holdout_families=holdout_families or [])
     return result
 
-
-
-@task(name="audit-sensor-drift")
-def audit_sensor_drift():
-    """Audit incoming sensor distributions for drift using KS-test and PSI."""
-    import numpy as np
-    import pandas as pd
-
-    from src.monitor.detectors import compute_ks_test, compute_psi
-
-    cz1_weather = "data/raw/citylearn_challenge_2020_climate_zone_1/weather.csv"
-    if os.path.exists(cz1_weather):
-        df = pd.read_csv(cz1_weather)
-        temps = df["outdoor_dry_bulb_temperature"].dropna().values[:500]
-        ref_data = temps[:250]
-        curr_data = temps[250:500]
-    else:
-        ref_data = np.random.normal(20.0, 5.0, 300)
-        curr_data = np.random.normal(20.2, 5.1, 300)
-
-    psi_val = compute_psi(ref_data, curr_data)
-    ks_stat, p_val = compute_ks_test(ref_data, curr_data)
-    drift_detected = bool(psi_val > 0.25 or p_val < 0.05)
-
-    logger = get_run_logger()
-    logger.info(f"Sensor drift audit: PSI={psi_val:.4f}, KS-pval={p_val:.4f}, Drift={drift_detected}")
-    if wandb is not None and wandb.run is not None:
-        wandb.log({
-            "sensor_psi": psi_val,
-            "sensor_ks_pvalue": p_val,
-            "sensor_drift_detected": drift_detected,
-        })
-    return {"psi": float(psi_val), "p_value": float(p_val), "drift_detected": drift_detected}
-
-
-@task(name="explain-decisions")
-def explain_decisions_task(descriptor, action_log=None):
-    """Generate plain-language explanations for policy actions."""
-    from src.explain.templates import ExplanationGenerator
-    generator = ExplanationGenerator()
-    sample_obs = {
-        "price": 0.12,
-        "avg_price": 0.18,
-        "price_comparison": "below",
-        "soc": 0.35,
-        "soc_target": 0.80,
-        "carbon_note": "Carbon intensity is low (clean solar generation).",
-    }
-    explanation = generator.explain_action(
-        action=0.5,
-        observation=sample_obs,
-        descriptor_family=descriptor.family,
-    )
-    logger = get_run_logger()
-    logger.info(f"Policy Action Explanation: {explanation}")
-    if wandb is not None and wandb.run is not None:
-        wandb.log({"action_explanation": explanation})
-    return explanation
-
-
-@flow(name="production-asset-onboarding-pipeline", log_prints=True)
-def run_production_pipeline(
-    descriptor_path: str = "configs/descriptors/residential_battery_10kwh.yaml",
-    generalist_model_path: str = "models/sac_cz1.zip",
-    target_scenario: str = "smoke_2023",
-):
-    """
-    Production-grade end-to-end pipeline:
-    1. Asset Registration & Validation
-    2. 5-Dimension Compatibility Check
-    3. Sensor Drift & Data Quality Audit
-    4. Transfer Policy Evaluation
-    5. Explainability Attribution & Plain-Language Audit
-    6. Safety Gate & Model Registry Promotion
-    """
-    entity = os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e")
-    project = os.getenv("WANDB_PROJECT", "energy-rl-controller")
-
-    if wandb is not None:
-        wandb.init(
-            entity=entity,
-            project=project,
-            name=f"pipeline_{os.path.basename(descriptor_path)}",
-            job_type="production-onboarding",
-            tags=["phase2", "production", "prefect-orchestrated"],
-            reinit=True,
-        )
-
-    # 1. Register Asset
-    target_desc = register_asset(descriptor_path)
-
-    # 2. Check Compatibility against reference training assets
-    from src.assets.schema import AssetDescriptor
-    ref_descs = [
-        AssetDescriptor.load_yaml("configs/descriptors/commercial_chiller_50kw.yaml"),
-        AssetDescriptor.load_yaml("configs/descriptors/fleet_ev_charger_7kw.yaml"),
-    ]
-    compat_report = check_compatibility(target_desc, ref_descs)
-
-    # 3. Sensor Drift & Quality Check
-    drift_result = audit_sensor_drift()
-
-    # 4. Transfer Evaluation (Fast evaluation window for production pipeline)
-    scenario_cfg = {"test_start": 480, "test_end": 550}
-    eval_results = zero_shot_transfer(
-        generalist_model_path, target_scenario, scenario_cfg, target_desc
-    )
-
-    # 5. Explainability
-    explanation = explain_decisions_task(target_desc, eval_results.get("action_log"))
-
-    # 6. Safety Promotion Gate
-    gate_result = safety_gate_check(
-        candidate_id=f"{target_desc.asset_id}_prod",
-        kpis=eval_results["kpis"],
-        model_path=generalist_model_path,
-    )
-
-    if wandb is not None and wandb.run is not None:
-        wandb.log({
-            "pipeline_status": gate_result["decision"],
-            "cost_ratio": eval_results["kpis"].get("cost_total", 1.0),
-            "peak_ratio": eval_results["kpis"].get("daily_peak_average", 1.0),
-        })
-        wandb.finish()
-
-    return {
-        "descriptor": target_desc.asset_id,
-        "compatibility": compat_report.verdict.value,
-        "drift_detected": drift_result["drift_detected"],
-        "gate_decision": gate_result["decision"],
-        "explanation": explanation,
-        "kpis": eval_results["kpis"],
-    }

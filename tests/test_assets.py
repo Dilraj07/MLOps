@@ -45,6 +45,18 @@ def test_unseen_dummy_asset_onboarding():
     assert desc.family == "supercapacitor_buffer"
     assert desc.power_limit == 15.0
 
+
+def test_all_registered_descriptors_valid():
+    """Verify all fleet descriptors in configs/descriptors/ load and validate successfully."""
+    desc_dir = "configs/descriptors"
+    assert os.path.exists(desc_dir)
+    yaml_files = [f for f in os.listdir(desc_dir) if f.endswith((".yaml", ".yml"))]
+    assert len(yaml_files) >= 8, f"Expected at least 8 descriptors, found {len(yaml_files)}"
+    for yf in yaml_files:
+        d = AssetDescriptor.load_yaml(os.path.join(desc_dir, yf))
+        assert d.validate() is True
+        assert len(d.to_vector()) == 9
+
 def test_descriptor_to_vector():
     """Verify descriptor-to-vector conversion for policy conditioning (L2 zero-shot transfer).
     The vector must be fixed-length (9), numeric, and omit the family name."""

@@ -1,0 +1,9 @@
+experiment,asset_id,family,compatibility_score,verdict,observation,action_space,dynamics,constraints,timescale
+E5,agricultural_irrigation_pump_15kw,deferrable_load,1.0,direct_transfer,1.0,1.0,1.0,1.0,1.0
+E5,commercial_chiller_50kw,cooling_device,1.0,direct_transfer,1.0,1.0,1.0,1.0,1.0
+E5,domestic_hot_water_heater_4kw,water_heater,1.0,direct_transfer,1.0,1.0,1.0,1.0,1.0
+E5,fleet_ev_charger_7kw,electric_vehicle_storage,0.6112,adapter_based_transfer,0.4,1.0,0.1708057749800413,1.0,0.5
+E5,residential_battery_10kwh,electrical_storage,0.5033,few_shot_adaptation,0.4,0.425,0.2901558615790538,1.0,0.5
+E5,rooftop_solar_pv_20kw,solar_pv,0.5681,few_shot_adaptation,0.3,1.0,0.07714011033005294,1.0,0.5
+E5,thermal_pcm_storage_25kwh,thermal_storage,0.6062,adapter_based_transfer,0.75,0.425,0.2914028813518229,1.0,1.0
+E5,unseen_supercapacitor_buffer,supercapacitor_buffer,0.4528,few_shot_adaptation,0.4,0.425,0.12191805353374961,1.0,0.5

@@ -4,13 +4,15 @@ Exports Prometheus-compatible metrics for monitoring.
 """
 import os
 import time
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from prometheus_client import Counter, Histogram, generate_latest
 from pydantic import BaseModel
 from starlette.responses import Response
+
+from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
 
 app = FastAPI(title="Energy RL Controller API", version="1.0.0")
 
@@ -28,10 +30,35 @@ CONSTRAINT_VIOLATIONS = Counter(
 TRANSFER_ATTEMPTS = Counter(
     "transfer_attempts_total", "Transfer learning attempts", ["verdict"]
 )
+SHADOW_INFERENCES = Counter(
+    "shadow_inferences_total", "Total shadow mode inferences", ["is_fallback"]
+)
+FALLBACK_INVOCATIONS = Counter(
+    "fallback_invocations_total", "Fail-closed fallback invocations", ["reason"]
+)
+DISTRICT_COORDINATIONS = Counter(
+    "district_coordinations_total", "Total district coordination dispatches", ["is_constrained"]
+)
+
+# ── Shadow Gateway Instance ──
+_shadow_gateway = ShadowModeGateway()
 
 # ── Model Loading ──
 _loaded_model = None
 _model_algorithm = "SAC"
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Auto-load production RL model on service startup if checkpoint exists."""
+    default_path = os.getenv("SERVE_MODEL_PATH", "models/generalist_sac.zip")
+    if os.path.exists(default_path):
+        try:
+            load_model(default_path)
+            print(f"[serving] Successfully loaded model from {default_path}")
+        except Exception as e:
+            print(f"[serving] Warning: Could not auto-load model from {default_path}: {e}")
+
 
 
 def load_model(model_path: str = "models/generalist_sac.zip", algorithm: str = "SAC"):
@@ -69,10 +96,31 @@ class CompatibilityRequest(BaseModel):
     training_descriptor_paths: List[str]
 
 
+class DiagnoseRequest(BaseModel):
+    descriptor_path: str
+    training_descriptor_paths: List[str]
+    eval_kpis: dict
+    actions: Optional[List[float]] = None
+
+
 class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
     model_algorithm: str
+
+
+class ShadowTelemetryRequest(BaseModel):
+    timestamp: float
+    asset_id: str
+    sensor_readings: Dict[str, float]
+    schema_version: str = "1.0"
+    descriptor_path: str = "configs/descriptors/residential_battery_10kwh.yaml"
+
+
+class DistrictCoordinateRequest(BaseModel):
+    hour: int = 18
+    feeder_capacity_kw: float = 55.0
+    requested_actions: Optional[Dict[str, float]] = None
 
 
 # ── Endpoints ──
@@ -134,8 +182,37 @@ async def check_compatibility(request: CompatibilityRequest):
         "warnings": report.warnings,
         "recommendations": report.recommendations,
         "nearest_train_asset": report.nearest_train_asset,
+        "predicted_transfer_gap": report.predicted_transfer_gap,
+        "confidence_score": report.confidence_score,
         "report_text": format_report(report),
     }
+
+
+@app.post("/transfer/diagnose")
+async def diagnose_transfer_failure(request: DiagnoseRequest):
+    """Diagnose transfer failure root-causes and generate an Asset Optimization Plan."""
+    from src.assets.schema import AssetDescriptor
+    from src.compatibility.checker import CompatibilityChecker
+    from src.transfer.diagnosis import TransferFailureDiagnoser
+
+    target = AssetDescriptor.load_yaml(request.descriptor_path)
+    train_descs = [AssetDescriptor.load_yaml(p) for p in request.training_descriptor_paths]
+
+    checker = CompatibilityChecker(train_descs)
+    compat_report = checker.assess(target)
+
+    actions = np.array(request.actions) if request.actions else np.zeros((24, 1))
+    states = np.zeros((24, 10))
+
+    diagnoser = TransferFailureDiagnoser()
+    diagnosis = diagnoser.diagnose(
+        compatibility_report=compat_report,
+        eval_kpis=request.eval_kpis,
+        action_log=actions,
+        state_log=states,
+        target_descriptor=target,
+    )
+    return diagnosis.to_dict()
 
 
 @app.post("/transfer/evaluate")
@@ -171,8 +248,108 @@ async def load_model_endpoint(model_path: str = "models/generalist_sac.zip",
         raise HTTPException(status_code=500, detail=f"Failed to load model: {e}")
 
 
+@app.post("/shadow/telemetry")
+async def shadow_telemetry_endpoint(request: ShadowTelemetryRequest):
+    """
+    Sandboxed shadow-mode inference evaluating edge telemetry frame.
+    Enforces freshness (>300s), NaN check, fail-closed RBC, and latency SLA (<50ms).
+    """
+    from src.assets.schema import AssetDescriptor
+    desc = AssetDescriptor.load_yaml(request.descriptor_path)
+
+    frame = TelemetryFrame(
+        timestamp=request.timestamp,
+        asset_id=request.asset_id,
+        sensor_readings=request.sensor_readings,
+        schema_version=request.schema_version,
+        asset_family=desc.family,
+    )
+
+    res = _shadow_gateway.process_telemetry(frame, desc)
+    SHADOW_INFERENCES.labels(is_fallback=str(res.is_fallback)).inc()
+    if res.is_fallback:
+        FALLBACK_INVOCATIONS.labels(reason=res.fallback_reason or "unknown").inc()
+
+    return {
+        "timestamp": res.timestamp,
+        "asset_id": res.asset_id,
+        "policy_action": res.policy_action,
+        "baseline_action": res.baseline_action,
+        "action_divergence": res.action_divergence,
+        "is_fallback": res.is_fallback,
+        "fallback_reason": res.fallback_reason,
+        "latency_ms": res.latency_ms,
+        "is_safe": res.is_safe,
+        "warnings": res.warnings,
+    }
+
+
+@app.get("/shadow/benchmarks")
+async def shadow_benchmarks_endpoint():
+    """Return latency SLA benchmarks (P50, P95, P99) and fallback rates."""
+    return _shadow_gateway.get_benchmarks()
+
+
+@app.post("/district/coordinate")
+async def district_coordinate_endpoint(request: DistrictCoordinateRequest):
+    """
+    Multi-building district microgrid coordination under feeder constraints.
+    """
+    from src.assets.schema import AssetDescriptor
+    from src.envs.district_coordinator import BuildingNode, DistrictGridCoordinator
+
+    # Load representative building fleet
+    descs = [
+        AssetDescriptor.load_yaml("configs/descriptors/residential_battery_10kwh.yaml"),
+        AssetDescriptor.load_yaml("configs/descriptors/commercial_chiller_50kw.yaml"),
+        AssetDescriptor.load_yaml("configs/descriptors/fleet_ev_charger_7kw.yaml"),
+    ]
+
+    buildings = [
+        BuildingNode(
+            building_id="bldg_residential_01", building_type="residential",
+            descriptors=[descs[0]],
+            base_load_profile=[2.0 + np.sin(h / 3) * 1.5 for h in range(24)],
+            pv_generation_profile=[max(0.0, 15.0 * np.sin(np.pi * (h - 6) / 12)) if 6 <= h <= 18 else 0.0 for h in range(24)],
+            priority_weight=1.0,
+        ),
+        BuildingNode(
+            building_id="bldg_commercial_02", building_type="commercial",
+            descriptors=[descs[1]],
+            base_load_profile=[18.0 if 9 <= h <= 18 else 4.0 for h in range(24)],
+            pv_generation_profile=[0.0] * 24,
+            priority_weight=1.2,
+        ),
+        BuildingNode(
+            building_id="bldg_ev_depot_03", building_type="ev_depot",
+            descriptors=[descs[2]],
+            base_load_profile=[1.0] * 24,
+            pv_generation_profile=[0.0] * 24,
+            priority_weight=1.5,
+        ),
+    ]
+
+    coordinator = DistrictGridCoordinator(buildings, feeder_capacity_kw=request.feeder_capacity_kw)
+    result = coordinator.dispatch_timestep(request.hour, request.requested_actions)
+    DISTRICT_COORDINATIONS.labels(is_constrained=str(result.is_constrained).lower()).inc()
+
+    return {
+        "hour": result.hour,
+        "uncoordinated_demand_kw": result.uncoordinated_demand_kw,
+        "coordinated_demand_kw": result.coordinated_demand_kw,
+        "feeder_capacity_kw": result.feeder_capacity_kw,
+        "curtailment_kw": result.curtailment_kw,
+        "is_constrained": result.is_constrained,
+        "building_dispatches": result.building_dispatches,
+        "voltage_stability_pu": result.voltage_stability_pu,
+        "carbon_emissions_kg": result.carbon_emissions_kg,
+        "district_cost_inr": result.district_cost_inr,
+    }
+
+
 @app.get("/metrics")
 async def metrics():
     """Prometheus-compatible metrics endpoint."""
     return Response(content=generate_latest(), media_type="text/plain")
+
 

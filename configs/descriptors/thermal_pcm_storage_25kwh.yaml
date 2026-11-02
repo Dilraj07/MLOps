@@ -1,0 +1,13 @@
+asset_id: thermal_pcm_storage_25kwh
+family: thermal_storage
+capacity: 25.0
+power_limit: 8.0
+efficiency: 0.85
+action_type: continuous
+action_min: -1.0
+action_max: 1.0
+service_requirement: 0.20
+deadline: -1.0
+response_time: medium
+reversible: true
+notes: Phase-change material (PCM) latent heat storage buffer for HVAC pre-cooling

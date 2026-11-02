@@ -86,3 +86,48 @@ def test_distance_metrics():
     assert euclidean_distance(d1, d3) > 0
     assert action_space_overlap(d1, d3) > 0  # Both include [0, 1] overlap
 
+
+def test_compatibility_report_to_dict(training_descriptors):
+    """Verify serialization to dictionary for API and UI rendering."""
+    checker = CompatibilityChecker(training_descriptors)
+    target = AssetDescriptor(asset_id="test_bat", family="electrical_storage",
+                             capacity=15.0, power_limit=5.0, efficiency=0.92)
+    report = checker.assess(target)
+    d = report.to_dict()
+    assert d["target_asset_id"] == "test_bat"
+    assert "verdict" in d
+    assert "overall_score" in d
+    assert "dimension_scores" in d
+    assert "predicted_transfer_gap" in d
+    assert "confidence_score" in d
+
+
+def test_cross_family_hierarchical_scoring(training_descriptors):
+    """Test hierarchical distance: related families score higher than completely disjoint families."""
+    checker = CompatibilityChecker(training_descriptors)
+    # Electric mobility is in the electric_mobility group, allied to storage
+    ev = AssetDescriptor(asset_id="ev_fleet", family="electric_vehicle_storage",
+                         capacity=50.0, power_limit=11.0, efficiency=0.92)
+    ev_report = checker.assess(ev)
+
+    # Deferrable load is far from electrical storage
+    wash = AssetDescriptor(asset_id="washer", family="washing_machine",
+                            capacity=2.5, power_limit=2.0, efficiency=0.85,
+                            action_min=0.0, action_max=1.0, response_time="slow",
+                            reversible=False)
+    wash_report = checker.assess(wash)
+
+    assert ev_report.dimension_scores["observation"] > wash_report.dimension_scores["observation"]
+
+
+def test_physical_deadline_infeasibility_warning(training_descriptors):
+    """Verify warning when target has unreachable deadline given power limit."""
+    checker = CompatibilityChecker(training_descriptors)
+    # Needs 50 kWh in 1 hour with only 5 kW charger -> impossible!
+    impossible_ev = AssetDescriptor(asset_id="impossible_ev", family="electric_vehicle_storage",
+                                    capacity=60.0, power_limit=5.0, efficiency=0.90,
+                                    service_requirement=0.85, deadline=1.0)
+    report = checker.assess(impossible_ev)
+    assert any("Physical infeasibility" in w for w in report.warnings)
+    assert any("Optimize asset hardware" in r for r in report.recommendations)
+

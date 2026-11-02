@@ -38,26 +38,11 @@ class TransferEvaluator:
         actions_log = []
         states_log = []
 
-        from src.transfer.adapter import ObservationAdapter
-        expected_obs_dim = self.model.observation_space.shape[0]
-        actual_obs_dim = env.observation_space.shape[0]
-        obs_adapter = ObservationAdapter(source_dim=actual_obs_dim, target_dim=expected_obs_dim)
-
-        expected_act_dim = self.model.action_space.shape[0]
-        actual_act_dim = env.action_space.shape[0]
-
         while not done:
-            adapted_obs = obs_adapter.adapt(obs)
-            action, _ = self.model.predict(adapted_obs, deterministic=True)
+            action, _ = self.model.predict(obs, deterministic=True)
             actions_log.append(action.copy())
             states_log.append(obs.copy())
-
-            if len(action) >= actual_act_dim:
-                step_action = action[:actual_act_dim]
-            else:
-                step_action = np.pad(action, (0, actual_act_dim - len(action)), mode="constant")
-
-            obs, _, terminated, truncated, _ = env.step(step_action)
+            obs, _, terminated, truncated, _ = env.step(action)
             done = terminated or truncated
 
         kpis = district_kpis(raw_env)

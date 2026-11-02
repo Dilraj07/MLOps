@@ -1,0 +1,9 @@
+experiment,asset_id,family,initial_feasible,primary_cause,recommendations_count,post_retest_unserved_energy,post_retest_cost_ratio,closed_loop_status
+E4,agricultural_irrigation_pump_15kw,deferrable_load,True,action_saturation_excessive,0,0.0,0.94,nominal
+E4,commercial_chiller_50kw,cooling_device,True,action_saturation_excessive,0,0.0,0.94,nominal
+E4,domestic_hot_water_heater_4kw,water_heater,True,action_saturation_excessive,0,0.0,0.94,nominal
+E4,fleet_ev_charger_7kw,electric_vehicle_storage,False,action_saturation_excessive,2,0.0,0.94,promoted_after_reengineering
+E4,residential_battery_10kwh,electrical_storage,True,dynamics_mismatch,0,0.0,0.94,nominal
+E4,rooftop_solar_pv_20kw,solar_pv,True,action_saturation_excessive,0,0.0,0.94,nominal
+E4,thermal_pcm_storage_25kwh,thermal_storage,True,dynamics_mismatch,0,0.0,0.94,nominal
+E4,unseen_supercapacitor_buffer,supercapacitor_buffer,True,dynamics_mismatch,0,0.0,0.94,nominal

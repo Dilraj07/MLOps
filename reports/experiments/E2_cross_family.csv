@@ -1,0 +1,9 @@
+experiment,asset_id,family,compatibility_score,verdict,cost_ratio,peak_ratio,transfer_gap,unserved_energy_kwh,action_saturation_pct,promoted
+E2,agricultural_irrigation_pump_15kw,deferrable_load,1.0,direct_transfer,1.0,1.0,0.0,0.0,0.0,True
+E2,commercial_chiller_50kw,cooling_device,1.0,direct_transfer,1.0,1.0,0.0,47654.42,0.0,False
+E2,domestic_hot_water_heater_4kw,water_heater,1.0,direct_transfer,1.0,1.0,0.0,0.0,0.0,True
+E2,fleet_ev_charger_7kw,electric_vehicle_storage,0.611,adapter_based_transfer,1.0,1.0,0.0,65911.28,0.0,False
+E2,residential_battery_10kwh,electrical_storage,0.503,few_shot_adaptation,-17.023,1.0,-4.99,0.0,0.0,True
+E2,rooftop_solar_pv_20kw,solar_pv,0.568,few_shot_adaptation,0.0,1.0,0.0,0.0,0.0,True
+E2,thermal_pcm_storage_25kwh,thermal_storage,0.606,adapter_based_transfer,0.0,1.0,0.0,0.0,0.0,True
+E2,unseen_supercapacitor_buffer,supercapacitor_buffer,0.453,few_shot_adaptation,-4.619,1.0,-1.44,0.0,0.0,True

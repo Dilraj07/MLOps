@@ -29,6 +29,7 @@ share/python-wheels/
 
 # Testing & Linting
 .pytest_cache/
+.pytest_temp/
 .coverage
 htmlcov/
 .mypy_cache/

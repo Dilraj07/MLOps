@@ -15,7 +15,7 @@ try:
     from evidently.metric_preset import DataDriftPreset, DataQualityPreset
     from evidently.report import Report
     HAS_EVIDENTLY = True
-except ImportError:
+except (ImportError, Exception):
     HAS_EVIDENTLY = False
     ColumnMapping = None
 

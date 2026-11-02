@@ -25,6 +25,24 @@
         "type": "stat",
         "targets": [{"expr": "transfer_attempts_total"}],
         "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+      },
+      {
+        "title": "Shadow Mode Request Rate",
+        "type": "graph",
+        "targets": [{"expr": "rate(shadow_inferences_total[5m])"}],
+        "gridPos": {"h": 8, "w": 8, "x": 0, "y": 16}
+      },
+      {
+        "title": "Fail-Closed Fallback Invocations",
+        "type": "graph",
+        "targets": [{"expr": "rate(fallback_invocations_total[5m])"}],
+        "gridPos": {"h": 8, "w": 8, "x": 8, "y": 16}
+      },
+      {
+        "title": "District Feeder Bottlenecks",
+        "type": "graph",
+        "targets": [{"expr": "rate(district_coordinations_total[5m])"}],
+        "gridPos": {"h": 8, "w": 8, "x": 16, "y": 16}
       }
     ]
   }

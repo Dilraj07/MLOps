@@ -1,4 +1,4 @@
-# Generalist Self-Learning RL Controller for Heterogeneous Energy Assets
+# Self-Learning RL Controller for Heterogeneous Energy Assets
 ## Explainable RL Controller for Adaptive Energy Assets in Buildings
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)

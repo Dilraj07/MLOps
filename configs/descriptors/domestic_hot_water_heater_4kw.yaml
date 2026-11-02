@@ -1,0 +1,13 @@
+asset_id: domestic_hot_water_heater_4kw
+family: water_heater
+capacity: 18.0
+power_limit: 4.5
+efficiency: 0.96
+action_type: continuous
+action_min: 0.0
+action_max: 1.0
+service_requirement: 0.80
+deadline: 8.0
+response_time: medium
+reversible: false
+notes: Residential domestic hot water tank with morning and evening draw deadlines

@@ -93,3 +93,97 @@ def test_constraint_mask_clips(sample_descriptor):
     clipped = mask.apply(action, {"soc": 0.5})
     assert clipped[0] <= sample_descriptor.action_max
 
+
+def test_diagnosis_generates_asset_optimization_plan(sample_descriptor, sample_compat_report):
+    """Verify that diagnosis outputs an AssetOptimizationPlan with recommended parameter adjustments."""
+    diagnoser = TransferFailureDiagnoser()
+    actions = np.random.uniform(-0.5, 0.5, size=(100, 1))
+    states = np.random.randn(100, 10)
+    # High cost and discomfort
+    kpis = {"cost_total": 1.25, "daily_peak_average": 1.10, "discomfort_cold": 0.4, "discomfort_hot": 0.0, "unserved_energy": 0.0}
+
+    result = diagnoser.diagnose(sample_compat_report, kpis, actions, states, sample_descriptor)
+    assert result.asset_optimization_plan is not None
+    plan = result.asset_optimization_plan
+    assert plan.target_asset_id == sample_descriptor.asset_id
+    assert len(plan.verification_steps) > 0
+    # Serialization
+    res_dict = result.to_dict()
+    assert "asset_optimization_plan" in res_dict
+
+
+def test_asset_optimization_recommends_power_for_ev_deadline(sample_compat_report):
+    """Test critical feedback: when EV charger fails deadline, advisor computes mathematically required power."""
+    ev_desc = AssetDescriptor(
+        asset_id="undersized_ev_charger",
+        family="electric_vehicle_storage",
+        capacity=60.0,
+        power_limit=3.3,  # 3.3 kW cannot deliver 50 kWh in 4 hours
+        efficiency=0.90,
+        service_requirement=0.85,
+        deadline=4.0,
+        action_min=0.0,
+        action_max=1.0,
+        response_time="fast",
+        reversible=False,
+    )
+    diagnoser = TransferFailureDiagnoser()
+    actions = np.ones((50, 1))  # Fully saturated actions
+    states = np.zeros((50, 5))
+    kpis = {"cost_total": 0.95, "unserved_energy": 18.5, "discomfort_cold": 0.0, "discomfort_hot": 0.0}
+
+    result = diagnoser.diagnose(sample_compat_report, kpis, actions, states, ev_desc)
+    assert FailureCause.SERVICE_DEADLINE_UNREACHABLE in [result.primary_cause] + result.secondary_causes
+
+    plan = result.asset_optimization_plan
+    assert plan is not None
+    # Check that power_limit was recommended to increase
+    power_recs = [r for r in plan.recommendations if r.parameter_name == "power_limit"]
+    assert len(power_recs) > 0
+    assert power_recs[0].recommended_value > ev_desc.power_limit
+    # Verify updated descriptor was built
+    assert plan.optimized_descriptor is not None
+    assert plan.optimized_descriptor.power_limit >= power_recs[0].recommended_value
+
+
+def test_asset_optimization_recommends_capacity_for_storage_duration(sample_compat_report):
+    """Test critical feedback: when battery duration is too short for peak arbitrage, advisor computes optimal capacity."""
+    short_battery = AssetDescriptor(
+        asset_id="short_duration_bat",
+        family="electrical_storage",
+        capacity=2.0,   # 2 kWh with 5 kW power = 0.4 hour duration
+        power_limit=5.0,
+        efficiency=0.95,
+        action_min=-1.0,
+        action_max=1.0,
+    )
+    diagnoser = TransferFailureDiagnoser()
+    actions = np.zeros((100, 1))
+    states = np.zeros((100, 5))
+    kpis = {"cost_total": 1.18, "daily_peak_average": 1.08, "discomfort_cold": 0.0, "discomfort_hot": 0.0, "unserved_energy": 0.0}
+
+    result = diagnoser.diagnose(sample_compat_report, kpis, actions, states, short_battery)
+    plan = result.asset_optimization_plan
+    assert plan is not None
+    cap_recs = [r for r in plan.recommendations if r.parameter_name == "capacity"]
+    assert len(cap_recs) > 0
+    assert cap_recs[0].recommended_value > short_battery.capacity
+    assert plan.optimized_descriptor.capacity == cap_recs[0].recommended_value
+
+
+def test_closed_loop_asset_optimization_resolves_bottleneck(sample_compat_report):
+    """Verify that replacing the bottlenecked descriptor with the optimized descriptor resolves physical infeasibility."""
+    ev_desc = AssetDescriptor(
+        asset_id="undersized_ev", family="electric_vehicle_storage",
+        capacity=60.0, power_limit=3.0, efficiency=0.90, deadline=4.0, service_requirement=0.85
+    )
+    diagnoser = TransferFailureDiagnoser()
+    res1 = diagnoser.diagnose(sample_compat_report, {"unserved_energy": 25.0}, np.ones((50, 1)), np.zeros((50, 5)), ev_desc)
+    assert res1.asset_optimization_plan.is_physically_feasible is False
+    opt_desc = res1.asset_optimization_plan.optimized_descriptor
+    assert opt_desc is not None
+
+    # Re-diagnosing with optimized parameters and eliminated deficit
+    res2 = diagnoser.diagnose(sample_compat_report, {"unserved_energy": 0.0, "cost_total": 0.90}, np.zeros((50, 1)), np.zeros((50, 5)), opt_desc)
+    assert res2.asset_optimization_plan.is_physically_feasible is True
+
