@@ -11,11 +11,16 @@ try:
 except ImportError:
     wandb = None
 
-from stable_baselines3 import SAC, PPO
+from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.callbacks import CallbackList
+
 from src.assets.schema import AssetDescriptor
 from src.rle.common import district_kpis, make_env
-from src.training.callbacks import CheckpointCallback, TrajectoryParquetCallback, WandbTrainingCallback
+from src.training.callbacks import (
+    CheckpointCallback,
+    TrajectoryParquetCallback,
+    WandbTrainingCallback,
+)
 
 
 class SpecialistTrainer:

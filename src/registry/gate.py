@@ -8,6 +8,10 @@ import os
 import time
 from typing import Any, Dict, Optional
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 try:
     import wandb
 except ImportError:
@@ -97,7 +101,9 @@ class PromotionGate:
             # Promote to W&B Model Registry if available
             if wandb is not None and model_path and os.path.exists(model_path):
                 try:
+                    entity = os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e")
                     run = wandb.init(
+                        entity=entity,
                         project=self.wandb_project,
                         job_type="model-promotion",
                         reinit=True,

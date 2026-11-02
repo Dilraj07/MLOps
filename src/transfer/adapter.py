@@ -3,6 +3,7 @@ Observation/action adapters for partial compatibility transfer.
 Used when CompatibilityChecker returns ADAPTER_NEEDED verdict.
 """
 import numpy as np
+
 from src.assets.schema import AssetDescriptor
 
 

@@ -7,6 +7,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 import numpy as np
+
 from src.assets.schema import AssetDescriptor
 from src.compatibility.checker import CompatibilityReport
 

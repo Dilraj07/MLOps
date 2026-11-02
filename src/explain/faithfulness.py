@@ -3,14 +3,15 @@ Explanation faithfulness verification.
 Checks that generated explanations actually match the policy's behavior.
 Addresses Risk R4: unfaithful/misleading explanations.
 """
-import numpy as np
 from typing import Dict, List, Tuple
+
+import numpy as np
 
 
 class FaithfulnessChecker:
     """
     Verify that explanations are faithful to actual policy behavior.
-    
+
     Method: If explanation says 'price is the top factor', then perturbing
     price should change the action more than perturbing other features.
     """
@@ -25,7 +26,7 @@ class FaithfulnessChecker:
                             n_perturbations: int = 10) -> Dict:
         """
         Check if claimed top features actually have the most impact.
-        
+
         Returns:
             dict with faithfulness_score (0-1), details per feature,
             and whether the explanation is faithful.

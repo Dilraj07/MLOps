@@ -1,10 +1,11 @@
 """Tests for custom Gymnasium environments."""
 import numpy as np
 import pytest
-from src.envs.custom_assets import WaterHeaterEnv, DeferrableLoadEnv
-from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
-from src.envs.domain_randomization import DomainRandomizationWrapper
+
 from src.assets.schema import AssetDescriptor
+from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
+from src.envs.custom_assets import DeferrableLoadEnv, WaterHeaterEnv
+from src.envs.domain_randomization import DomainRandomizationWrapper
 
 
 def test_water_heater_env_runs():

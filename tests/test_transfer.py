@@ -4,8 +4,8 @@ import pytest
 
 from src.assets.schema import AssetDescriptor
 from src.compatibility.checker import CompatibilityChecker, CompatibilityReport, TransferVerdict
-from src.transfer.diagnosis import TransferFailureDiagnoser, FailureCause
-from src.transfer.adapter import ActionAdapter, ObservationAdapter, ConstraintMask
+from src.transfer.adapter import ActionAdapter, ConstraintMask, ObservationAdapter
+from src.transfer.diagnosis import FailureCause, TransferFailureDiagnoser
 
 
 @pytest.fixture

@@ -1,9 +1,10 @@
 """Tests for the explainability module."""
 import numpy as np
 import pytest
-from src.explain.templates import ExplanationGenerator
-from src.explain.faithfulness import FaithfulnessChecker
+
 from src.explain.attributor import SimpleGradientAttributor
+from src.explain.faithfulness import FaithfulnessChecker
+from src.explain.templates import ExplanationGenerator
 
 
 def test_explanation_generator_battery():

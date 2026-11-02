@@ -4,7 +4,6 @@ Uses real logged signals (solar, tariff, state) — never hallucinated reasons.
 """
 from typing import Any, Dict, List, Optional
 
-
 TEMPLATES = {
     "charge_battery": (
         "Charging battery to {soc_target:.0%} because electricity price "

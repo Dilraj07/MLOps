@@ -6,8 +6,8 @@ import time
 from typing import Any, Dict
 
 import numpy as np
+from stable_baselines3 import PPO, SAC
 
-from stable_baselines3 import SAC, PPO
 from src.assets.schema import AssetDescriptor
 from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
 from src.rle.common import district_kpis, make_env

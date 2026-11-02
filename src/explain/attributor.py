@@ -1,8 +1,9 @@
 """
 SHAP/gradient-based feature attribution for RL policy decisions.
 """
-import numpy as np
 from typing import Dict, List, Optional
+
+import numpy as np
 
 try:
     import shap

@@ -8,8 +8,8 @@ from typing import List, Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
 from prometheus_client import Counter, Histogram, generate_latest
+from pydantic import BaseModel
 from starlette.responses import Response
 
 app = FastAPI(title="Energy RL Controller API", version="1.0.0")
@@ -37,7 +37,7 @@ _model_algorithm = "SAC"
 def load_model(model_path: str = "models/generalist_sac.zip", algorithm: str = "SAC"):
     """Load a trained model for serving."""
     global _loaded_model, _model_algorithm
-    from stable_baselines3 import SAC, PPO
+    from stable_baselines3 import PPO, SAC
     AlgClass = SAC if algorithm == "SAC" else PPO
     _loaded_model = AlgClass.load(model_path)
     _model_algorithm = algorithm

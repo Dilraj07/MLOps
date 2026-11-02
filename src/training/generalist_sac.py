@@ -14,14 +14,19 @@ try:
 except ImportError:
     wandb = None
 
-from stable_baselines3 import SAC, PPO
+from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.callbacks import CallbackList
 
 from src.assets.schema import AssetDescriptor
 from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
 from src.envs.domain_randomization import DomainRandomizationWrapper
 from src.rle.common import make_env
-from src.training.callbacks import CheckpointCallback, SafetyConstraintCallback, TrajectoryParquetCallback, WandbTrainingCallback
+from src.training.callbacks import (
+    CheckpointCallback,
+    SafetyConstraintCallback,
+    TrajectoryParquetCallback,
+    WandbTrainingCallback,
+)
 
 
 def _wrap_citylearn_env(scenario, start, end, descriptor):

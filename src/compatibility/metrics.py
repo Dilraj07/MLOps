@@ -1,5 +1,6 @@
 """Distance metrics between asset descriptors for compatibility assessment."""
 import numpy as np
+
 from src.assets.schema import AssetDescriptor
 
 

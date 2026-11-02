@@ -7,6 +7,7 @@ from enum import Enum
 from typing import List, Optional
 
 import numpy as np
+
 from src.assets.schema import AssetDescriptor
 
 

@@ -2,9 +2,11 @@
 Multi-asset training environment that cycles through different
 asset-conditioned environments, enabling multi-task RL.
 """
+from typing import Callable, List, Tuple
+
 import gymnasium as gym
 import numpy as np
-from typing import List, Tuple, Callable
+
 from src.assets.schema import AssetDescriptor
 from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
 

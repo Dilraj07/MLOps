@@ -1,8 +1,9 @@
 """Tests for the compatibility assessment system."""
 import pytest
+
 from src.assets.schema import AssetDescriptor
 from src.compatibility.checker import CompatibilityChecker, TransferVerdict
-from src.compatibility.metrics import euclidean_distance, cosine_similarity, action_space_overlap
+from src.compatibility.metrics import action_space_overlap, cosine_similarity, euclidean_distance
 from src.compatibility.report import format_report
 
 
