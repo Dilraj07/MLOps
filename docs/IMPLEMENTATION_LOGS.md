@@ -73,8 +73,8 @@
 - [x] **Mathematical Physical Asset Optimization Advisor (`AssetOptimizationAdvisor`)**
   - **EV Departure Deadline Feasibility:**
     Calculates minimal required connection power:
-    $$P_{\text{req\_min}} = \frac{\text{Capacity} \times \text{ServiceRequirement}}{\text{Deadline} \times \eta}$$
-    If $P_{\text{req\_min}} > \text{PowerLimit}$, flags physical infeasibility and computes optimal recommended `power_limit` or relaxed `deadline`.
+    $$P_{\text{req, min}} = \frac{\text{Capacity} \times \text{ServiceRequirement}}{\text{Deadline} \times \eta}$$
+    If $P_{\text{req, min}} > \text{PowerLimit}$, flags physical infeasibility and computes optimal recommended `power_limit` or relaxed `deadline`.
   - **Thermal Load Under-Sizing / Actuator Runaway:**
     Detects when actuator is saturated ($> 40\%$ at max cooling/heating) with persistent comfort violations; calculates required power scaling ($+35\%$).
   - **Storage Duration & Peak Shaving Optimization:**
@@ -109,7 +109,7 @@
   - `BatteryStorageEnv`: State-of-charge dynamics, round-trip efficiency ($\eta = 0.95$), degradation penalty, and time-of-use price arbitrage.
   - `EVChargingEnv`: Arrival windows, departure deadlines, target SOC, and unserved energy penalty.
   - `ThermalStorageEnv`: Phase-change thermal storage buffer decoupling chiller/heat-pump draw from building cooling demand.
-  - `FleetVPPEnv`: Multi-asset Virtual Power Plant aggregator coordinating arbitrary collections of heterogeneous assets under a shared transformer constraint $P_{\text{fleet}} \le P_{\text{substation\_max}}$ using a centralized safety projection layer.
+  - `FleetVPPEnv`: Multi-asset Virtual Power Plant aggregator coordinating arbitrary collections of heterogeneous assets under a shared transformer constraint $P_{\text{fleet}} \le P_{\text{substation-max}}$ using a centralized safety projection layer.
   - `WaterHeaterEnv`: Thermostatic comfort band maintenance ($55^\circ\text{C} - 65^\circ\text{C}$).
   - `DeferrableLoadEnv`: Cycle completion before strict operational deadlines.
 - [x] **LOFO Research Experiment Engine (`src/transfer/experiments.py`)**
@@ -158,7 +158,7 @@ When an asset fails transfer, the diagnoser evaluates whether the physical syste
 3. **Storage Peak Shaving Window:** If duration is shorter than standard 4-hour peak tariff windows:
    $$\text{Recommended } \text{Capacity} = P_{\text{limit}} \times 3.5 \text{ hours}$$
 4. **VPP Centralized Transformer Safety Projection:**
-   $$P_{i, \text{safe}} = P_{i, \text{req}} \times \min\left(1.0, \frac{P_{\text{substation\_max}}}{\sum_j \max(0, P_{j, \text{req}})}\right)$$
+   $$P_{i, \text{safe}} = P_{i, \text{req}} \times \min\left(1.0, \frac{P_{\text{substation-max}}}{\sum_j \max(0, P_{j, \text{req}})}\right)$$
 5. **Closed-Loop Feedback:** The Prefect onboarding workflow intercepts physical failure causes (`CAPACITY_POWER_INFEASIBILITY`, `SERVICE_DEADLINE_UNREACHABLE`), applies the recommended `optimized_descriptor`, and re-runs evaluation/fine-tuning until all production promotion gates pass.
 
 ---
@@ -171,7 +171,7 @@ When an asset fails transfer, the diagnoser evaluates whether the physical syste
   - Policy vs baseline action divergence logging in pure read-only shadow mode without live electrical actuation.
 - [x] **Multi-Building District Grid Interconnect (`src/envs/district_coordinator.py`)**
   - Models multi-feeder microgrids coupling Residential (PV + BESS), Commercial (Chiller + Thermal Storage), EV Fleet Depots, and Agricultural districts.
-  - Distribution transformer dynamic headroom allocation: curtails discretionary flexible asset loads to strictly maintain $P_{\text{coordinated}} \le P_{\text{feeder\_cap}}$.
+  - Distribution transformer dynamic headroom allocation: curtails discretionary flexible asset loads to strictly maintain $P_{\text{coordinated}} \le P_{\text{feeder-cap}}$.
   - Electrical bus voltage stability monitoring: calculates three-phase voltage drop ($\Delta V = I \cdot R$) and guarantees voltage compliance ($V_{\text{pu}} \ge 0.95$).
   - Full 24-hour cycle district simulation with carbon emissions abatement calculation.
 - [x] **FastAPI Endpoints (`src/serving/api.py`)**

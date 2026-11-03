@@ -27,7 +27,7 @@ This repository implements a **generalist, asset-conditioned self-learning reinf
 2. **5-Dimension Compatibility Assessment Engine:** Pre-transfer quantitative evaluation ($S_{\text{obs}}, S_{\text{act}}, S_{\text{dyn}}, S_{\text{const}}, S_{\text{time}}$) predicting the transfer gap ($J_{\text{gap}}$) and issuing empirical transfer verdicts.
 3. **Failure Diagnosis & Asset Optimization Advisor:** Closed-loop mathematical re-engineering that distinguishes policy representation failures from physical hardware bottlenecks (e.g. EV departure deadline power limits, thermal under-sizing, storage peak shaving duration).
 4. **Sandboxed Sim-to-Real Shadow Mode Gateway:** Real-time edge telemetry ingestion (<50ms SLA) with deterministic fail-closed fallback safety.
-5. **Multi-Building District Grid Interconnect:** Feeder capacity constraint enforcement ($P_{\text{coordinated}} \le P_{\text{feeder\_cap}}$) and electrical bus voltage stability ($V_{\text{pu}} \ge 0.95$).
+5. **Multi-Building District Grid Interconnect:** Feeder capacity constraint enforcement ($P_{\text{coordinated}} \le P_{\text{feeder-cap}}$) and electrical bus voltage stability ($V_{\text{pu}} \ge 0.95$).
 6. **Full Production MLOps Pipeline:** DVC dataset versioning → Prefect workflow orchestration → W&B model registry → FastAPI serving → Prometheus + Grafana monitoring → Evidently drift detection.
 
 ---
@@ -110,8 +110,8 @@ $$S = 0.15 \cdot S_{\text{obs}} + 0.25 \cdot S_{\text{act}} + 0.30 \cdot S_{\tex
 ### 3.2 Critical Asset Optimization Advisor (`src/transfer/diagnosis.py`)
 When transfer fails the production promotion gate, the advisor evaluates whether failure stems from policy representation or physical hardware limitations:
 1. **EV Departure Deadline Feasibility:**
-   $$P_{\text{req\_min}} = \frac{\text{Capacity} \times \text{ServiceRequirement}}{\text{Deadline} \times \eta}$$
-   If $P_{\text{req\_min}} > P_{\text{limit}}$, flags physical infeasibility and computes optimal $P_{\text{recommended}} = \max(P_{\text{req\_min}} \times 1.15, P_{\text{current}} \times 1.5)$.
+   $$P_{\text{req, min}} = \frac{\text{Capacity} \times \text{ServiceRequirement}}{\text{Deadline} \times \eta}$$
+   If $P_{\text{req, min}} > P_{\text{limit}}$, flags physical infeasibility and computes optimal $P_{\text{recommended}} = \max(P_{\text{req, min}} \times 1.15, P_{\text{current}} \times 1.5)$.
 2. **Thermal Load Under-Sizing:** If actuator is saturated ($>40\%$ at max cooling/heating) during comfort violations, calculates required power expansion ($P_{\text{recommended}} = P_{\text{current}} \times 1.35$).
 3. **Storage Duration for Peak Shaving:** If duration $E/P < 2.5\text{h}$ depletes storage mid-peak (17:00–21:00), recommends capacity $E_{\text{recommended}} = P_{\text{limit}} \times 3.5\text{h}$.
 4. **Automated Re-Engineering:** Outputs an updated, validated `AssetDescriptor` to re-run the onboarding pipeline in a closed loop.
@@ -123,7 +123,7 @@ When transfer fails the production promotion gate, the advisor evaluates whether
 
 ### 3.4 Multi-Building District Grid Interconnect (`src/envs/district_coordinator.py`)
 * Aggregates residential, commercial, EV depot, and agricultural assets under a shared distribution transformer capacity constraint:
-  $$P_{i, \text{safe}} = P_{i, \text{req}} \times \min\left(1.0, \frac{P_{\text{feeder\_cap}}}{\sum_j \max(0, P_{j, \text{req}})}\right)$$
+   $$P_{i, \text{safe}} = P_{i, \text{req}} \times \min\left(1.0, \frac{P_{\text{feeder-cap}}}{\sum_j \max(0, P_{j, \text{req}})}\right)$$
 * Calculates three-phase line voltage drop ($\Delta V = I \cdot R$) to maintain compliance ($V_{\text{pu}} \ge 0.95$).
 
 ---

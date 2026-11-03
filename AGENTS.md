@@ -75,7 +75,7 @@ This project runs on **Python 3.11** with strict pinning to guarantee zero runti
 
 ### 3.3 Quantitative Transfer Metrics
 * **Transfer Gap ($J_{\text{gap}}$):** For a cost minimization objective $J$, the transfer gap relative to a target specialist is strictly defined as:
-  $$\text{TransferGap} = J_{\text{shared\_zero\_shot}} - J_{\text{target\_specialist}}$$
+  $$\text{TransferGap} = J_{\text{shared, zero-shot}} - J_{\text{target, specialist}}$$
   *(A lower gap indicates superior transfer; negative values indicate the generalist outperforms the specialist).*
 * **Area Under Learning Curve (AULC):** Quantifies adaptation sample efficiency against training from random scratch initialization at identical step budgets.
 
