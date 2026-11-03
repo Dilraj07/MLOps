@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
-echo "=== Running Phase 1 Pipeline End-to-End ==="
+echo "========================================================"
+echo " AI-Based Energy Conservation Awareness System (MLOPS)"
+echo " Running Complete Pipeline End-to-End (Phases 1 & 2)"
+echo "========================================================"
 
 if [ -f ".venv/bin/activate" ]; then
     source .venv/bin/activate
@@ -10,23 +13,35 @@ fi
 export PYTHONPATH="src:${PYTHONPATH}"
 export P1_FAST="${P1_FAST:-1}"
 
-echo "Step 1: Running automated unit and smoke tests..."
-pytest tests/ -v
+echo ""
+echo "[Step 1/7] Running automated unit, environment, and shadow gateway tests..."
+python -m pytest tests/ -v
 
-echo "Step 2: Running Exploratory Data Analysis (EDA)..."
+echo ""
+echo "[Step 2/7] Running Exploratory Data Analysis (EDA)..."
 python -m src.rle.eda
 
-echo "Step 3: Building feature engineering tables..."
+echo ""
+echo "[Step 3/7] Building feature engineering tables..."
 python -m src.rle.build_features
 
-echo "Step 4: Running next-hour load forecasting baselines..."
+echo ""
+echo "[Step 4/7] Running next-hour load forecasting baselines..."
 python -m src.rle.forecast
 
-echo "Step 5: Running simulation baselines and RL smoke evaluation..."
+echo ""
+echo "[Step 5/7] Running simulation baselines and RL smoke evaluation..."
 python -m src.rle.run_baselines
 
-echo "Step 6: Generating Phase 1 evaluation report..."
+echo ""
+echo "[Step 6/7] Running Phase 2 empirical transfer and compatibility benchmarks..."
+python -m src.transfer.experiments
+
+echo ""
+echo "[Step 7/7] Generating evaluation summary..."
 python -m src.rle.report
 
-echo "=== Pipeline Completed Successfully! ==="
-cat reports/PHASE1_EVALUATION.md
+echo ""
+echo "========================================================"
+echo " Complete Pipeline Executed Successfully!"
+echo "========================================================"
