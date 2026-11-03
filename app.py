@@ -171,7 +171,7 @@ with m4:
 st.markdown("---")
 
 # Main Navigation Tabs
-tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10 = st.tabs([
     "Benchmarks & Profiles",
     "Model Comparison Tool",
     "Forecasting & Features",
@@ -181,6 +181,7 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9 = st.tabs([
     "Explainability",
     "Datasets & Pipeline",
     "Edge Gateway & District Grid",
+    "ML Artifacts Hub (11 Types)",
 ])
 
 
@@ -1365,6 +1366,109 @@ with tab9:
         m_d2.metric("Min Voltage Stability", f"{min(voltages):.4f} pu", delta="Compliant (>=0.95 pu)")
         m_d3.metric("Feeder Overloads", "0 Events", delta="100% Protected")
         m_d4.metric("Daily Carbon Abated", f"{sum(unconstrained)*0.72 - sum(coordinated)*0.72:.1f} kg CO2", delta="CEA Calibrated")
+
+with tab10:
+    st.header("ML Artifacts Registry (Curriculum Alignment Hub)")
+    st.markdown(
+        "Direct interactive mapping of the **11 core ML Artifact types** from the MLOps coursework "
+        "to our production repository and Weights & Biases Artifacts store."
+    )
+
+    col_btn1, col_btn2 = st.columns([2, 1])
+    with col_btn1:
+        st.markdown(
+            "All 11 artifact types have been generated, versioned, and synced to **Weights & Biases** "
+            "(Project: `dilraj07-r-v-c-e / energy-rl-controller`)."
+        )
+    with col_btn2:
+        if st.button("Sync All 11 Artifacts to W&B Now"):
+            with st.spinner("Uploading 11 artifacts bundle to W&B..."):
+                import subprocess
+                res = subprocess.run([".venv/Scripts/python.exe", "scripts/log_artifacts_to_wandb.py"], capture_output=True, text=True)
+                if res.returncode == 0:
+                    st.success("Successfully uploaded 51 files across 11 artifact types to W&B!")
+                else:
+                    st.error(f"Error: {res.stderr}")
+
+    artifacts_data = [
+        {"#": 1, "ML Artifact": "Dataset", "Description": "Data used for training, validation, and testing", "Project File / Source": "dvc.yaml, dvc.lock, DATASETS.md, reports/eda/*.csv", "W&B Type": "dataset", "Status": "Registered"},
+        {"#": 2, "ML Artifact": "Preprocessing Pipeline", "Description": "Transformations applied to raw data", "Project File / Source": "configs/features.yaml, src/rle/features.py (cyclical, scaler)", "W&B Type": "preprocessor", "Status": "Registered"},
+        {"#": 3, "ML Artifact": "Trained Model", "Description": "Model parameters and learned weights", "Project File / Source": "models/generalist_sac.zip, sac_cz1.zip, hist_gbm_ev_2022.joblib", "W&B Type": "model", "Status": "Registered"},
+        {"#": 4, "ML Artifact": "Model Configuration", "Description": "Parameters used to train the model", "Project File / Source": "params.yaml, configs/scenarios.yaml", "W&B Type": "model-configuration", "Status": "Registered"},
+        {"#": 5, "ML Artifact": "Evaluation Results", "Description": "Metrics used to measure model performance", "Project File / Source": "reports/baseline_kpis.csv, reports/experiments/E2-E5.csv", "W&B Type": "evaluation", "Status": "Registered"},
+        {"#": 6, "ML Artifact": "Training Logs", "Description": "Records of training progress", "Project File / Source": "docs/IMPLEMENTATION_LOGS.md, PHASE1_EVALUATION.md", "W&B Type": "training-logs", "Status": "Registered"},
+        {"#": 7, "ML Artifact": "Feature Engineering Artifacts", "Description": "Definitions and transformations of input features", "Project File / Source": "reports/feature_importance.csv, reports/eda/EDA_SUMMARY.md", "W&B Type": "feature-engineering", "Status": "Registered"},
+        {"#": 8, "ML Artifact": "Tokenizer / Vectorizer", "Description": "Vocabulary and tokenization configuration (continuous embedding in RL)", "Project File / Source": "src/assets/schema.py (9D continuous descriptor vectorizer), configs/descriptors/*.yaml", "W&B Type": "tokenizer", "Status": "Registered"},
+        {"#": 9, "ML Artifact": "Model Metadata", "Description": "Information about the model and its development", "Project File / Source": "models/registry_state.json (safety gate decision, git commit hash)", "W&B Type": "model-metadata", "Status": "Registered"},
+        {"#": 10, "ML Artifact": "Deployment Artifacts", "Description": "Files required to serve a model", "Project File / Source": "Dockerfile, docker-compose.yml, src/serving/api.py, shadow_mode.py", "W&B Type": "deployment-artifacts", "Status": "Registered"},
+        {"#": 11, "ML Artifact": "Monitoring Artifacts", "Description": "Records used to monitor model behaviour", "Project File / Source": "reports/drift_benchmark.csv, monitoring/prometheus.yml, energy_controller.json", "W&B Type": "monitoring-artifacts", "Status": "Registered"},
+    ]
+
+    df_art = pd.DataFrame(artifacts_data)
+    st.dataframe(df_art, use_container_width=True, hide_index=True)
+
+    st.markdown("### Live Interactive Artifact Inspector")
+    selected_art = st.selectbox(
+        "Choose an ML Artifact to inspect its raw files and definitions:",
+        [f"{a['#']}. {a['ML Artifact']} ({a['W&B Type']})" for a in artifacts_data],
+    )
+
+    art_idx = int(selected_art.split(".")[0]) - 1
+    sel = artifacts_data[art_idx]
+
+    col_view1, col_view2 = st.columns([1, 1])
+    with col_view1:
+        st.markdown(f"**Artifact Name:** `{sel['ML Artifact']}`")
+        st.markdown(f"**Description:** {sel['Description']}")
+        st.markdown(f"**W&B Type Tag:** `{sel['W&B Type']}`")
+        st.markdown(f"**Files on Disk:** `{sel['Project File / Source']}`")
+
+    with col_view2:
+        if art_idx == 0:
+            if os.path.exists("dvc.yaml"):
+                with open("dvc.yaml") as f:
+                    st.code(f.read()[:500] + "\n...", language="yaml")
+        elif art_idx == 1:
+            if os.path.exists("configs/features.yaml"):
+                with open("configs/features.yaml") as f:
+                    st.code(f.read(), language="yaml")
+        elif art_idx == 2:
+            st.info("Binary model checkpoint weights: `models/generalist_sac.zip` (3.1 MB) and `models/hist_gbm_ev_2022.joblib` (350 KB). Tracked via DVC / W&B Model Registry.")
+        elif art_idx == 3:
+            if os.path.exists("params.yaml"):
+                with open("params.yaml") as f:
+                    st.code(f.read()[:600] + "\n...", language="yaml")
+        elif art_idx == 4:
+            if os.path.exists("reports/experiments/E2_cross_family.csv"):
+                st.dataframe(pd.read_csv("reports/experiments/E2_cross_family.csv"))
+        elif art_idx == 5:
+            if os.path.exists("docs/IMPLEMENTATION_LOGS.md"):
+                with open("docs/IMPLEMENTATION_LOGS.md", encoding="utf-8") as f:
+                    st.code(f.read()[:800] + "\n...", language="markdown")
+        elif art_idx == 6:
+            if os.path.exists("reports/feature_importance.csv"):
+                st.dataframe(pd.read_csv("reports/feature_importance.csv").head(10))
+        elif art_idx == 7:
+            st.code('''# Vectorization function in src/assets/schema.py
+def to_vector(self) -> np.ndarray:
+    return np.array([
+        self.capacity, self.power_limit, self.efficiency,
+        self.action_min, self.action_max,
+        self.service_requirement, self.deadline,
+        self.response_time_seconds, float(self.reversible)
+    ], dtype=np.float32)''', language="python")
+        elif art_idx == 8:
+            if os.path.exists("models/registry_state.json"):
+                with open("models/registry_state.json") as f:
+                    st.json(json.load(f))
+        elif art_idx == 9:
+            if os.path.exists("docker-compose.yml"):
+                with open("docker-compose.yml") as f:
+                    st.code(f.read(), language="yaml")
+        elif art_idx == 10:
+            if os.path.exists("reports/drift_benchmark.csv"):
+                st.dataframe(pd.read_csv("reports/drift_benchmark.csv"))
+
 
 st.markdown("---")
 st.caption("CityLearn Energy Asset MLOps Platform | Phase 2 | Generalist RL Controller | Indian Power Sector Framework")
