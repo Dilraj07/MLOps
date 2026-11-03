@@ -19,6 +19,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Force public wandb.ai endpoint unless overridden
+if "WANDB_BASE_URL" not in os.environ:
+    os.environ["WANDB_BASE_URL"] = "https://api.wandb.ai"
+
 try:
     import wandb
 except ImportError:
@@ -27,7 +31,7 @@ except ImportError:
 entity = os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e")
 project = os.getenv("WANDB_PROJECT", "energy-rl-controller")
 
-print(f"Connecting to W&B (entity={entity}, project={project})...")
+print(f"Connecting to W&B (entity={entity}, project={project}, base_url={os.environ['WANDB_BASE_URL']})...")
 
 try:
     git_hash = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"]).decode().strip()
@@ -212,3 +216,6 @@ run.log_artifact(art_mon)
 
 run.finish()
 print("\n[SUCCESS] All 11 ML Artifacts successfully registered and uploaded to Weights & Biases!")
+print(f"View your artifacts at: https://wandb.ai/{entity}/{project}/artifacts")
+
+
