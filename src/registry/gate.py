@@ -29,7 +29,7 @@ class PromotionGate:
         max_unserved_energy: float = 0.0,
         wandb_project: str = "energy-rl-controller",
         registry_name: str = "energy-controller",
-        registry_file: str = "models/registry_state.json",
+        registry_file: Optional[str] = None,
     ):
         self.max_cost_ratio = max_cost_ratio
         self.max_peak_ratio = max_peak_ratio
@@ -37,7 +37,7 @@ class PromotionGate:
         self.max_unserved_energy = max_unserved_energy
         self.wandb_project = wandb_project
         self.registry_name = registry_name
-        self.registry_file = registry_file
+        self.registry_file = registry_file or os.environ.get("REGISTRY_FILE", "models/registry_state.json")
         os.makedirs(os.path.dirname(self.registry_file), exist_ok=True)
         self._init_registry()
 
@@ -85,6 +85,7 @@ class PromotionGate:
             prev_prod = state.get("production")
             new_prod_entry = {
                 "model_id": candidate_id,
+                "model_path": model_path,
                 "kpis": kpis,
                 "promoted_at": time.time(),
                 "previous_production": prev_prod["model_id"] if prev_prod else None,

@@ -43,8 +43,13 @@ python -m src.transfer.experiments
 if %errorlevel% neq 0 exit /b %errorlevel%
 
 echo.
-echo [Step 7/7] Generating evaluation summary...
+echo [Step 7/8] Generating evaluation summary...
 python -m src.rle.report
+if %errorlevel% neq 0 exit /b %errorlevel%
+
+echo.
+echo [Step 8/8] Running live server network socket E2E integration test...
+python scripts/test_live_server_e2e.py
 if %errorlevel% neq 0 exit /b %errorlevel%
 
 echo.

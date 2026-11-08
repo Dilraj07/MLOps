@@ -15,6 +15,7 @@ Directly maps to the 11 ML Artifact types required in standard MLOps curricula:
 """
 import os
 import subprocess
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -98,6 +99,8 @@ if os.path.exists("models/hist_gbm_ev_2022.joblib"):
     art_model.add_file("models/hist_gbm_ev_2022.joblib")
 if os.path.exists("models/hist_gbm_hvac_cz1.joblib"):
     art_model.add_file("models/hist_gbm_hvac_cz1.joblib")
+if os.path.exists("models/load_forecaster.joblib"):
+    art_model.add_file("models/load_forecaster.joblib")
 run.log_artifact(art_model)
 
 # 4. Model Configuration

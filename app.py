@@ -503,8 +503,9 @@ with tab4:
         b1, b2 = st.columns(2)
         with b1:
             if st.button("Promote to Production", disabled=(audit["decision"] != "PASS")):
-                gate.promote_candidate(candidate_name, candidate_kpis)
-                st.success(f"Promoted {candidate_name} to Production.")
+                m_path = "models/generalist_sac.zip" if os.path.exists("models/generalist_sac.zip") else "models/sac_cz1.zip"
+                gate.promote_candidate(candidate_name, candidate_kpis, model_path=m_path)
+                st.success(f"Promoted {candidate_name} to Production ({m_path}).")
                 st.rerun()
         with b2:
             if st.button("Rollback to Previous"):

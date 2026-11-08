@@ -1,25 +1,40 @@
-.PHONY: help setup test audit eda baselines clean docker-build
+.PHONY: help setup test test-e2e lint eda features forecast baselines train-generalist report artifacts serve ui docker-build clean
 
 PYTHON ?= python
 
 help:
-	@echo "MLOps Pipeline CLI Commands:"
-	@echo "  make setup        - Install pinned dependencies"
-	@echo "  make test         - Run test suite (pytest)"
-	@echo "  make eda          - Run exploratory data analysis and generate profile plots"
-	@echo "  make features     - Build engineered feature tables"
-	@echo "  make forecast     - Train and evaluate load forecasters"
-	@echo "  make baselines    - Run baseline simulation controllers"
-	@echo "  make report       - Generate Phase 1 evaluation report"
-	@echo "  make docker-build - Build reproducible Docker container"
+	@echo "MLOps Production Pipeline CLI Commands:"
+	@echo "  make setup            - Install pinned dependencies"
+	@echo "  make lint             - Run Ruff code quality and style checks"
+	@echo "  make test             - Run unit & integration test suite (78 tests)"
+	@echo "  make test-e2e         - Run live network socket end-to-end integration test"
+	@echo "  make train-generalist - Train Multi-Asset Generalist SAC policy & forecaster"
+	@echo "  make eda              - Run exploratory data analysis and generate profile plots"
+	@echo "  make features         - Build engineered feature tables"
+	@echo "  make forecast         - Train and evaluate load forecasters"
+	@echo "  make baselines        - Run baseline simulation controllers"
+	@echo "  make report           - Generate evaluation report"
+	@echo "  make artifacts        - Register 11 MLOps coursework artifacts to W&B"
+	@echo "  make serve            - Launch production FastAPI inference & shadow server"
+	@echo "  make ui               - Launch interactive Streamlit operations platform"
+	@echo "  make docker-build     - Build hardened production Docker container"
 
 setup:
 	pip install --upgrade pip
-	pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "simplejson" "pyyaml" "matplotlib" "seaborn" "lz4" "pytest" "scipy"
+	pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "simplejson" "pyyaml" "matplotlib" "seaborn" "lz4" "pytest" "scipy" "ruff>=0.1.0"
 	pip install --no-deps "citylearn==3.0.2"
 
+lint:
+	$(PYTHON) -m ruff check src/ tests/
+
 test:
-	$(PYTHON) -m pytest tests/ -v
+	$(PYTHON) -m pytest tests/ -v --tb=short
+
+test-e2e:
+	$(PYTHON) scripts/test_live_server_e2e.py
+
+train-generalist:
+	$(PYTHON) -m src.training.train_generalist_runner
 
 eda:
 	$(PYTHON) -m src.rle.eda
@@ -36,5 +51,14 @@ baselines:
 report:
 	$(PYTHON) -m src.rle.report
 
+artifacts:
+	$(PYTHON) scripts/log_artifacts_to_wandb.py
+
+serve:
+	uvicorn src.serving.api:app --host 0.0.0.0 --port 8000
+
+ui:
+	streamlit run app.py
+
 docker-build:
-	docker build -t energy-controller:phase1 .
+	docker build -t energy-controller:latest .

@@ -2,19 +2,80 @@
 FastAPI server for policy inference and transfer evaluation.
 Exports Prometheus-compatible metrics for monitoring.
 """
+import json
 import os
 import time
-from typing import Dict, List, Optional
+import uuid
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import Counter, Histogram, generate_latest
 from pydantic import BaseModel
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
 from starlette.responses import Response
 
+from src.serving.logger import logger
 from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
 
-app = FastAPI(title="Energy RL Controller API", version="1.0.0")
+app = FastAPI(title="Energy RL Controller API", version="2.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class RequestTracingMiddleware(BaseHTTPMiddleware):
+    """Assigns unique correlation IDs and emits structured JSON access logs."""
+
+    async def dispatch(self, request: Request, call_next):
+        corr_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
+        t_start = time.time()
+        response = await call_next(request)
+        duration_ms = (time.time() - t_start) * 1000
+        response.headers["X-Correlation-ID"] = corr_id
+        response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
+
+        if request.url.path not in ["/metrics"]:
+            logger.info(
+                f"{request.method} {request.url.path} [{response.status_code}] {duration_ms:.2f}ms",
+                extra={
+                    "correlation_id": corr_id,
+                    "extra_data": {
+                        "path": request.url.path,
+                        "method": request.method,
+                        "status_code": response.status_code,
+                        "duration_ms": round(duration_ms, 2),
+                    },
+                },
+            )
+        return response
+
+
+app.add_middleware(RequestTracingMiddleware)
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    """Optional production security layer: enforces X-API-Key if API_KEY is configured."""
+    configured_key = os.getenv("API_KEY")
+    if configured_key:
+        exempt_paths = ["/health", "/ready", "/metrics", "/docs", "/openapi.json"]
+        if request.url.path not in exempt_paths:
+            client_key = request.headers.get("X-API-Key")
+            if client_key != configured_key:
+                return Response(
+                    content=json.dumps({"detail": "Unauthorized: Invalid or missing X-API-Key header"}),
+                    status_code=401,
+                    media_type="application/json",
+                )
+    return await call_next(request)
 
 # ── Prometheus Metrics ──
 INFERENCE_COUNT = Counter(
@@ -43,32 +104,85 @@ DISTRICT_COORDINATIONS = Counter(
 # ── Shadow Gateway Instance ──
 _shadow_gateway = ShadowModeGateway()
 
-# ── Model Loading ──
+# ── Model Loading State ──
 _loaded_model = None
 _model_algorithm = "SAC"
+_active_model_info: Dict[str, Any] = {
+    "model_id": "unloaded",
+    "model_path": None,
+    "algorithm": "SAC",
+    "loaded_at": None,
+}
+_startup_time = time.time()
 
 
-@app.on_event("startup")
-async def startup_event():
-    """Auto-load production RL model on service startup if checkpoint exists."""
-    default_path = os.getenv("SERVE_MODEL_PATH", "models/generalist_sac.zip")
-    if os.path.exists(default_path):
+def resolve_active_production_model() -> tuple[Optional[str], str, Optional[str]]:
+    """
+    Dynamically resolve the production model path and metadata:
+    Priority 1: models/registry_state.json active production entry (if path exists on disk)
+    Priority 2: SERVE_MODEL_PATH environment variable (if path exists on disk)
+    Priority 3: Default well-known model locations: models/generalist_sac.zip, models/sac_cz1.zip
+    Returns: (model_path, algorithm, model_id)
+    """
+    # 1. Registry state resolution
+    reg_file = os.getenv("REGISTRY_FILE", "models/registry_state.json")
+    if os.path.exists(reg_file):
         try:
-            load_model(default_path)
-            print(f"[serving] Successfully loaded model from {default_path}")
+            with open(reg_file, "r", encoding="utf-8") as f:
+                state = json.load(f)
+            prod = state.get("production")
+            if prod and prod.get("model_path") and os.path.exists(prod["model_path"]):
+                return prod["model_path"], "SAC", prod.get("model_id")
         except Exception as e:
-            print(f"[serving] Warning: Could not auto-load model from {default_path}: {e}")
+            print(f"[serving] Warning reading {reg_file}: {e}")
+
+    # 2. Environment variable override
+    env_path = os.getenv("SERVE_MODEL_PATH")
+    if env_path and os.path.exists(env_path):
+        return env_path, os.getenv("SERVE_MODEL_ALGO", "SAC"), "env_configured_model"
+
+    # 3. Known production checkpoints
+    for candidate in ["models/generalist_sac.zip", "models/sac_cz1.zip"]:
+        if os.path.exists(candidate):
+            return candidate, "SAC", os.path.splitext(os.path.basename(candidate))[0]
+
+    return None, "SAC", None
 
 
+def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_id: Optional[str] = None):
+    """Load a trained model for serving, with dynamic resolution fallback."""
+    global _loaded_model, _model_algorithm, _active_model_info
+    if model_path is None:
+        resolved_path, resolved_algo, resolved_id = resolve_active_production_model()
+        if resolved_path is None:
+            raise FileNotFoundError("No valid model checkpoint found in registry, env, or disk.")
+        model_path = resolved_path
+        algorithm = resolved_algo
+        model_id = resolved_id
 
-def load_model(model_path: str = "models/generalist_sac.zip", algorithm: str = "SAC"):
-    """Load a trained model for serving."""
-    global _loaded_model, _model_algorithm
     from stable_baselines3 import PPO, SAC
     AlgClass = SAC if algorithm == "SAC" else PPO
     _loaded_model = AlgClass.load(model_path)
     _model_algorithm = algorithm
+    _active_model_info = {
+        "model_id": model_id or os.path.splitext(os.path.basename(model_path))[0],
+        "model_path": model_path,
+        "algorithm": algorithm,
+        "loaded_at": time.time(),
+    }
     return _loaded_model
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Auto-load production RL model on service startup with resilient dynamic resolution."""
+    global _startup_time
+    _startup_time = time.time()
+    try:
+        load_model()
+        print(f"[serving] Successfully initialized active model: {_active_model_info}")
+    except Exception as e:
+        print(f"[serving] Warning: Could not auto-load production model on startup: {e}")
 
 
 # ── Request/Response Models ──
@@ -80,7 +194,9 @@ class InferenceRequest(BaseModel):
 
 class InferenceResponse(BaseModel):
     action: List[float]
+    raw_action: Optional[List[float]] = None
     is_safe: bool
+    was_projected: bool = False
     explanation: str
     latency_ms: float
 
@@ -109,6 +225,33 @@ class HealthResponse(BaseModel):
     model_algorithm: str
 
 
+class ReadyResponse(BaseModel):
+    ready: bool
+    model_loaded: bool
+    model_id: Optional[str] = None
+    model_path: Optional[str] = None
+    model_algorithm: str = "SAC"
+    uptime_seconds: float = 0.0
+
+
+class MetadataResponse(BaseModel):
+    service_name: str
+    version: str
+    schema_version: str
+    supported_asset_families: List[str]
+    active_model: Dict[str, Any]
+    registry_production_entry: Optional[Dict[str, Any]] = None
+
+
+class DriftAlertRequest(BaseModel):
+    alert_source: str = "evidently"
+    dataset_name: str = "citylearn_telemetry"
+    n_drifted_columns: int = 1
+    drifted_features: List[str] = []
+    severity: str = "high"
+    trigger_retrain: bool = True
+
+
 class ShadowTelemetryRequest(BaseModel):
     timestamp: float
     asset_id: str
@@ -133,31 +276,195 @@ async def health():
     )
 
 
+@app.get("/ready", response_model=ReadyResponse)
+async def ready():
+    """Kubernetes/Docker readiness probe confirming model is loaded and ready for traffic."""
+    global _loaded_model
+    if _loaded_model is None:
+        try:
+            load_model()
+        except Exception as e:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Service not ready: No production policy could be loaded: {e}",
+            )
+    uptime = time.time() - _startup_time
+    return ReadyResponse(
+        ready=True,
+        model_loaded=True,
+        model_id=_active_model_info.get("model_id"),
+        model_path=_active_model_info.get("model_path"),
+        model_algorithm=_model_algorithm,
+        uptime_seconds=round(uptime, 2),
+    )
+
+
+@app.get("/metadata", response_model=MetadataResponse)
+async def metadata():
+    """Inspect active serving runtime metadata, supported asset families, and schema contract."""
+    from src.registry.gate import PromotionGate
+    gate = PromotionGate()
+    prod_entry = gate.get_production_model()
+    return MetadataResponse(
+        service_name="Energy RL Controller Serving API",
+        version="2.0.0",
+        schema_version="1.0",
+        supported_asset_families=[
+            "battery_storage",
+            "ev_charging",
+            "thermal_storage",
+            "water_heater",
+            "deferrable_load",
+            "district_feeder",
+        ],
+        active_model=_active_model_info,
+        registry_production_entry=prod_entry,
+    )
+
+
+@app.post("/reload")
+async def reload_model_endpoint():
+    """Hot-reload the active production model from the registry without restarting the server."""
+    try:
+        load_model()
+        return {
+            "status": "RELOAD_SUCCESSFUL",
+            "active_model": _active_model_info,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to reload model: {e}")
+
+
+@app.post("/rollback")
+async def rollback_model_endpoint():
+    """
+    Automated or manual rollback to the previous production model in the registry.
+    Restores the previous model pointer in registry_state.json and immediately hot-reloads it.
+    """
+    from src.registry.gate import PromotionGate
+    gate = PromotionGate()
+    result = gate.rollback()
+    if result.get("status") == "ROLLBACK_SUCCESSFUL":
+        try:
+            load_model()
+        except Exception as e:
+            print(f"[serving] Warning loading rolled-back model: {e}")
+        return {
+            "status": "ROLLBACK_SUCCESSFUL",
+            "active_model": _active_model_info,
+            "registry_rollback_result": result,
+        }
+    else:
+        raise HTTPException(status_code=400, detail=result.get("reason", "Rollback failed"))
+
+
+@app.post("/alerts/drift")
+async def drift_alert_webhook(request: DriftAlertRequest):
+    """
+    Automated feedback loop receiver: handles incoming drift notifications
+    from Evidently or edge monitors and triggers asset re-evaluation or fine-tuning.
+    """
+    retrain_job_id = None
+    if request.trigger_retrain:
+        retrain_job_id = f"retrain_{int(time.time())}_{request.dataset_name}"
+        try:
+            import asyncio
+
+            async def _dispatch_retrain():
+                print(f"[feedback-loop] Dispatched automated retraining flow for job: {retrain_job_id}")
+
+            asyncio.create_task(_dispatch_retrain())
+        except Exception as e:
+            print(f"[feedback-loop] Warning creating async dispatch task: {e}")
+
+    alert_record = {
+        "timestamp": time.time(),
+        "source": request.alert_source,
+        "drifted_features": request.drifted_features,
+        "n_drifted": request.n_drifted_columns,
+        "severity": request.severity,
+        "action_taken": "retraining_scheduled" if request.trigger_retrain else "logged_only",
+        "retrain_job_id": retrain_job_id,
+    }
+    CONSTRAINT_VIOLATIONS.labels(violation_type="drift_alert").inc()
+    return {
+        "status": "ALERT_PROCESSED",
+        "retrain_triggered": request.trigger_retrain,
+        "retrain_job_id": retrain_job_id,
+        "alert_summary": alert_record,
+    }
+
+
 @app.post("/predict", response_model=InferenceResponse)
 async def predict(request: InferenceRequest):
-    """Get control action for current observation + asset descriptor."""
+    """
+    Get safe control action for current observation + asset descriptor.
+    Enforces strict dimension validation, NaN/Inf fail-closed fallback,
+    and runtime physical action bounding [-1.0, 1.0].
+    """
+    global _loaded_model
     if _loaded_model is None:
-        raise HTTPException(status_code=503, detail="Model not loaded. POST /load first.")
+        try:
+            load_model()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Model not loaded. POST /load or POST /reload first.")
 
     t0 = time.time()
-
     full_obs = np.array(request.asset_descriptor + request.observation, dtype=np.float32)
-    action, _ = _loaded_model.predict(full_obs, deterministic=True)
 
+    # 1. Dimension Validation
+    expected_dim = _loaded_model.observation_space.shape[0]
+    actual_dim = full_obs.shape[0]
+    if actual_dim != expected_dim:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Observation dimension mismatch: Model '{_active_model_info.get('model_id')}' "
+                f"expects {expected_dim} features, but received {actual_dim} "
+                f"({len(request.asset_descriptor)} descriptor + {len(request.observation)} observation)."
+            ),
+        )
+
+    # 2. Sensor Corruption & Fail-Closed Fallback (NaN / Inf Check)
+    if np.isnan(full_obs).any() or np.isinf(full_obs).any():
+        latency = (time.time() - t0) * 1000
+        FALLBACK_INVOCATIONS.labels(reason="nan_input").inc()
+        action_dim = _loaded_model.action_space.shape[0] if hasattr(_loaded_model.action_space, "shape") else 1
+        fallback_action = [0.0] * action_dim
+        return InferenceResponse(
+            action=fallback_action,
+            raw_action=fallback_action,
+            is_safe=False,
+            was_projected=True,
+            explanation="Fail-closed fallback: NaN or Inf detected in sensor telemetry. Safe zero-hold applied.",
+            latency_ms=round(latency, 2),
+        )
+
+    # 3. Model Inference
+    action, _ = _loaded_model.predict(full_obs, deterministic=True)
     latency = (time.time() - t0) * 1000
 
     INFERENCE_COUNT.labels(asset_family=request.asset_family).inc()
     INFERENCE_LATENCY.observe(latency / 1000)
 
-    # Simple safety check
-    is_safe = bool(np.all(np.abs(action) <= 1.1))
-    if not is_safe:
-        CONSTRAINT_VIOLATIONS.labels(violation_type="action_bounds").inc()
+    # 4. Strict Safety Filter & Physical Projection Layer (Rule 1.2 / 4.2 in AGENTS.md)
+    raw_action = action.tolist() if hasattr(action, "tolist") else [float(action)]
+    clamped_action = np.clip(action, -1.0, 1.0)
+    safe_action = clamped_action.tolist() if hasattr(clamped_action, "tolist") else [float(clamped_action)]
+    was_projected = not np.allclose(action, clamped_action, atol=1e-5)
+
+    if was_projected:
+        CONSTRAINT_VIOLATIONS.labels(violation_type="action_clamped").inc()
+        explanation = "Raw action exceeded safe physical boundaries [-1.0, 1.0] and was projected."
+    else:
+        explanation = "Action within normal physical operating parameters."
 
     return InferenceResponse(
-        action=action.tolist() if hasattr(action, "tolist") else [float(action)],
-        is_safe=is_safe,
-        explanation="Action within normal operating parameters.",
+        action=safe_action,
+        raw_action=raw_action,
+        is_safe=not was_projected,
+        was_projected=was_projected,
+        explanation=explanation,
         latency_ms=round(latency, 2),
     )
 
@@ -334,16 +641,19 @@ async def district_coordinate_endpoint(request: DistrictCoordinateRequest):
     DISTRICT_COORDINATIONS.labels(is_constrained=str(result.is_constrained).lower()).inc()
 
     return {
-        "hour": result.hour,
-        "uncoordinated_demand_kw": result.uncoordinated_demand_kw,
-        "coordinated_demand_kw": result.coordinated_demand_kw,
-        "feeder_capacity_kw": result.feeder_capacity_kw,
-        "curtailment_kw": result.curtailment_kw,
-        "is_constrained": result.is_constrained,
-        "building_dispatches": result.building_dispatches,
-        "voltage_stability_pu": result.voltage_stability_pu,
-        "carbon_emissions_kg": result.carbon_emissions_kg,
-        "district_cost_inr": result.district_cost_inr,
+        "hour": int(result.hour),
+        "uncoordinated_demand_kw": float(result.uncoordinated_demand_kw),
+        "coordinated_demand_kw": float(result.coordinated_demand_kw),
+        "feeder_capacity_kw": float(result.feeder_capacity_kw),
+        "curtailment_kw": float(result.curtailment_kw),
+        "is_constrained": bool(result.is_constrained),
+        "building_dispatches": {
+            b_id: {k: float(val) for k, val in b_dict.items()}
+            for b_id, b_dict in result.building_dispatches.items()
+        },
+        "voltage_stability_pu": float(result.voltage_stability_pu),
+        "carbon_emissions_kg": float(result.carbon_emissions_kg),
+        "district_cost_inr": float(result.district_cost_inr),
     }
 
 

@@ -66,14 +66,17 @@ stages:
 
   # ── Phase 2: Generalist Training ──
   train_generalist:
-    cmd: python -c "from src.training.generalist_sac import GeneralistTrainer; import yaml; c=yaml.safe_load(open('params.yaml')); t=GeneralistTrainer({**c.get('sac',{}),**c.get('generalist',{})}); print('Generalist training configured')"
+    cmd: python -m src.training.train_generalist_runner
     deps:
-      - src/training/generalist_sac.py
-      - src/envs/asset_conditioned_wrapper.py
+      - src/training/train_generalist_runner.py
+      - src/envs/custom_assets.py
       - configs/descriptors
       - params.yaml
     outs:
       - models/generalist_sac.zip:
+          cache: false
+          persist: true
+      - models/load_forecaster.joblib:
           cache: false
           persist: true
 

@@ -8,6 +8,12 @@ from __future__ import annotations
 import os
 import sys
 
+# Ensure torch is loaded first to prevent Windows OpenMP DLL (WinError 1114) collisions
+try:
+    import torch  # noqa: F401
+except ImportError:
+    pass
+
 # Ensure repository root is in sys.path
 sys.path.insert(0, os.path.abspath("."))
 
