@@ -31,9 +31,10 @@ jobs:
     - name: Install Dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "simplejson" "pyyaml" "matplotlib" "seaborn" "lz4" "pytest" "scipy" "ruff>=0.1.0"
+        pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+        pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "simplejson" "pyyaml" "matplotlib" "seaborn" "lz4" "pytest" "scipy" "ruff>=0.1.0" "starlette<0.39.0,>=0.38.2"
         pip install --no-deps "citylearn==3.0.2"
-        pip install -r requirements.txt || true
+        pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu || true
 
     - name: Code Quality & Linting (Ruff)
       run: |
@@ -83,6 +84,15 @@ jobs:
     - name: Checkout Repository
       uses: actions/checkout@v4
 
+    - name: Free Disk Space on Runner
+      run: |
+        sudo rm -rf /usr/share/dotnet
+        sudo rm -rf /usr/local/lib/android
+        sudo rm -rf /opt/ghc
+        sudo rm -rf /usr/local/share/boost
+        sudo docker image prune --all --force
+        df -h
+
     - name: Set up Python for Model Seeding
       uses: actions/setup-python@v5
       with:
@@ -92,7 +102,8 @@ jobs:
     - name: Pre-seed Production Models
       run: |
         python -m pip install --upgrade pip
-        pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "torch" "pyyaml"
+        pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+        pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "pyyaml"
         python -m src.training.train_generalist_runner
 
     - name: Set up Docker Buildx
@@ -142,6 +153,33 @@ jobs:
     - name: Checkout Repository
       uses: actions/checkout@v4
 
+    - name: Free Disk Space on Runner
+      run: |
+        sudo rm -rf /usr/share/dotnet
+        sudo rm -rf /usr/local/lib/android
+        sudo rm -rf /opt/ghc
+        sudo rm -rf /usr/local/share/boost
+        sudo docker image prune --all --force
+        df -h
+
+    - name: Compute Lowercase Image Repository
+      run: |
+        IMAGE_NAME="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')/controller-api"
+        echo "IMAGE_REPO=$IMAGE_NAME" >> $GITHUB_ENV
+
+    - name: Set up Python for Model Seeding
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+        cache: "pip"
+
+    - name: Pre-seed Production Models
+      run: |
+        python -m pip install --upgrade pip
+        pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+        pip install "numpy==1.26.4" "scikit-learn<=1.2.2" "gymnasium==0.28.1" "stable-baselines3==2.0.0" "pyyaml"
+        python -m src.training.train_generalist_runner
+
     - name: Log in to GitHub Container Registry (GHCR)
       uses: docker/login-action@v3
       with:
@@ -158,13 +196,8 @@ jobs:
         context: .
         push: true
         tags: |
-          ghcr.io/${{ github.repository }}/controller-api:latest
-          ghcr.io/${{ github.repository }}/controller-api:${{ github.sha }}
-
-    - name: Set up Python for Artifact Registration
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.11"
+          ${{ env.IMAGE_REPO }}:latest
+          ${{ env.IMAGE_REPO }}:${{ github.sha }}
 
     - name: Register 11 MLOps Artifacts to W&B (If Secret Configured)
       env:
@@ -182,8 +215,8 @@ jobs:
 
     - name: Trigger Automated Production Rollout
       run: |
-        echo "Dispatching automated canary rollout notification for image ghcr.io/${{ github.repository }}/controller-api:${{ github.sha }}"
+        echo "Dispatching automated canary rollout notification for image ${{ env.IMAGE_REPO }}:${{ github.sha }}"
         if [ -n "${{ secrets.DEPLOY_WEBHOOK_URL }}" ]; then
-          curl -s -X POST -H "Content-Type: application/json" -d '{"image": "ghcr.io/${{ github.repository }}/controller-api:${{ github.sha }}", "event": "production_rollout"}' "${{ secrets.DEPLOY_WEBHOOK_URL }}" || true
+          curl -s -X POST -H "Content-Type: application/json" -d "{\"image\": \"${{ env.IMAGE_REPO }}:${{ github.sha }}\", \"event\": \"production_rollout\"}" "${{ secrets.DEPLOY_WEBHOOK_URL }}" || true
         fi
         echo "Production canary rollout successfully initiated!"

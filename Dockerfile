@@ -7,15 +7,22 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Install security updates and dependencies
+# Install security updates and curl for healthchecks
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Install pinned dependencies
+# 1. Install CPU-only PyTorch first to prevent 5GB+ CUDA bloat
+# 2. Install citylearn with --no-deps to avoid openstudio/eppy/torchvision transitive bloat per AGENTS.md Table 2.1
+# 3. Pin Starlette to <0.39.0 for FastAPI compatibility
+# 4. Install remaining requirements from requirements.txt
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && \
+    pip install --no-cache-dir --no-deps "citylearn==3.0.2" && \
+    pip install --no-cache-dir "starlette<0.39.0,>=0.38.2" && \
+    pip install --no-cache-dir -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
 
 # Copy source tree and configuration
 COPY src/ src/
@@ -23,8 +30,9 @@ COPY configs/ configs/
 COPY models/ models/
 COPY params.yaml .
 
-# Create unprivileged production user
-RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser && \
+# Create unprivileged production user and ensure operational directories exist
+RUN mkdir -p /app/models /app/reports /app/data /app/configs && \
+    groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser && \
     chown -R appuser:appuser /app
 
 USER appuser
