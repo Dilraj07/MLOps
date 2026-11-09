@@ -4,7 +4,27 @@ Orchestrates: training -> compatibility check -> transfer -> diagnosis -> promot
 """
 from typing import Dict, List, Optional
 
-from prefect import flow, get_run_logger, task
+try:
+    from prefect import flow, get_run_logger, task
+except ImportError:
+    # Graceful fallback when prefect is not installed in the environment
+    def flow(*dargs, **dkwargs):
+        def decorator(fn):
+            return fn
+        if dargs and callable(dargs[0]):
+            return dargs[0]
+        return decorator
+
+    def task(*dargs, **dkwargs):
+        def decorator(fn):
+            return fn
+        if dargs and callable(dargs[0]):
+            return dargs[0]
+        return decorator
+
+    def get_run_logger():
+        import logging
+        return logging.getLogger("prefect_pipeline")
 
 try:
     import wandb

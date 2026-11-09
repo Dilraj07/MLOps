@@ -14,8 +14,6 @@ htmlcov
 .ruff_cache
 wandb
 data/
-models/*.zip
-models/*.joblib
 models/*.pt
 models/*.pth
 phase1_presentation_assets.zip

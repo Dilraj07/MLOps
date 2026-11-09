@@ -166,3 +166,9 @@ def setup_wandb(
         reinit=True,
     )
     return run
+
+
+def setup_mlflow(*args, **kwargs):
+    """Backward compatibility shim (experiment tracking standardized on W&B)."""
+    return None
+

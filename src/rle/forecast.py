@@ -17,7 +17,7 @@ from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.model_selection import TimeSeriesSplit
 
-from src.rle.common import resolve_dataset_path, setup_mlflow
+from src.rle.common import resolve_dataset_path
 from src.rle.features import build_scenario_feature_table
 
 
