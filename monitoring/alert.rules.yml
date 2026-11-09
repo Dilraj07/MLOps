@@ -21,6 +21,16 @@ groups:
           summary: "Safety constraint violation detected in production serving"
           description: "Policy proposed an unsafe control action that required clamping."
 
+      - alert: ContinuousDataDriftDetected
+        expr: continuous_drift_detected == 1
+        for: 0m
+        labels:
+          severity: warning
+          subsystem: continuous_drift_monitor
+        annotations:
+          summary: "Continuous feature drift detected on live traffic"
+          description: "Live sensor distribution has breached PSI threshold (0.20) against baseline envelope."
+
       - alert: FailClosedFallbackRateHigh
         expr: sum(rate(fallback_invocations_total[5m])) / (sum(rate(shadow_inferences_total[5m])) + 0.001) > 0.05
         for: 2m
@@ -40,4 +50,3 @@ groups:
         annotations:
           summary: "Energy RL Serving API instance is unreachable"
           description: "Prometheus cannot scrape controller-api:8000."
-

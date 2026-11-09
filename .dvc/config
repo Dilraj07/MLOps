@@ -1,4 +1,12 @@
 [core]
-    remote = local_remote
-['remote "local_remote"']
-    url = ../dvc_remote
+    remote = storage
+    autostage = true
+
+['remote "storage"']
+    url = .dvc/storage
+
+['remote "s3_remote"']
+    url = s3://energy-rl-controller-dvc/data
+
+['remote "gcs_remote"']
+    url = gs://energy-rl-controller-dvc/data

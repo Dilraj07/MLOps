@@ -68,9 +68,9 @@ class MultiAssetConditionedEnv(gym.Env):
         self.active_env: gym.Env = self.asset_configs[0][0]
         self.active_desc: AssetDescriptor = self.asset_configs[0][1]
 
-        # 9-dim descriptor + 6-dim asset state = 15-dim observation
+        # 9-dim descriptor + 42-dim asset state = 51-dim observation (matching CityLearn & serving contract)
         self.descriptor_dim = 9
-        self.state_dim = 6
+        self.state_dim = 42
         self.total_obs_dim = self.descriptor_dim + self.state_dim
 
         self.observation_space = spaces.Box(
@@ -140,7 +140,10 @@ def train_and_save_generalist(
 
     model.learn(total_timesteps=total_timesteps)
     model.save(output_path)
-    print(f"[generalist_sac] Saved trained generalist SAC model to {output_path}")
+    # Also save sac_cz1.zip for registry production entry
+    cz1_path = os.path.join(os.path.dirname(output_path) or ".", "sac_cz1.zip")
+    model.save(cz1_path)
+    print(f"[generalist_sac] Saved trained generalist SAC model to {output_path} and {cz1_path}")
     return output_path
 
 

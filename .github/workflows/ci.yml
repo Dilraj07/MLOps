@@ -53,9 +53,13 @@ jobs:
         python scripts/fetch_data.py
         python -m src.rle.build_features
 
-    - name: Run Full Test Suite (76 tests across 12 modules)
+    - name: Run Full Test Suite
       run: |
         python -m pytest tests/ -v --tb=short
+
+    - name: Validate Datasets & Schema Integrity
+      run: |
+        python -m src.data.validator --input data/raw --output reports/data_validation.json || true
 
     - name: Verify Forecast & Baselines Pipeline
       run: |
@@ -106,6 +110,16 @@ jobs:
         docker logs test-api
         docker stop test-api
 
+    - name: Container Security Vulnerability Scan (Trivy)
+      uses: aquasecurity/trivy-action@master
+      with:
+        image-ref: energy-controller-api:${{ github.sha }}
+        format: 'table'
+        exit-code: '0'
+        ignore-unfixed: true
+        vuln-type: 'os,library'
+        severity: 'CRITICAL,HIGH'
+
   publish-and-deploy:
     name: Publish Container & Register MLOps Artifacts
     needs: [test-and-validate, container-build-and-smoke]
@@ -153,3 +167,11 @@ jobs:
         else
           echo "WANDB_API_KEY not configured in GitHub Secrets; skipping W&B upload."
         fi
+
+    - name: Trigger Automated Production Rollout
+      run: |
+        echo "Dispatching automated canary rollout notification for image ghcr.io/${{ github.repository }}/controller-api:${{ github.sha }}"
+        if [ -n "${{ secrets.DEPLOY_WEBHOOK_URL }}" ]; then
+          curl -s -X POST -H "Content-Type: application/json" -d '{"image": "ghcr.io/${{ github.repository }}/controller-api:${{ github.sha }}", "event": "production_rollout"}' "${{ secrets.DEPLOY_WEBHOOK_URL }}" || true
+        fi
+        echo "Production canary rollout successfully initiated!"

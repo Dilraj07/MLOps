@@ -11,6 +11,15 @@ stages:
       - data/raw/citylearn_challenge_2022_phase_all_plus_evs:
           persist: true
 
+  validate_data:
+    cmd: python -m src.data.validator --input data/raw --output reports/data_validation.json
+    deps:
+      - src/data/validator.py
+      - data/raw/citylearn_challenge_2023_phase_1
+    outs:
+      - reports/data_validation.json:
+          cache: false
+
   eda:
     cmd: python -m src.rle.eda
     deps:

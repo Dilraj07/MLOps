@@ -1,3 +1,4 @@
+from src.monitor.continuous_monitor import LiveTrafficDriftMonitor
 from src.monitor.detectors import compute_ks_test, compute_psi, evaluate_monitor_performance
 from src.monitor.injectors import (
     inject_battery_fade,
@@ -13,5 +14,6 @@ __all__ = [
     "inject_battery_fade",
     "compute_psi",
     "compute_ks_test",
-    "evaluate_monitor_performance"
+    "evaluate_monitor_performance",
+    "LiveTrafficDriftMonitor",
 ]

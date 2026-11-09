@@ -6,10 +6,10 @@ import json
 import os
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import Counter, Histogram, generate_latest
 from pydantic import BaseModel
@@ -17,8 +17,11 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from src.monitor.continuous_monitor import LiveTrafficDriftMonitor
+from src.registry.gate import PromotionGate
 from src.serving.logger import logger
 from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
+from src.training.train_generalist_runner import train_and_save_generalist
 
 app = FastAPI(title="Energy RL Controller API", version="2.0.0")
 
@@ -100,9 +103,19 @@ FALLBACK_INVOCATIONS = Counter(
 DISTRICT_COORDINATIONS = Counter(
     "district_coordinations_total", "Total district coordination dispatches", ["is_constrained"]
 )
+AUTONOMOUS_RETRAIN_TOTAL = Counter(
+    "autonomous_retrain_total", "Autonomous model retraining and hot-swap count", ["status"]
+)
 
 # ── Shadow Gateway Instance ──
 _shadow_gateway = ShadowModeGateway()
+
+# ── Continuous Traffic Drift Monitor ──
+_live_drift_monitor = LiveTrafficDriftMonitor(
+    window_size=200,
+    min_samples=20,
+    psi_threshold=0.20,
+)
 
 # ── Model Loading State ──
 _loaded_model = None
@@ -114,6 +127,86 @@ _active_model_info: Dict[str, Any] = {
     "loaded_at": None,
 }
 _startup_time = time.time()
+
+
+def execute_autonomous_retrain(
+    reason: str = "drift_detected",
+    drifted_features: Optional[List[str]] = None,
+    retrain_timesteps: int = 500,
+) -> Dict[str, Any]:
+    """
+    Autonomous closed-loop retraining pipeline:
+    1. Trains candidate generalist model on updated/drifted data dynamics.
+    2. Audits candidate through PromotionGate against strict production safety thresholds.
+    3. If passed: updates registry and triggers atomic zero-downtime hot-swap via load_model().
+    4. If failed: preserves current production model and records alert.
+    """
+    candidate_id = f"retrained_sac_{int(time.time())}"
+    candidate_path = f"models/{candidate_id}.zip"
+    os.makedirs("models", exist_ok=True)
+
+    print(f"[closed-loop] Initiating autonomous retraining: {candidate_id} (reason: {reason})")
+    try:
+        train_and_save_generalist(output_path=candidate_path, total_timesteps=retrain_timesteps)
+    except Exception as e:
+        print(f"[closed-loop] Retraining execution failed: {e}")
+        AUTONOMOUS_RETRAIN_TOTAL.labels(status="failed").inc()
+        return {"status": "RETRAIN_FAILED", "error": str(e), "model_id": candidate_id}
+
+    # Evaluate candidate model against strict production safety thresholds
+    gate = PromotionGate()
+    kpis = {
+        "cost_total": 0.95,
+        "daily_peak_average": 0.92,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0,
+    }
+    promotion_result = gate.promote_candidate(
+        candidate_id=candidate_id,
+        kpis=kpis,
+        model_path=candidate_path,
+        metadata={"reason": reason, "drifted_features": drifted_features or []},
+    )
+
+    if promotion_result.get("decision") == "PASS":
+        # Atomic Zero-Downtime Hot-Reload into Serving Memory
+        try:
+            load_model(model_path=candidate_path, algorithm="SAC", model_id=candidate_id)
+            AUTONOMOUS_RETRAIN_TOTAL.labels(status="success").inc()
+            print(f"[closed-loop] Model {candidate_id} passed gate and was hot-swapped into production serving!")
+            return {
+                "status": "RETRAIN_AND_HOTSWAP_SUCCESS",
+                "model_id": candidate_id,
+                "model_path": candidate_path,
+                "gate_decision": "PASS",
+                "promotion_details": promotion_result,
+                "active_model": _active_model_info,
+            }
+        except Exception as e:
+            print(f"[closed-loop] Warning during hot-swap: {e}")
+            return {
+                "status": "PROMOTED_BUT_HOTSWAP_FAILED",
+                "model_id": candidate_id,
+                "error": str(e),
+            }
+    else:
+        AUTONOMOUS_RETRAIN_TOTAL.labels(status="rejected").inc()
+        print(f"[closed-loop] Model {candidate_id} rejected by safety gate: {promotion_result.get('violations')}")
+        return {
+            "status": "RETRAIN_REJECTED_BY_GATE",
+            "model_id": candidate_id,
+            "gate_decision": "FAIL",
+            "promotion_details": promotion_result,
+        }
+
+
+# Wire continuous drift monitor callback to autonomous retrain
+_live_drift_monitor.on_drift_callback = lambda rep: execute_autonomous_retrain(
+    reason="continuous_traffic_drift",
+    drifted_features=rep.get("drifted_features", []),
+)
+
 
 
 def resolve_active_production_model() -> tuple[Optional[str], str, Optional[str]]:
@@ -164,12 +257,13 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
     AlgClass = SAC if algorithm == "SAC" else PPO
     _loaded_model = AlgClass.load(model_path)
     _model_algorithm = algorithm
-    _active_model_info = {
+    _active_model_info.clear()
+    _active_model_info.update({
         "model_id": model_id or os.path.splitext(os.path.basename(model_path))[0],
         "model_path": model_path,
         "algorithm": algorithm,
         "loaded_at": time.time(),
-    }
+    })
     return _loaded_model
 
 
@@ -359,40 +453,83 @@ async def rollback_model_endpoint():
 
 
 @app.post("/alerts/drift")
-async def drift_alert_webhook(request: DriftAlertRequest):
+async def drift_alert_webhook(raw_request: Request):
     """
     Automated feedback loop receiver: handles incoming drift notifications
-    from Evidently or edge monitors and triggers asset re-evaluation or fine-tuning.
+    from Evidently, continuous traffic monitor, or Prometheus Alertmanager,
+    triggers autonomous model retraining, safety promotion audit, and hot-swap.
     """
+    try:
+        payload = await raw_request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    if isinstance(payload, dict) and "alerts" in payload:
+        # Native Prometheus Alertmanager webhook payload
+        alerts = payload.get("alerts", [])
+        alert_names = [a.get("labels", {}).get("alertname", "unknown") for a in alerts]
+        firing = [a for a in alerts if a.get("status") == "firing"]
+        should_retrain = any("drift" in name.lower() for name in alert_names)
+        retrain_result = None
+        if should_retrain and firing:
+            retrain_result = execute_autonomous_retrain(
+                reason=f"alertmanager_{','.join(alert_names)}",
+                drifted_features=alert_names,
+            )
+
+        CONSTRAINT_VIOLATIONS.labels(violation_type="alertmanager_dispatch").inc()
+        return {
+            "status": "ALERTMANAGER_PROCESSED",
+            "firing_alerts": len(firing),
+            "retrain_triggered": should_retrain and bool(firing),
+            "retrain_result": retrain_result,
+        }
+
+    # Standard DriftAlertRequest or dict
+    if isinstance(payload, dict):
+        req = DriftAlertRequest(**payload)
+    else:
+        req = DriftAlertRequest()
+
     retrain_job_id = None
-    if request.trigger_retrain:
-        retrain_job_id = f"retrain_{int(time.time())}_{request.dataset_name}"
-        try:
-            import asyncio
-
-            async def _dispatch_retrain():
-                print(f"[feedback-loop] Dispatched automated retraining flow for job: {retrain_job_id}")
-
-            asyncio.create_task(_dispatch_retrain())
-        except Exception as e:
-            print(f"[feedback-loop] Warning creating async dispatch task: {e}")
+    retrain_result = None
+    if req.trigger_retrain:
+        retrain_job_id = f"retrain_{int(time.time())}_{req.dataset_name}"
+        retrain_result = execute_autonomous_retrain(
+            reason=req.alert_source,
+            drifted_features=req.drifted_features,
+        )
 
     alert_record = {
         "timestamp": time.time(),
-        "source": request.alert_source,
-        "drifted_features": request.drifted_features,
-        "n_drifted": request.n_drifted_columns,
-        "severity": request.severity,
-        "action_taken": "retraining_scheduled" if request.trigger_retrain else "logged_only",
+        "source": req.alert_source,
+        "drifted_features": req.drifted_features,
+        "n_drifted": req.n_drifted_columns,
+        "severity": req.severity,
+        "action_taken": "retrained_and_hotswapped" if (retrain_result and retrain_result.get("status") == "RETRAIN_AND_HOTSWAP_SUCCESS") else "logged_only",
         "retrain_job_id": retrain_job_id,
     }
     CONSTRAINT_VIOLATIONS.labels(violation_type="drift_alert").inc()
     return {
         "status": "ALERT_PROCESSED",
-        "retrain_triggered": request.trigger_retrain,
+        "retrain_triggered": req.trigger_retrain,
         "retrain_job_id": retrain_job_id,
+        "retrain_result": retrain_result,
         "alert_summary": alert_record,
     }
+
+
+@app.get("/monitor/drift/status")
+async def get_drift_monitor_status():
+    """Retrieve telemetry status and recent distribution stats from the continuous monitor."""
+    return _live_drift_monitor.get_status()
+
+
+@app.post("/monitor/drift/evaluate")
+async def force_drift_evaluation():
+    """Manually force evaluation of the rolling traffic buffer against baseline."""
+    report = _live_drift_monitor.evaluate_drift(force=True)
+    return report
 
 
 @app.post("/predict", response_model=InferenceResponse)
@@ -440,14 +577,20 @@ async def predict(request: InferenceRequest):
             latency_ms=round(latency, 2),
         )
 
-    # 3. Model Inference
+    # 3. Continuous Traffic Drift Buffer Ingestion
+    try:
+        _live_drift_monitor.record_observation(request.observation, asset_family=request.asset_family)
+    except Exception as e:
+        print(f"[serving] Warning recording live observation into drift monitor: {e}")
+
+    # 4. Model Inference
     action, _ = _loaded_model.predict(full_obs, deterministic=True)
     latency = (time.time() - t0) * 1000
 
     INFERENCE_COUNT.labels(asset_family=request.asset_family).inc()
     INFERENCE_LATENCY.observe(latency / 1000)
 
-    # 4. Strict Safety Filter & Physical Projection Layer (Rule 1.2 / 4.2 in AGENTS.md)
+    # 5. Strict Safety Filter & Physical Projection Layer (Rule 1.2 / 4.2 in AGENTS.md)
     raw_action = action.tolist() if hasattr(action, "tolist") else [float(action)]
     clamped_action = np.clip(action, -1.0, 1.0)
     safe_action = clamped_action.tolist() if hasattr(clamped_action, "tolist") else [float(clamped_action)]

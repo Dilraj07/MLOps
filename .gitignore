@@ -42,7 +42,8 @@ htmlcov/
 *-checkpoint.ipynb
 
 # Data and Models (tracked by DVC)
-data/
+.dvc/storage/
+/data/
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/trajectories/.gitkeep
