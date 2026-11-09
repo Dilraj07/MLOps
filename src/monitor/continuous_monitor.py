@@ -58,6 +58,9 @@ class LiveTrafficDriftMonitor:
         self._buffer: collections.deque = collections.deque(maxlen=window_size)
         self._total_inferences = 0
         self._last_evaluated_time: Optional[float] = None
+        self._running: bool = False
+        self._worker_thread: Optional[threading.Thread] = None
+        self._stop_event: threading.Event = threading.Event()
         self._last_report: Dict[str, Any] = {
             "status": "UNINITIALIZED",
             "drift_detected": False,
@@ -189,6 +192,47 @@ class LiveTrafficDriftMonitor:
 
         return report
 
+    def start_background_service(self, interval_seconds: float = 30.0):
+        """Start background monitoring worker thread to periodically assess drift."""
+        with self._lock:
+            if self._running:
+                return
+            self._running = True
+            self._stop_event.clear()
+            self._worker_thread = threading.Thread(
+                target=self._worker_loop,
+                args=(interval_seconds,),
+                name="ContinuousDriftMonitorWorker",
+                daemon=True,
+            )
+            self._worker_thread.start()
+            print(f"[continuous-drift] Started background worker (interval: {interval_seconds}s)")
+
+    def _worker_loop(self, interval_seconds: float):
+        """Periodic background loop checking sliding window buffer for distribution drift."""
+        while not self._stop_event.is_set():
+            stopped = self._stop_event.wait(interval_seconds)
+            if stopped or not self._running:
+                break
+            try:
+                if len(self._buffer) >= self.min_samples:
+                    report = self.evaluate_drift()
+                    if report.get("drift_detected"):
+                        print(f"[continuous-drift] Drift detected by background service: {report.get('drifted_features')}")
+            except Exception as e:
+                print(f"[continuous-drift] Background evaluation error: {e}")
+
+    def stop_background_service(self, timeout: float = 2.0):
+        """Stop background monitoring worker thread."""
+        with self._lock:
+            if not self._running:
+                return
+            self._running = False
+            self._stop_event.set()
+        if self._worker_thread and self._worker_thread.is_alive():
+            self._worker_thread.join(timeout=timeout)
+        print("[continuous-drift] Stopped background monitoring service")
+
     def get_status(self) -> Dict[str, Any]:
         """Retrieve telemetry status of the continuous drift monitor."""
         with self._lock:
@@ -197,6 +241,7 @@ class LiveTrafficDriftMonitor:
                 "current_buffer_size": len(self._buffer),
                 "window_capacity": self.window_size,
                 "has_baseline": self.baseline_data is not None,
+                "background_service_running": self._running,
                 "last_evaluated_time": self._last_evaluated_time,
                 "last_report": self._last_report,
             }

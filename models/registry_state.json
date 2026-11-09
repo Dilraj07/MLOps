@@ -1,16 +1,15 @@
 {
   "production": {
-    "model_id": "retrained_sac_1794241347",
-    "model_path": "models/retrained_sac_1794241347.zip",
+    "model_id": "sac_cz1_v1",
+    "model_path": "models/sac_cz1.zip",
     "kpis": {
-      "cost_total": 0.95,
-      "daily_peak_average": 0.92,
+      "cost": 0.489,
+      "daily_peak": 0.691,
       "discomfort_cold": 0.0,
-      "discomfort_hot": 0.0,
       "unserved_energy": 0.0
     },
-    "promoted_at": 1794241353.7099812,
-    "previous_production": "sac_cz1_v1"
+    "promoted_at": 1794167600.0,
+    "previous_production": "forecaster_hist_gbm_v1"
   },
   "history": [
     {
@@ -36,19 +35,6 @@
       },
       "promoted_at": 1794167600.0,
       "previous_production": "forecaster_hist_gbm_v1"
-    },
-    {
-      "model_id": "retrained_sac_1794241347",
-      "model_path": "models/retrained_sac_1794241347.zip",
-      "kpis": {
-        "cost_total": 0.95,
-        "daily_peak_average": 0.92,
-        "discomfort_cold": 0.0,
-        "discomfort_hot": 0.0,
-        "unserved_energy": 0.0
-      },
-      "promoted_at": 1794241353.7099812,
-      "previous_production": "sac_cz1_v1"
     }
   ]
 }

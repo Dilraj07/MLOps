@@ -14,12 +14,13 @@ services:
       - SERVE_HOST=${SERVE_HOST:-0.0.0.0}
       - SERVE_PORT=${SERVE_PORT:-8000}
       - SERVE_MODEL_PATH=${SERVE_MODEL_PATH:-models/generalist_sac.zip}
+      - API_KEY=${API_KEY}
     volumes:
       - ./models:/app/models
       - ./configs:/app/configs
       - ./data:/app/data
       - ./reports:/app/reports
-    command: uvicorn src.serving.api:app --host 0.0.0.0 --port 8000
+    command: uvicorn src.serving.api:app --host 0.0.0.0 --port 8000 --workers 2
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
       interval: 30s

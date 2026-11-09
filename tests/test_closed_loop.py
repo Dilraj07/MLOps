@@ -100,3 +100,15 @@ def test_drift_monitor_endpoints(client):
     rep = eval_resp.json()
     assert "status" in rep
     assert "drift_detected" in rep
+
+
+def test_continuous_drift_monitor_background_worker_lifecycle():
+    """Verify background worker thread starts, runs, and stops cleanly."""
+    monitor = LiveTrafficDriftMonitor(window_size=50, min_samples=10, psi_threshold=0.20)
+    monitor.start_background_service(interval_seconds=0.1)
+    status = monitor.get_status()
+    assert status["background_service_running"] is True
+    time.sleep(0.25)
+    monitor.stop_background_service()
+    status_stopped = monitor.get_status()
+    assert status_stopped["background_service_running"] is False

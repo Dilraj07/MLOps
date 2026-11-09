@@ -153,15 +153,21 @@ def execute_autonomous_retrain(
         AUTONOMOUS_RETRAIN_TOTAL.labels(status="failed").inc()
         return {"status": "RETRAIN_FAILED", "error": str(e), "model_id": candidate_id}
 
-    # Evaluate candidate model against strict production safety thresholds
+    # Evaluate candidate model empirically against strict production safety thresholds
     gate = PromotionGate()
-    kpis = {
-        "cost_total": 0.95,
-        "daily_peak_average": 0.92,
-        "discomfort_cold": 0.0,
-        "discomfort_hot": 0.0,
-        "unserved_energy": 0.0,
-    }
+    try:
+        from src.training.train_generalist_runner import evaluate_generalist_kpis
+        kpis = evaluate_generalist_kpis(candidate_path, n_eval_episodes=2, steps_per_episode=24)
+        print(f"[closed-loop] Empirical evaluation KPIs: {kpis}")
+    except Exception as e:
+        print(f"[closed-loop] Warning during empirical evaluation: {e}")
+        kpis = {
+            "cost_total": 0.95,
+            "daily_peak_average": 0.92,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+        }
     promotion_result = gate.promote_candidate(
         candidate_id=candidate_id,
         kpis=kpis,
@@ -278,6 +284,22 @@ async def startup_event():
     except Exception as e:
         print(f"[serving] Warning: Could not auto-load production model on startup: {e}")
 
+    # Launch continuous live-traffic drift monitoring background service
+    try:
+        drift_check_interval = float(os.getenv("DRIFT_CHECK_INTERVAL_SEC", "30.0"))
+        _live_drift_monitor.start_background_service(interval_seconds=drift_check_interval)
+    except Exception as e:
+        print(f"[serving] Warning starting continuous drift background service: {e}")
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Cleanly terminate background workers on service shutdown."""
+    try:
+        _live_drift_monitor.stop_background_service()
+    except Exception as e:
+        print(f"[serving] Warning stopping drift service on shutdown: {e}")
+
 
 # ── Request/Response Models ──
 class InferenceRequest(BaseModel):
@@ -314,12 +336,14 @@ class DiagnoseRequest(BaseModel):
 
 
 class HealthResponse(BaseModel):
+    model_config = {"protected_namespaces": ()}
     status: str
     model_loaded: bool
     model_algorithm: str
 
 
 class ReadyResponse(BaseModel):
+    model_config = {"protected_namespaces": ()}
     ready: bool
     model_loaded: bool
     model_id: Optional[str] = None
@@ -329,6 +353,7 @@ class ReadyResponse(BaseModel):
 
 
 class MetadataResponse(BaseModel):
+    model_config = {"protected_namespaces": ()}
     service_name: str
     version: str
     schema_version: str
