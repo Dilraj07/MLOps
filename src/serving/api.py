@@ -251,7 +251,20 @@ async def lifespan(app: FastAPI):
         )
     except Exception as e:
         logger.warning(f"Could not auto-load production model on startup: {e}")
+
+    # Launch continuous live-traffic drift monitoring background service
+    try:
+        drift_check_interval = float(os.getenv("DRIFT_CHECK_INTERVAL_SEC", "30.0"))
+        _live_drift_monitor.start_background_service(interval_seconds=drift_check_interval)
+    except Exception as e:
+        logger.warning(f"Warning starting continuous drift background service: {e}")
+
     yield
+
+    try:
+        _live_drift_monitor.stop_background_service()
+    except Exception as e:
+        logger.warning(f"Warning stopping drift service on shutdown: {e}")
     logger.info("Serving API shutting down cleanly.")
 
 
@@ -315,23 +328,6 @@ async def security_middleware(request: Request, call_next):
                     media_type="application/json",
                 )
     return await call_next(request)
-
-
-    # Launch continuous live-traffic drift monitoring background service
-    try:
-        drift_check_interval = float(os.getenv("DRIFT_CHECK_INTERVAL_SEC", "30.0"))
-        _live_drift_monitor.start_background_service(interval_seconds=drift_check_interval)
-    except Exception as e:
-        print(f"[serving] Warning starting continuous drift background service: {e}")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Cleanly terminate background workers on service shutdown."""
-    try:
-        _live_drift_monitor.stop_background_service()
-    except Exception as e:
-        print(f"[serving] Warning stopping drift service on shutdown: {e}")
 
 
 # ── Request/Response Models ──
