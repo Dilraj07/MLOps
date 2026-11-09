@@ -1,12 +1,18 @@
 """
 Production Structured JSON Logger for Energy RL Controller Serving.
 Formats logs as valid single-line JSON with timestamps, correlation IDs,
-and structured event metadata for ingestion into Elasticsearch / Loki / CloudWatch.
+and structured event metadata for ingestion into Elasticsearch / Loki / CloudWatch,
+with dual emission to stdout and persistent rotating disk logs.
 """
 import json
 import logging
+import os
 import time
+from logging.handlers import RotatingFileHandler
 from typing import Any, Dict, Optional
+
+LOG_DIR = os.getenv("LOG_DIR", "logs")
+LOG_FILE = os.getenv("LOG_FILE", os.path.join(LOG_DIR, "serving.log"))
 
 
 class StructuredJsonFormatter(logging.Formatter):
@@ -28,17 +34,42 @@ class StructuredJsonFormatter(logging.Formatter):
         return json.dumps(log_obj)
 
 
-def setup_structured_logger(name: str = "serving_api", level: int = logging.INFO) -> logging.Logger:
-    """Configure and return a structured JSON logger with stream handler."""
+def setup_structured_logger(
+    name: str = "serving_api",
+    level: int = logging.INFO,
+    log_file_path: Optional[str] = None,
+) -> logging.Logger:
+    """Configure and return a structured JSON logger with stream and rotating file handlers."""
     logger = logging.getLogger(name)
     logger.setLevel(level)
     if not logger.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(StructuredJsonFormatter())
-        logger.addHandler(handler)
+        formatter = StructuredJsonFormatter()
+
+        # 1. Console Stream Handler (stdout / container log collection)
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
+        logger.addHandler(stream_handler)
+
+        # 2. Persistent Rotating File Handler (on-disk production storage)
+        target_file = log_file_path or LOG_FILE
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(target_file)), exist_ok=True)
+            file_handler = RotatingFileHandler(
+                target_file,
+                maxBytes=10 * 1024 * 1024,  # 10 MB per log segment
+                backupCount=5,
+                encoding="utf-8",
+            )
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+        except Exception as e:
+            # Fallback gracefully if disk permissions prevent file writing
+            logger.warning(f"Could not initialize RotatingFileHandler at {target_file}: {e}")
+
         logger.propagate = False
     return logger
 
 
 logger = setup_structured_logger("energy_serving")
+
 

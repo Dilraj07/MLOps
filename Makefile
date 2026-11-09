@@ -6,7 +6,7 @@ help:
 	@echo "MLOps Production Pipeline CLI Commands:"
 	@echo "  make setup            - Install pinned dependencies"
 	@echo "  make lint             - Run Ruff code quality and style checks"
-	@echo "  make test             - Run unit & integration test suite (78 tests)"
+	@echo "  make test             - Run unit & integration test suite (83 tests)"
 	@echo "  make test-e2e         - Run live network socket end-to-end integration test"
 	@echo "  make train-generalist - Train Multi-Asset Generalist SAC policy & forecaster"
 	@echo "  make eda              - Run exploratory data analysis and generate profile plots"

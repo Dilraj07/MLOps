@@ -38,8 +38,18 @@ class TransferEvaluator:
         actions_log = []
         states_log = []
 
+        model_dim = self.model.observation_space.shape[0]
         while not done:
-            action, _ = self.model.predict(obs, deterministic=True)
+            if obs.shape[0] == model_dim:
+                pred_obs = obs
+            elif hasattr(env, "descriptor_dim") and obs.shape[0] - env.descriptor_dim == model_dim:
+                pred_obs = obs[env.descriptor_dim:]
+            elif obs.shape[0] > model_dim:
+                pred_obs = obs[:model_dim]
+            else:
+                pred_obs = np.pad(obs, (0, model_dim - obs.shape[0]))
+
+            action, _ = self.model.predict(pred_obs, deterministic=True)
             actions_log.append(action.copy())
             states_log.append(obs.copy())
             obs, _, terminated, truncated, _ = env.step(action)

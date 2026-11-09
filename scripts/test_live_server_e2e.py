@@ -170,6 +170,11 @@ def main():
         assert status == 200 and drift_res["retrain_triggered"] is True
         print(f"  -> Drift Webhook: OK (Status: {drift_res['status']}, Retrain Job: {drift_res['retrain_job_id']})")
 
+        # Verify persistent audit trail of incidents
+        status, hist = http_get("/alerts/drift/history")
+        assert status == 200 and hist["total_incidents"] > 0
+        print(f"  -> GET /alerts/drift/history: OK ({hist['total_incidents']} persisted incidents in on-disk log)")
+
         # 9. Test Dynamic Live Hot-Reloading via POST /reload
         print("\n[E2E 9/9] Testing Dynamic Live Hot-Reloading via POST /reload...")
         status, reload_res = http_post("/reload", {})
@@ -181,6 +186,14 @@ def main():
         status, metrics_text = http_get("/metrics")
         assert status == 200 and "inference_requests_total" in metrics_text
         print("  -> GET /metrics: OK (Prometheus scrape successfully validated)")
+
+        # Verify persistent rotating log files on disk
+        print("\n[Verifying On-Disk Production Log Persistence]")
+        assert os.path.exists("logs/serving.log"), "Expected logs/serving.log to exist on disk!"
+        with open("logs/serving.log", "r", encoding="utf-8") as f:
+            log_entries = [json.loads(line) for line in f if line.strip()]
+        assert len(log_entries) > 0
+        print(f"  -> Persistent disk logging verified: {len(log_entries)} structured JSON events stored in logs/serving.log")
 
         print("\n" + "=" * 70)
         print("  ALL 9 LIVE END-TO-END VERIFICATION STAGES PASSED CLEANLY!")

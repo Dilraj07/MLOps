@@ -1,11 +1,13 @@
 """
 FastAPI server for policy inference and transfer evaluation.
-Exports Prometheus-compatible metrics for monitoring.
+Exports Prometheus-compatible metrics for monitoring, enforces safety projections,
+and provides persistent structured logging and automated feedback loop triggers.
 """
 import json
 import os
 import time
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
@@ -23,62 +25,18 @@ from src.serving.logger import logger
 from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
 from src.training.train_generalist_runner import train_and_save_generalist
 
-app = FastAPI(title="Energy RL Controller API", version="2.0.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# ── Incident Audit Storage ──
+INCIDENTS_LOG_FILE = os.getenv("INCIDENTS_LOG_FILE", "logs/drift_incidents.jsonl")
 
 
-class RequestTracingMiddleware(BaseHTTPMiddleware):
-    """Assigns unique correlation IDs and emits structured JSON access logs."""
-
-    async def dispatch(self, request: Request, call_next):
-        corr_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
-        t_start = time.time()
-        response = await call_next(request)
-        duration_ms = (time.time() - t_start) * 1000
-        response.headers["X-Correlation-ID"] = corr_id
-        response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
-
-        if request.url.path not in ["/metrics"]:
-            logger.info(
-                f"{request.method} {request.url.path} [{response.status_code}] {duration_ms:.2f}ms",
-                extra={
-                    "correlation_id": corr_id,
-                    "extra_data": {
-                        "path": request.url.path,
-                        "method": request.method,
-                        "status_code": response.status_code,
-                        "duration_ms": round(duration_ms, 2),
-                    },
-                },
-            )
-        return response
-
-
-app.add_middleware(RequestTracingMiddleware)
-
-
-@app.middleware("http")
-async def security_middleware(request: Request, call_next):
-    """Optional production security layer: enforces X-API-Key if API_KEY is configured."""
-    configured_key = os.getenv("API_KEY")
-    if configured_key:
-        exempt_paths = ["/health", "/ready", "/metrics", "/docs", "/openapi.json"]
-        if request.url.path not in exempt_paths:
-            client_key = request.headers.get("X-API-Key")
-            if client_key != configured_key:
-                return Response(
-                    content=json.dumps({"detail": "Unauthorized: Invalid or missing X-API-Key header"}),
-                    status_code=401,
-                    media_type="application/json",
-                )
-    return await call_next(request)
+def record_drift_incident(record: Dict[str, Any]):
+    """Persist structured drift incident record into immutable JSONL log."""
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(INCIDENTS_LOG_FILE)), exist_ok=True)
+        with open(INCIDENTS_LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+    except Exception as e:
+        logger.warning(f"Could not persist drift incident to {INCIDENTS_LOG_FILE}: {e}")
 
 # ── Prometheus Metrics ──
 INFERENCE_COUNT = Counter(
@@ -233,7 +191,7 @@ def resolve_active_production_model() -> tuple[Optional[str], str, Optional[str]
             if prod and prod.get("model_path") and os.path.exists(prod["model_path"]):
                 return prod["model_path"], "SAC", prod.get("model_id")
         except Exception as e:
-            print(f"[serving] Warning reading {reg_file}: {e}")
+            logger.warning(f"Warning reading {reg_file}: {e}")
 
     # 2. Environment variable override
     env_path = os.getenv("SERVE_MODEL_PATH")
@@ -280,16 +238,84 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
     return _loaded_model
 
 
-@app.on_event("startup")
-async def startup_event():
-    """Auto-load production RL model on service startup with resilient dynamic resolution."""
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifespan context manager replacing deprecated @app.on_event handlers."""
     global _startup_time
     _startup_time = time.time()
     try:
         load_model()
-        print(f"[serving] Successfully initialized active model: {_active_model_info}")
+        logger.info(
+            f"Successfully auto-loaded active model {_active_model_info.get('model_id')}",
+            extra={"extra_data": _active_model_info},
+        )
     except Exception as e:
-        print(f"[serving] Warning: Could not auto-load production model on startup: {e}")
+        logger.warning(f"Could not auto-load production model on startup: {e}")
+    yield
+    logger.info("Serving API shutting down cleanly.")
+
+
+app = FastAPI(
+    title="Energy RL Controller API",
+    version="2.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class RequestTracingMiddleware(BaseHTTPMiddleware):
+    """Assigns unique correlation IDs and emits structured JSON access logs."""
+
+    async def dispatch(self, request: Request, call_next):
+        corr_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
+        t_start = time.time()
+        response = await call_next(request)
+        duration_ms = (time.time() - t_start) * 1000
+        response.headers["X-Correlation-ID"] = corr_id
+        response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
+
+        if request.url.path not in ["/metrics"]:
+            logger.info(
+                f"{request.method} {request.url.path} [{response.status_code}] {duration_ms:.2f}ms",
+                extra={
+                    "correlation_id": corr_id,
+                    "extra_data": {
+                        "path": request.url.path,
+                        "method": request.method,
+                        "status_code": response.status_code,
+                        "duration_ms": round(duration_ms, 2),
+                    },
+                },
+            )
+        return response
+
+
+app.add_middleware(RequestTracingMiddleware)
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    """Optional production security layer: enforces X-API-Key if API_KEY is configured."""
+    configured_key = os.getenv("API_KEY")
+    if configured_key:
+        exempt_paths = ["/health", "/ready", "/metrics", "/docs", "/openapi.json"]
+        if request.url.path not in exempt_paths:
+            client_key = request.headers.get("X-API-Key")
+            if client_key != configured_key:
+                return Response(
+                    content=json.dumps({"detail": "Unauthorized: Invalid or missing X-API-Key header"}),
+                    status_code=401,
+                    media_type="application/json",
+                )
+    return await call_next(request)
+
 
     # Launch continuous live-traffic drift monitoring background service
     try:
@@ -473,8 +499,12 @@ async def rollback_model_endpoint():
     if result.get("status") == "ROLLBACK_SUCCESSFUL":
         try:
             load_model()
+            logger.warning(
+                f"Production model rolled back cleanly: active model is now {_active_model_info.get('model_id')}",
+                extra={"extra_data": result},
+            )
         except Exception as e:
-            print(f"[serving] Warning loading rolled-back model: {e}")
+            logger.warning(f"Warning loading rolled-back model: {e}")
         return {
             "status": "ROLLBACK_SUCCESSFUL",
             "active_model": _active_model_info,
@@ -490,6 +520,7 @@ async def drift_alert_webhook(raw_request: Request):
     Automated feedback loop receiver: handles incoming drift notifications
     from Evidently, continuous traffic monitor, or Prometheus Alertmanager,
     triggers autonomous model retraining, safety promotion audit, and hot-swap.
+    Persists all incident records into immutable on-disk storage (logs/drift_incidents.jsonl).
     """
     try:
         payload = await raw_request.json()
@@ -535,12 +566,47 @@ async def drift_alert_webhook(raw_request: Request):
     alert_record = {
         "timestamp": time.time(),
         "source": req.alert_source,
+        "dataset_name": req.dataset_name,
         "drifted_features": req.drifted_features,
         "n_drifted": req.n_drifted_columns,
         "severity": req.severity,
-        "action_taken": "retrained_and_hotswapped" if (retrain_result and retrain_result.get("status") == "RETRAIN_AND_HOTSWAP_SUCCESS") else "logged_only",
+        "status": "RECEIVED",
+        "action_taken": "retrained_and_hotswapped" if (retrain_result and retrain_result.get("status") == "RETRAIN_AND_HOTSWAP_SUCCESS") else ("retraining_scheduled" if req.trigger_retrain else "logged_only"),
         "retrain_job_id": retrain_job_id,
     }
+
+    # Persist received incident to on-disk audit log
+    record_drift_incident(alert_record)
+
+    if req.trigger_retrain:
+        try:
+            import asyncio
+
+            async def _dispatch_remediation():
+                logger.warning(
+                    f"Automated drift remediation triggered for '{req.dataset_name}' (severity={req.severity})",
+                    extra={
+                        "correlation_id": retrain_job_id,
+                        "extra_data": {
+                            "drifted_features": req.drifted_features,
+                            "n_drifted": req.n_drifted_columns,
+                            "severity": req.severity,
+                        },
+                    },
+                )
+                remediation_event = {
+                    "timestamp": time.time(),
+                    "retrain_job_id": retrain_job_id,
+                    "dataset_name": req.dataset_name,
+                    "status": "REMEDIATION_DISPATCHED",
+                    "action": "finetune_or_recalibrate_triggered",
+                }
+                record_drift_incident(remediation_event)
+
+            asyncio.create_task(_dispatch_remediation())
+        except Exception as e:
+            logger.warning(f"Warning creating async remediation task: {e}")
+
     CONSTRAINT_VIOLATIONS.labels(violation_type="drift_alert").inc()
     return {
         "status": "ALERT_PROCESSED",
@@ -562,6 +628,26 @@ async def force_drift_evaluation():
     """Manually force evaluation of the rolling traffic buffer against baseline."""
     report = _live_drift_monitor.evaluate_drift(force=True)
     return report
+
+
+@app.get("/alerts/drift/history")
+async def drift_alert_history(limit: int = 50):
+    """Retrieve audit history of processed drift incidents from persistent on-disk storage."""
+    if not os.path.exists(INCIDENTS_LOG_FILE):
+        return {"total_incidents": 0, "incidents": []}
+    incidents = []
+    try:
+        with open(INCIDENTS_LOG_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    incidents.append(json.loads(line))
+    except Exception as e:
+        logger.warning(f"Error reading {INCIDENTS_LOG_FILE}: {e}")
+    return {
+        "total_incidents": len(incidents),
+        "incidents": incidents[-limit:],
+    }
 
 
 @app.post("/predict", response_model=InferenceResponse)
@@ -600,6 +686,10 @@ async def predict(request: InferenceRequest):
         FALLBACK_INVOCATIONS.labels(reason="nan_input").inc()
         action_dim = _loaded_model.action_space.shape[0] if hasattr(_loaded_model.action_space, "shape") else 1
         fallback_action = [0.0] * action_dim
+        logger.warning(
+            "Fail-closed fallback invoked: NaN/Inf detected in sensor telemetry",
+            extra={"extra_data": {"reason": "nan_inf_sensor_corruption", "asset_family": request.asset_family}},
+        )
         return InferenceResponse(
             action=fallback_action,
             raw_action=fallback_action,
@@ -630,6 +720,10 @@ async def predict(request: InferenceRequest):
 
     if was_projected:
         CONSTRAINT_VIOLATIONS.labels(violation_type="action_clamped").inc()
+        logger.warning(
+            "Safety constraint projection engaged: Action clamped to safe physical boundaries [-1.0, 1.0]",
+            extra={"extra_data": {"raw_action": raw_action, "safe_action": safe_action}},
+        )
         explanation = "Raw action exceeded safe physical boundaries [-1.0, 1.0] and was projected."
     else:
         explanation = "Action within normal physical operating parameters."

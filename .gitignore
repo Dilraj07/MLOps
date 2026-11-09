@@ -72,6 +72,9 @@ monitoring/grafana/data/
 
 # Logs and scratch
 *.log
+logs/*.log
+logs/*.jsonl
+!logs/.gitkeep
 scratch/
 CODEBASE_GUIDE.md
 PHASE1_PRESENTATION_GUIDE.md

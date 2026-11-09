@@ -1,7 +1,13 @@
 """
-Pytest fixtures for Phase 1 testing.
+Pytest fixtures for Phase 1 & Phase 2 testing.
 """
 import os
+
+# Initialize torch DLLs early on Windows to prevent DLL collision with other C extensions
+try:
+    import torch  # noqa: F401
+except ImportError:
+    pass
 
 import numpy as np
 import pandas as pd

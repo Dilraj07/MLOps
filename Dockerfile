@@ -31,7 +31,7 @@ COPY models/ models/
 COPY params.yaml .
 
 # Create unprivileged production user and ensure operational directories exist
-RUN mkdir -p /app/models /app/reports /app/data /app/configs && \
+RUN mkdir -p /app/models /app/reports /app/data /app/configs /app/logs && \
     groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser && \
     chown -R appuser:appuser /app
 

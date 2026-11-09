@@ -4,9 +4,10 @@ Tests liveness, readiness, dynamic model loading, prediction,
 compatibility checking, transfer diagnosis, shadow gateway,
 district coordination, and automated drift alerting.
 """
+import json
 import time
 
-from starlette.testclient import TestClient
+from fastapi.testclient import TestClient
 
 from src.serving.api import app
 
@@ -268,5 +269,49 @@ def test_rollback_endpoint(tmp_path, monkeypatch):
     data = resp.json()
     assert data["status"] == "ROLLBACK_SUCCESSFUL"
     assert data["registry_rollback_result"]["active_production"] == "model_A"
+
+
+def test_persistent_structured_logging():
+    """Verify that requests write valid structured single-line JSON records to logs/serving.log."""
+    import os
+
+    from src.serving.logger import LOG_FILE
+
+    # Trigger a request that is logged
+    resp = client.get("/metadata")
+    assert resp.status_code == 200
+
+    assert os.path.exists(LOG_FILE), f"Expected persistent log file at {LOG_FILE}"
+    with open(LOG_FILE, "r", encoding="utf-8") as f:
+        lines = [line.strip() for line in f if line.strip()]
+    assert len(lines) > 0
+
+    # Verify line format
+    latest_log = json.loads(lines[-1])
+    assert "timestamp" in latest_log
+    assert "level" in latest_log
+    assert "logger" in latest_log
+    assert "message" in latest_log
+
+
+def test_drift_incident_audit_trail_and_history():
+    """Verify drift alerts are persisted to on-disk audit store and accessible via history endpoint."""
+    drift_payload = {
+        "alert_source": "test_monitor",
+        "dataset_name": "test_suite_telemetry",
+        "n_drifted_columns": 2,
+        "drifted_features": ["temperature", "power_kw"],
+        "severity": "high",
+        "trigger_retrain": True,
+    }
+    resp = client.post("/alerts/drift", json=drift_payload)
+    assert resp.status_code == 200
+
+    resp_hist = client.get("/alerts/drift/history")
+    assert resp_hist.status_code == 200
+    data = resp_hist.json()
+    assert data["total_incidents"] > 0
+    assert any(inc.get("dataset_name") == "test_suite_telemetry" for inc in data["incidents"])
+
 
 
