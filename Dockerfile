@@ -2,14 +2,22 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Install lightweight CPU-only PyTorch first to avoid 2.5GB CUDA download & memory crash
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Install requirements excluding citylearn's conflicting sub-dependencies, then install citylearn cleanly
+RUN grep -v "citylearn" requirements.txt > req_filtered.txt && \
+    pip install --no-cache-dir -r req_filtered.txt && \
+    pip install --no-cache-dir --no-deps citylearn==3.0.2 && \
+    rm req_filtered.txt
 
 COPY src/ src/
 COPY configs/ configs/
 COPY models/ models/
 COPY params.yaml .
+COPY app.py .
 
-EXPOSE 8000
+EXPOSE 8000 8501
 
 CMD ["uvicorn", "src.serving.api:app", "--host", "0.0.0.0", "--port", "8000"]

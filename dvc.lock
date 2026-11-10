@@ -5,8 +5,8 @@ stages:
     deps:
     - path: scripts/fetch_data.py
       hash: md5
-      md5: 0431fb90626736a197c3b2ab59e8bd56
-      size: 3244
+      md5: 9e7b947b1a18890b4a587e012b64a340
+      size: 3408
     outs:
     - path: data/raw/citylearn_challenge_2020_climate_zone_1
       hash: md5
@@ -33,13 +33,13 @@ stages:
       nfiles: 10
     - path: src/rle/eda.py
       hash: md5
-      md5: d82bc9d74a5c8f7e6adb12acfcfba44a
-      size: 9724
+      md5: 9264077cfcd1abfb973284fc92716f71
+      size: 14912
     outs:
     - path: reports/eda/EDA_SUMMARY.md
       hash: md5
-      md5: 325ab8f484afce577084f5ee580aef75
-      size: 2582
+      md5: b96ba5ba22802bcc2b8b500d79ffb4e7
+      size: 3784
     - path: reports/eda/smoke_2023_quality.csv
       hash: md5
       md5: 98cf88e1de0192f8ff6f40ebf948b475
@@ -58,14 +58,35 @@ stages:
       nfiles: 10
     - path: src/rle/build_features.py
       hash: md5
-      md5: f080fa0abd56c6fc4b0fd4a38d791568
-      size: 1857
+      md5: 2e6210d3b2a405898f4a0c1a673a14b1
+      size: 1863
     - path: src/rle/features.py
       hash: md5
-      md5: 317533d42a4f02f16703c8b48681b668
-      size: 6110
+      md5: 0b11bbac4b7f7bb45c407efa5e7ca066
+      size: 6114
     outs:
     - path: data/processed/features_summary.csv
       hash: md5
       md5: 69e67994740b42ebf03dfd076c76635f
       size: 811
+  forecast:
+    cmd: python -m src.rle.forecast
+    deps:
+    - path: data/raw/citylearn_challenge_2020_climate_zone_1
+      hash: md5
+      md5: d64903a8c86df451f1680ccb0e395f29.dir
+      size: 4727453
+      nfiles: 12
+    - path: params.yaml
+      hash: md5
+      md5: 5357b7300c38a0fae1ef3dde98cea4c3
+      size: 2987
+    - path: src/rle/forecast.py
+      hash: md5
+      md5: 21364a82b0de348ef0de85f8936c2793
+      size: 9465
+    outs:
+    - path: reports/forecast_metrics.csv
+      hash: md5
+      md5: 5f792b83360d70cd1f07f0d1088bdb78
+      size: 353
