@@ -36,6 +36,9 @@ API_URL = os.getenv("API_URL", "http://localhost:8000")
 WANDB_URL = "https://wandb.ai/dilraj07-r-v-c-e/energy-rl-controller"
 PREFECT_URL = "https://app.prefect.cloud/account/191cbba9-4f7f-4b05-95a2-fd149a43a05c/workspace/93f9ef56-11f4-4df1-8373-1090c239d414"
 GRAFANA_TUNNEL = "https://reminder-diego-savannah-salad.trycloudflare.com"
+GRAFANA_DASHBOARD_PATH = "/d/energy-rl-controller/energy-rl-controller-e28094-operational-monitoring?orgId=1&refresh=5s"
+GRAFANA_LIVE_URL = f"{GRAFANA_TUNNEL}{GRAFANA_DASHBOARD_PATH}"
+GRAFANA_LOCAL_URL = f"http://localhost:3000{GRAFANA_DASHBOARD_PATH}"
 FASTAPI_TUNNEL = "https://thumbs-supporters-editors-rand.trycloudflare.com/docs"
 
 st.set_page_config(
@@ -185,7 +188,7 @@ with st.sidebar:
 
     st.markdown(
         f"""
-- **Grafana Metrics**: [Live Tunnel]({GRAFANA_TUNNEL}) | [Local:3000](http://localhost:3000)
+- **Grafana Metrics**: [Live Dashboard]({GRAFANA_LIVE_URL}) | [Local:3000]({GRAFANA_LOCAL_URL})
   *(TSDB graphs, P99 latency, actuator power distribution)*
 - **Prometheus TSDB**: [Local:9090](http://localhost:9090)
   *(Raw scrape metrics, alert rules, scrape target health)*
@@ -714,8 +717,8 @@ with tab_links:
             <div class="metric-sub">Port 3000 | Credentials: admin / admin</div>
             <br>
             <p>Monitors sub-millisecond P99 inference latency, actuator kW distributions, safety clamping events, and microgrid frequency stability.</p>
-            <a href="{GRAFANA_TUNNEL}" target="_blank">Open Cloudflare Live Tunnel</a> &nbsp;|&nbsp;
-            <a href="http://localhost:3000" target="_blank">Open Localhost:3000</a>
+            <a href="{GRAFANA_LIVE_URL}" target="_blank">Open Live Grafana Dashboard</a> &nbsp;|&nbsp;
+            <a href="{GRAFANA_LOCAL_URL}" target="_blank">Open Localhost:3000</a>
         </div>
         """,
             unsafe_allow_html=True,
