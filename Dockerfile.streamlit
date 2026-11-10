@@ -1,0 +1,23 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install lightweight CPU-only PyTorch first to avoid 2.5GB CUDA download & memory crash
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
+COPY requirements.txt .
+# Install requirements excluding citylearn's conflicting sub-dependencies, then install citylearn cleanly
+RUN grep -v "citylearn" requirements.txt > req_filtered.txt && \
+    pip install --no-cache-dir -r req_filtered.txt && \
+    pip install --no-cache-dir --no-deps citylearn==3.0.2 && \
+    rm req_filtered.txt
+
+COPY src/ src/
+COPY configs/ configs/
+RUN mkdir -p models data/raw data/processed reports/figures reports/experiments
+COPY params.yaml .
+COPY app.py .
+
+EXPOSE 8000 8501
+
+CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]

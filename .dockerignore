@@ -13,15 +13,8 @@ htmlcov
 .mypy_cache
 .ruff_cache
 wandb
-data/
-models/*.zip
-models/*.joblib
-models/*.pt
-models/*.pth
 phase1_presentation_assets.zip
-docs/
 notebooks/
-reports/
 dvc_remote
 .dvc
 *.log
@@ -31,3 +24,5 @@ Thumbs.db
 .vscode
 .idea
 monitoring/grafana/data/
+cloudflared.exe
+.env

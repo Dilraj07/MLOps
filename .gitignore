@@ -97,3 +97,6 @@ Thumbs.db
 # Local environment and secrets
 .env
 .env.local
+
+cloudflared.exe
+
