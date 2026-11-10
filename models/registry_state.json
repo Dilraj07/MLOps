@@ -1,10 +1,10 @@
 {
   "production": {
-    "model_id": "retrained_sac_1794315270",
-    "model_path": "models/retrained_sac_1794315270.zip",
+    "model_id": "retrained_sac_1794316652",
+    "model_path": "models/retrained_sac_1794316652.zip",
     "algorithm": "SAC",
     "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
-    "description": "Continuous SAC policy retrained_sac_1794315270 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
+    "description": "Continuous SAC policy retrained_sac_1794316652 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
     "schema_version": "2.0.0",
     "kpis": {
       "cost_total": 0.4,
@@ -19,9 +19,9 @@
       "violations_count": 0,
       "fail_closed_guarantee": true
     },
-    "promoted_at": 1794315271.9400818,
-    "promoted_at_iso": "2026-11-10T12:54:31Z",
-    "previous_production": "retrained_sac_1794315238",
+    "promoted_at": 1794316654.4525988,
+    "promoted_at_iso": "2026-11-10T13:17:34Z",
+    "previous_production": "retrained_sac_1794316542",
     "metadata": {
       "pipeline_stage": "Model Governance & Registry Lifecycle",
       "action_space": "Continuous Box([-1.0], [1.0])",
@@ -32,10 +32,9 @@
         "fleet_ev_charger",
         "district_feeder"
       ],
-      "reason": "test_monitor",
+      "reason": "prefect_automated_monitor",
       "drifted_features": [
-        "temperature",
-        "power_kw"
+        "temperature_c"
       ]
     }
   },
@@ -1023,6 +1022,242 @@
         "drifted_features": [
           "temperature",
           "power_kw"
+        ]
+      }
+    },
+    {
+      "model_id": "retrained_sac_1794316478",
+      "model_path": "models/retrained_sac_1794316478.zip",
+      "algorithm": "SAC",
+      "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+      "description": "Continuous SAC policy retrained_sac_1794316478 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
+      "schema_version": "2.0.0",
+      "kpis": {
+        "cost_total": 0.4,
+        "daily_peak_average": 0.5,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "safety_audit": {
+        "violations": [],
+        "violations_count": 0,
+        "fail_closed_guarantee": true
+      },
+      "promoted_at": 1794316480.785002,
+      "promoted_at_iso": "2026-11-10T13:14:40Z",
+      "previous_production": "retrained_sac_1794315270",
+      "metadata": {
+        "pipeline_stage": "Model Governance & Registry Lifecycle",
+        "action_space": "Continuous Box([-1.0], [1.0])",
+        "observation_dim": 79,
+        "target_asset_families": [
+          "battery_storage",
+          "commercial_chiller",
+          "fleet_ev_charger",
+          "district_feeder"
+        ],
+        "reason": "alertmanager_ContinuousDataDriftDetected",
+        "drifted_features": [
+          "ContinuousDataDriftDetected"
+        ]
+      }
+    },
+    {
+      "model_id": "retrained_sac_1794316492",
+      "model_path": "models/retrained_sac_1794316492.zip",
+      "algorithm": "SAC",
+      "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+      "description": "Continuous SAC policy retrained_sac_1794316492 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
+      "schema_version": "2.0.0",
+      "kpis": {
+        "cost_total": 0.4,
+        "daily_peak_average": 0.5,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "safety_audit": {
+        "violations": [],
+        "violations_count": 0,
+        "fail_closed_guarantee": true
+      },
+      "promoted_at": 1794316492.893984,
+      "promoted_at_iso": "2026-11-10T13:14:52Z",
+      "previous_production": "retrained_sac_1794316478",
+      "metadata": {
+        "pipeline_stage": "Model Governance & Registry Lifecycle",
+        "action_space": "Continuous Box([-1.0], [1.0])",
+        "observation_dim": 79,
+        "target_asset_families": [
+          "battery_storage",
+          "commercial_chiller",
+          "fleet_ev_charger",
+          "district_feeder"
+        ],
+        "reason": "test_drift_trigger",
+        "drifted_features": [
+          "outdoor_temp"
+        ]
+      }
+    },
+    {
+      "model_id": "retrained_sac_1794316508",
+      "model_path": "models/retrained_sac_1794316508.zip",
+      "algorithm": "SAC",
+      "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+      "description": "Continuous SAC policy retrained_sac_1794316508 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
+      "schema_version": "2.0.0",
+      "kpis": {
+        "cost_total": 0.4,
+        "daily_peak_average": 0.5,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "safety_audit": {
+        "violations": [],
+        "violations_count": 0,
+        "fail_closed_guarantee": true
+      },
+      "promoted_at": 1794316509.437233,
+      "promoted_at_iso": "2026-11-10T13:15:09Z",
+      "previous_production": "retrained_sac_1794316492",
+      "metadata": {
+        "pipeline_stage": "Model Governance & Registry Lifecycle",
+        "action_space": "Continuous Box([-1.0], [1.0])",
+        "observation_dim": 79,
+        "target_asset_families": [
+          "battery_storage",
+          "commercial_chiller",
+          "fleet_ev_charger",
+          "district_feeder"
+        ],
+        "reason": "evidently_drift_monitor",
+        "drifted_features": [
+          "net_load",
+          "indoor_temp"
+        ]
+      }
+    },
+    {
+      "model_id": "retrained_sac_1794316513",
+      "model_path": "models/retrained_sac_1794316513.zip",
+      "algorithm": "SAC",
+      "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+      "description": "Continuous SAC policy retrained_sac_1794316513 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
+      "schema_version": "2.0.0",
+      "kpis": {
+        "cost_total": 0.4,
+        "daily_peak_average": 0.5,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "safety_audit": {
+        "violations": [],
+        "violations_count": 0,
+        "fail_closed_guarantee": true
+      },
+      "promoted_at": 1794316515.4471877,
+      "promoted_at_iso": "2026-11-10T13:15:15Z",
+      "previous_production": "retrained_sac_1794316508",
+      "metadata": {
+        "pipeline_stage": "Model Governance & Registry Lifecycle",
+        "action_space": "Continuous Box([-1.0], [1.0])",
+        "observation_dim": 79,
+        "target_asset_families": [
+          "battery_storage",
+          "commercial_chiller",
+          "fleet_ev_charger",
+          "district_feeder"
+        ],
+        "reason": "prefect_automated_monitor",
+        "drifted_features": [
+          "temperature_c"
+        ]
+      }
+    },
+    {
+      "model_id": "retrained_sac_1794316542",
+      "model_path": "models/retrained_sac_1794316542.zip",
+      "algorithm": "SAC",
+      "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+      "description": "Continuous SAC policy retrained_sac_1794316542 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
+      "schema_version": "2.0.0",
+      "kpis": {
+        "cost_total": 0.4,
+        "daily_peak_average": 0.5,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "safety_audit": {
+        "violations": [],
+        "violations_count": 0,
+        "fail_closed_guarantee": true
+      },
+      "promoted_at": 1794316543.590996,
+      "promoted_at_iso": "2026-11-10T13:15:43Z",
+      "previous_production": "retrained_sac_1794316513",
+      "metadata": {
+        "pipeline_stage": "Model Governance & Registry Lifecycle",
+        "action_space": "Continuous Box([-1.0], [1.0])",
+        "observation_dim": 79,
+        "target_asset_families": [
+          "battery_storage",
+          "commercial_chiller",
+          "fleet_ev_charger",
+          "district_feeder"
+        ],
+        "reason": "test_monitor",
+        "drifted_features": [
+          "temperature",
+          "power_kw"
+        ]
+      }
+    },
+    {
+      "model_id": "retrained_sac_1794316652",
+      "model_path": "models/retrained_sac_1794316652.zip",
+      "algorithm": "SAC",
+      "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+      "description": "Continuous SAC policy retrained_sac_1794316652 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
+      "schema_version": "2.0.0",
+      "kpis": {
+        "cost_total": 0.4,
+        "daily_peak_average": 0.5,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "safety_audit": {
+        "violations": [],
+        "violations_count": 0,
+        "fail_closed_guarantee": true
+      },
+      "promoted_at": 1794316654.4525988,
+      "promoted_at_iso": "2026-11-10T13:17:34Z",
+      "previous_production": "retrained_sac_1794316542",
+      "metadata": {
+        "pipeline_stage": "Model Governance & Registry Lifecycle",
+        "action_space": "Continuous Box([-1.0], [1.0])",
+        "observation_dim": 79,
+        "target_asset_families": [
+          "battery_storage",
+          "commercial_chiller",
+          "fleet_ev_charger",
+          "district_feeder"
+        ],
+        "reason": "prefect_automated_monitor",
+        "drifted_features": [
+          "temperature_c"
         ]
       }
     }
