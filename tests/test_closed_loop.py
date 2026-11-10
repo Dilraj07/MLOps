@@ -66,11 +66,14 @@ def test_continuous_drift_monitor_detects_distribution_shift():
     assert len(rep["drifted_features"]) > 0
 
 
-def test_autonomous_retrain_and_hotswap_pipeline():
+def test_autonomous_retrain_and_hotswap_pipeline(tmp_path, monkeypatch):
     """
     Verify complete autonomous feedback pipeline:
     Train candidate -> Audit through PromotionGate -> Update registry -> Hot-swap serving model.
     """
+    reg_file = str(tmp_path / "test_reg.json")
+    monkeypatch.setenv("REGISTRY_FILE", reg_file)
+
     result = execute_autonomous_retrain(
         reason="test_drift_trigger",
         drifted_features=["outdoor_temp"],

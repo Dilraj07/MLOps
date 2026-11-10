@@ -1,0 +1,7 @@
+target_asset,overall_score,verdict,predicted_gap,obs,action,dynamics,constraints,timescale
+battery_10kwh,1.0,direct_transfer,0.0,1.0,1.0,1.0,1.0,1.0
+ev_charger_7kw,0.548,few_shot_adaptation,0.19,0.7,0.85,0.03,0.6,1.0
+thermal_pcm_25kwh,0.715,adapter_based_transfer,0.12,0.7,1.0,0.37,1.0,0.5
+water_heater_4kw,0.734,adapter_based_transfer,0.112,0.7,0.85,0.56,1.0,0.5
+irrigation_pump_15kw,0.571,few_shot_adaptation,0.18,0.7,0.85,0.18,1.0,0.0
+supercap_1kwh,0.656,adapter_based_transfer,0.145,0.7,1.0,0.0,1.0,1.0

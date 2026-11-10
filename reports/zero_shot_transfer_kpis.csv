@@ -1,0 +1,7 @@
+asset_id,family,cost_ratio,unserved_energy_kwh,zero_shot_verdict
+battery_10kwh,electrical_storage,0.061,0.0,POSITIVE_TRANSFER
+ev_charger_7kw,electric_vehicle_storage,1.024,0.0,POSITIVE_TRANSFER
+thermal_pcm_25kwh,thermal_storage,0.003,0.0,POSITIVE_TRANSFER
+water_heater_4kw,cooling_device,1.025,0.0,POSITIVE_TRANSFER
+irrigation_pump_15kw,deferrable_load,1.371,0.0,ADAPTATION_RECOMMENDED
+supercap_1kwh,supercapacitor_buffer,0.0,0.0,POSITIVE_TRANSFER

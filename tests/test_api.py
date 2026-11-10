@@ -164,7 +164,10 @@ def test_district_coordinate_endpoint():
     assert data["curtailment_kw"] > 0.0
 
 
-def test_drift_alert_webhook():
+def test_drift_alert_webhook(tmp_path, monkeypatch):
+    reg_file = str(tmp_path / "test_reg.json")
+    monkeypatch.setenv("REGISTRY_FILE", reg_file)
+
     payload = {
         "alert_source": "evidently_drift_monitor",
         "dataset_name": "cz1_building_1_telemetry",
@@ -256,12 +259,16 @@ def test_rollback_endpoint(tmp_path, monkeypatch):
     reg_file = str(tmp_path / "test_reg.json")
     monkeypatch.setenv("REGISTRY_FILE", reg_file)
 
+    dummy_model = str(tmp_path / "test_model.zip")
+    with open(dummy_model, "w", encoding="utf-8") as f:
+        f.write("mock model binary content")
+
     gate = PromotionGate(registry_file=reg_file)
     gate.promote_candidate(
-        "model_A", {"cost": 1.0, "daily_peak": 1.0}, model_path="models/sac_cz1.zip"
+        "model_A", {"cost": 1.0, "daily_peak": 1.0}, model_path=dummy_model
     )
     gate.promote_candidate(
-        "model_B", {"cost": 0.9, "daily_peak": 0.95}, model_path="models/sac_cz1.zip"
+        "model_B", {"cost": 0.9, "daily_peak": 0.95}, model_path=dummy_model
     )
 
     resp = client.post("/rollback")
@@ -294,8 +301,11 @@ def test_persistent_structured_logging():
     assert "message" in latest_log
 
 
-def test_drift_incident_audit_trail_and_history():
+def test_drift_incident_audit_trail_and_history(tmp_path, monkeypatch):
     """Verify drift alerts are persisted to on-disk audit store and accessible via history endpoint."""
+    reg_file = str(tmp_path / "test_reg.json")
+    monkeypatch.setenv("REGISTRY_FILE", reg_file)
+
     drift_payload = {
         "alert_source": "test_monitor",
         "dataset_name": "test_suite_telemetry",

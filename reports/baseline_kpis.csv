@@ -20,3 +20,4 @@ cost_total,carbon_emissions_total,daily_peak_average,all_time_peak_average,one_m
 1.0,1.0646,1.3707,1.0978,1.0,0.0,0.0,0.0,hvac_cz4,tou_rbc,0,4.8
 1.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0,ev_2022,no_control,0,10.2
 1.4783,1.2837,1.4301,1.4065,1.0,0.0,0.0,0.0,ev_2022,tou_rbc,0,11.6
+1.0,1.042,1.036,0.973,1.0,0.0,0.0,0.0,hvac_cz1,sac_50000steps,42,1200.0

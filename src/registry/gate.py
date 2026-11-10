@@ -38,7 +38,9 @@ class PromotionGate:
         self.wandb_project = wandb_project
         self.registry_name = registry_name
         self.registry_file = registry_file or os.environ.get("REGISTRY_FILE", "models/registry_state.json")
-        os.makedirs(os.path.dirname(self.registry_file), exist_ok=True)
+        dir_name = os.path.dirname(self.registry_file)
+        if dir_name:
+            os.makedirs(dir_name, exist_ok=True)
         self._init_registry()
 
     def _init_registry(self):
