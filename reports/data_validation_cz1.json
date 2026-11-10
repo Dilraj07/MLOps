@@ -1,0 +1,1128 @@
+{
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_7.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 22.38,
+        "max": 24.46,
+        "mean": 23.6715
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 0.58,
+        "mean": 0.0022
+      },
+      "indoor_relative_humidity": {
+        "min": 18.94,
+        "max": 72.74,
+        "mean": 50.4618
+      },
+      "non_shiftable_load": {
+        "min": 4.3,
+        "max": 33.4,
+        "mean": 11.4858
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 35.64,
+        "mean": 3.7804
+      },
+      "cooling_demand": {
+        "min": 0.16,
+        "max": 66.94,
+        "mean": 23.8367
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      }
+    },
+    "timestamp": 1794304698.29506
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_6.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 21.2,
+        "max": 23.28,
+        "mean": 22.5421
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 0.5,
+        "mean": 0.0018
+      },
+      "indoor_relative_humidity": {
+        "min": 18.25,
+        "max": 75.16,
+        "mean": 52.287
+      },
+      "non_shiftable_load": {
+        "min": 3.3,
+        "max": 36.2,
+        "mean": 10.8272
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 30.12,
+        "mean": 3.7966
+      },
+      "cooling_demand": {
+        "min": 0.0,
+        "max": 66.18,
+        "mean": 22.8996
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 830.63,
+        "mean": 154.7602
+      }
+    },
+    "timestamp": 1794304698.301985
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_4.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 17.62,
+        "max": 27.2,
+        "mean": 23.0073
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 0.4,
+        "mean": 0.0274
+      },
+      "indoor_relative_humidity": {
+        "min": 18.06,
+        "max": 97.01,
+        "mean": 58.2175
+      },
+      "non_shiftable_load": {
+        "min": 0.35,
+        "max": 10.07,
+        "mean": 4.2213
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "cooling_demand": {
+        "min": 0.0,
+        "max": 263.84,
+        "mean": 31.9908
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 830.63,
+        "mean": 154.7602
+      }
+    },
+    "timestamp": 1794304698.308445
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_5.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 21.92,
+        "max": 24.92,
+        "mean": 23.1313
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 1.43,
+        "mean": 0.0044
+      },
+      "indoor_relative_humidity": {
+        "min": 17.54,
+        "max": 78.57,
+        "mean": 52.3185
+      },
+      "non_shiftable_load": {
+        "min": 3.3,
+        "max": 38.0,
+        "mean": 11.3417
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 29.4,
+        "mean": 3.7896
+      },
+      "cooling_demand": {
+        "min": 0.0,
+        "max": 73.37,
+        "mean": 23.0282
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 830.63,
+        "mean": 154.7602
+      }
+    },
+    "timestamp": 1794304698.3152971
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_1.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 17.97,
+        "max": 26.34,
+        "mean": 23.3392
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 0.27,
+        "mean": 0.0036
+      },
+      "indoor_relative_humidity": {
+        "min": 21.13,
+        "max": 67.46,
+        "mean": 46.6581
+      },
+      "non_shiftable_load": {
+        "min": 7.44,
+        "max": 70.91,
+        "mean": 24.8337
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 6.59,
+        "mean": 1.3871
+      },
+      "cooling_demand": {
+        "min": 0.0,
+        "max": 299.23,
+        "mean": 63.064
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 830.63,
+        "mean": 154.7602
+      }
+    },
+    "timestamp": 1794304698.321664
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_2.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 19.09,
+        "max": 28.64,
+        "mean": 24.8876
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 1.82,
+        "mean": 0.3631
+      },
+      "indoor_relative_humidity": {
+        "min": 13.56,
+        "max": 67.74,
+        "mean": 40.807
+      },
+      "non_shiftable_load": {
+        "min": 1.56,
+        "max": 17.59,
+        "mean": 8.8278
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 20.55,
+        "mean": 3.9118
+      },
+      "cooling_demand": {
+        "min": 0.0,
+        "max": 78.98,
+        "mean": 16.0393
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      }
+    },
+    "timestamp": 1794304698.328046
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_3.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 17.8,
+        "max": 25.1,
+        "mean": 23.0924
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 0.13,
+        "mean": 0.0113
+      },
+      "indoor_relative_humidity": {
+        "min": 22.66,
+        "max": 84.46,
+        "mean": 54.8546
+      },
+      "non_shiftable_load": {
+        "min": 1.44,
+        "max": 13.43,
+        "mean": 6.4173
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "cooling_demand": {
+        "min": 0.0,
+        "max": 213.11,
+        "mean": 34.5617
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      }
+    },
+    "timestamp": 1794304698.334574
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/weather.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 16,
+    "columns": [
+      "outdoor_dry_bulb_temperature",
+      "outdoor_relative_humidity",
+      "diffuse_solar_irradiance",
+      "direct_solar_irradiance",
+      "outdoor_dry_bulb_temperature_predicted_1",
+      "outdoor_dry_bulb_temperature_predicted_2",
+      "outdoor_dry_bulb_temperature_predicted_3",
+      "outdoor_relative_humidity_predicted_1",
+      "outdoor_relative_humidity_predicted_2",
+      "outdoor_relative_humidity_predicted_3",
+      "diffuse_solar_irradiance_predicted_1",
+      "diffuse_solar_irradiance_predicted_2",
+      "diffuse_solar_irradiance_predicted_3",
+      "direct_solar_irradiance_predicted_1",
+      "direct_solar_irradiance_predicted_2",
+      "direct_solar_irradiance_predicted_3"
+    ],
+    "missing_counts": {
+      "outdoor_dry_bulb_temperature": 0,
+      "outdoor_relative_humidity": 0,
+      "diffuse_solar_irradiance": 0,
+      "direct_solar_irradiance": 0,
+      "outdoor_dry_bulb_temperature_predicted_1": 0,
+      "outdoor_dry_bulb_temperature_predicted_2": 0,
+      "outdoor_dry_bulb_temperature_predicted_3": 0,
+      "outdoor_relative_humidity_predicted_1": 0,
+      "outdoor_relative_humidity_predicted_2": 0,
+      "outdoor_relative_humidity_predicted_3": 0,
+      "diffuse_solar_irradiance_predicted_1": 0,
+      "diffuse_solar_irradiance_predicted_2": 0,
+      "diffuse_solar_irradiance_predicted_3": 0,
+      "direct_solar_irradiance_predicted_1": 0,
+      "direct_solar_irradiance_predicted_2": 0,
+      "direct_solar_irradiance_predicted_3": 0
+    },
+    "out_of_bounds_counts": {
+      "outdoor_dry_bulb_temperature": 0,
+      "outdoor_relative_humidity": 0,
+      "diffuse_solar_irradiance": 0,
+      "direct_solar_irradiance": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "outdoor_dry_bulb_temperature": {
+        "min": -1.37,
+        "max": 35.54,
+        "mean": 20.9437
+      },
+      "outdoor_relative_humidity": {
+        "min": 29.75,
+        "max": 100.0,
+        "mean": 72.5059
+      },
+      "diffuse_solar_irradiance": {
+        "min": 0.0,
+        "max": 493.56,
+        "mean": 88.0932
+      },
+      "direct_solar_irradiance": {
+        "min": 0.0,
+        "max": 1011.12,
+        "mean": 157.6732
+      },
+      "outdoor_dry_bulb_temperature_predicted_1": {
+        "min": -1.55,
+        "max": 35.65,
+        "mean": 20.9393
+      },
+      "outdoor_dry_bulb_temperature_predicted_2": {
+        "min": -1.77,
+        "max": 35.77,
+        "mean": 20.932
+      },
+      "outdoor_dry_bulb_temperature_predicted_3": {
+        "min": -2.2,
+        "max": 36.11,
+        "mean": 20.9139
+      },
+      "outdoor_relative_humidity_predicted_1": {
+        "min": 29.57,
+        "max": 100.0,
+        "mean": 72.5156
+      },
+      "outdoor_relative_humidity_predicted_2": {
+        "min": 29.39,
+        "max": 100.0,
+        "mean": 72.5184
+      },
+      "outdoor_relative_humidity_predicted_3": {
+        "min": 28.26,
+        "max": 100.0,
+        "mean": 72.5027
+      },
+      "diffuse_solar_irradiance_predicted_1": {
+        "min": 0.0,
+        "max": 497.14,
+        "mean": 88.0833
+      },
+      "diffuse_solar_irradiance_predicted_2": {
+        "min": 0.0,
+        "max": 505.34,
+        "mean": 88.0487
+      },
+      "diffuse_solar_irradiance_predicted_3": {
+        "min": 0.0,
+        "max": 522.45,
+        "mean": 88.0513
+      },
+      "direct_solar_irradiance_predicted_1": {
+        "min": 0.0,
+        "max": 1016.54,
+        "mean": 157.6263
+      },
+      "direct_solar_irradiance_predicted_2": {
+        "min": 0.0,
+        "max": 1030.51,
+        "mean": 157.3797
+      },
+      "direct_solar_irradiance_predicted_3": {
+        "min": 0.0,
+        "max": 1058.47,
+        "mean": 157.1395
+      }
+    },
+    "timestamp": 1794304698.34234
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/carbon_intensity.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 1,
+    "columns": [
+      "carbon_intensity"
+    ],
+    "missing_counts": {
+      "carbon_intensity": 0
+    },
+    "out_of_bounds_counts": {
+      "carbon_intensity": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "carbon_intensity": {
+        "min": 0.3238,
+        "max": 0.5997,
+        "mean": 0.5119
+      }
+    },
+    "timestamp": 1794304698.343318
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_8.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 21.76,
+        "max": 24.42,
+        "mean": 23.1272
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 1.05,
+        "mean": 0.0034
+      },
+      "indoor_relative_humidity": {
+        "min": 17.73,
+        "max": 75.02,
+        "mean": 51.4335
+      },
+      "non_shiftable_load": {
+        "min": 3.6,
+        "max": 29.2,
+        "mean": 10.4097
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 35.88,
+        "mean": 3.7331
+      },
+      "cooling_demand": {
+        "min": 0.0,
+        "max": 61.37,
+        "mean": 20.9122
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      }
+    },
+    "timestamp": 1794304698.349879
+  },
+  "data/raw/citylearn_challenge_2020_climate_zone_1/Building_9.csv": {
+    "is_valid": true,
+    "total_rows": 8760,
+    "total_columns": 12,
+    "columns": [
+      "month",
+      "hour",
+      "day_type",
+      "daylight_savings_status",
+      "indoor_dry_bulb_temperature",
+      "average_unmet_cooling_setpoint_difference",
+      "indoor_relative_humidity",
+      "non_shiftable_load",
+      "dhw_demand",
+      "cooling_demand",
+      "heating_demand",
+      "solar_generation"
+    ],
+    "missing_counts": {
+      "month": 0,
+      "hour": 0,
+      "day_type": 0,
+      "daylight_savings_status": 0,
+      "indoor_dry_bulb_temperature": 0,
+      "average_unmet_cooling_setpoint_difference": 0,
+      "indoor_relative_humidity": 0,
+      "non_shiftable_load": 0,
+      "dhw_demand": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "solar_generation": 0
+    },
+    "out_of_bounds_counts": {
+      "indoor_dry_bulb_temperature": 0,
+      "solar_generation": 0,
+      "non_shiftable_load": 0,
+      "cooling_demand": 0,
+      "heating_demand": 0,
+      "dhw_demand": 0,
+      "hour": 0,
+      "month": 0,
+      "day_type": 0
+    },
+    "violations": [],
+    "column_stats": {
+      "month": {
+        "min": 1.0,
+        "max": 12.0,
+        "mean": 6.526
+      },
+      "hour": {
+        "min": 1.0,
+        "max": 24.0,
+        "mean": 12.5
+      },
+      "day_type": {
+        "min": 1.0,
+        "max": 7.0,
+        "mean": 3.9918
+      },
+      "daylight_savings_status": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.6548
+      },
+      "indoor_dry_bulb_temperature": {
+        "min": 22.63,
+        "max": 24.64,
+        "mean": 23.9667
+      },
+      "average_unmet_cooling_setpoint_difference": {
+        "min": 0.0,
+        "max": 0.41,
+        "mean": 0.0015
+      },
+      "indoor_relative_humidity": {
+        "min": 17.31,
+        "max": 70.94,
+        "mean": 49.8304
+      },
+      "non_shiftable_load": {
+        "min": 5.4,
+        "max": 34.5,
+        "mean": 11.1439
+      },
+      "dhw_demand": {
+        "min": 0.0,
+        "max": 33.84,
+        "mean": 3.8167
+      },
+      "cooling_demand": {
+        "min": 0.0,
+        "max": 62.14,
+        "mean": 20.1488
+      },
+      "heating_demand": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      },
+      "solar_generation": {
+        "min": 0.0,
+        "max": 0.0,
+        "mean": 0.0
+      }
+    },
+    "timestamp": 1794304698.356098
+  }
+}

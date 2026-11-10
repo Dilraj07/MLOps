@@ -9,6 +9,9 @@ from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # W&B imports (lazy loaded or initialized gracefully)
 try:

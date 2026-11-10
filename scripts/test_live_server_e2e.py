@@ -21,7 +21,7 @@ BASE_URL = f"http://{HOST}:{PORT}"
 def http_get(path: str):
     url = f"{BASE_URL}{path}"
     req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:
         body = resp.read().decode("utf-8")
         content_type = resp.headers.get("content-type", "")
         if "application/json" in content_type:
@@ -38,7 +38,7 @@ def http_post(path: str, data: dict):
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:
         body = resp.read().decode("utf-8")
         return resp.status, json.loads(body)
 

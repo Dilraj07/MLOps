@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: energy-controller-config
+  namespace: energy-mlops
+  labels:
+    app.kubernetes.io/name: energy-controller
+    app.kubernetes.io/part-of: energy-mlops
+data:
+  SERVE_HOST: "0.0.0.0"
+  SERVE_PORT: "8000"
+  SERVE_MODEL_PATH: "models/generalist_sac.zip"
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  WANDB_ENTITY: "dilraj07-r-v-c-e"
+  WANDB_PROJECT: "energy-rl-controller"
+  DRIFT_CHECK_INTERVAL_SEC: "30.0"
+  INCIDENTS_LOG_FILE: "logs/drift_incidents.jsonl"
+

@@ -9,6 +9,7 @@ venv/
 ENV/
 
 # Distribution / packaging
+bin/
 build/
 develop-eggs/
 dist/

@@ -140,10 +140,11 @@ def train_and_save_generalist(
 
     model.learn(total_timesteps=total_timesteps)
     model.save(output_path)
-    # Also save sac_cz1.zip for registry production entry
-    cz1_path = os.path.join(os.path.dirname(output_path) or ".", "sac_cz1.zip")
-    model.save(cz1_path)
-    print(f"[generalist_sac] Saved trained generalist SAC model to {output_path} and {cz1_path}")
+    print(f"[generalist_sac] Saved trained generalist SAC model to {output_path}")
+    # NOTE: sac_cz1.zip is the production multi-building policy (obs_space=88, action_space=25).
+    # It must NEVER be overwritten by a generalist retrain (obs_space=51, action_space=1).
+    # The closed-loop retrain always writes to a timestamped candidate path and goes through
+    # PromotionGate before any hot-swap — it does not touch sac_cz1.zip.
     return output_path
 
 

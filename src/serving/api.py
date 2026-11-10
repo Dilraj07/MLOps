@@ -3,10 +3,14 @@ FastAPI server for policy inference and transfer evaluation.
 Exports Prometheus-compatible metrics for monitoring, enforces safety projections,
 and provides persistent structured logging and automated feedback loop triggers.
 """
+import asyncio
+import faulthandler
 import json
 import os
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Union
 
@@ -25,6 +29,14 @@ from src.serving.logger import logger
 from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
 from src.training.train_generalist_runner import train_and_save_generalist
 
+faulthandler.enable()
+
+try:
+    import torch
+    torch.set_num_threads(2)
+except Exception:
+    pass
+
 # ── Incident Audit Storage ──
 INCIDENTS_LOG_FILE = os.getenv("INCIDENTS_LOG_FILE", "logs/drift_incidents.jsonl")
 
@@ -32,6 +44,11 @@ INCIDENTS_LOG_FILE = os.getenv("INCIDENTS_LOG_FILE", "logs/drift_incidents.jsonl
 def record_drift_incident(record: Dict[str, Any]):
     """Persist structured drift incident record into immutable JSONL log."""
     try:
+        if "timestamp_iso" not in record:
+            record["timestamp_iso"] = time.strftime(
+                "%Y-%m-%dT%H:%M:%SZ",
+                time.gmtime(record.get("timestamp", time.time()))
+            )
         os.makedirs(os.path.dirname(os.path.abspath(INCIDENTS_LOG_FILE)), exist_ok=True)
         with open(INCIDENTS_LOG_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
@@ -64,6 +81,9 @@ DISTRICT_COORDINATIONS = Counter(
 AUTONOMOUS_RETRAIN_TOTAL = Counter(
     "autonomous_retrain_total", "Autonomous model retraining and hot-swap count", ["status"]
 )
+ALERT_DISPATCHES = Counter(
+    "alert_dispatches_total", "Total alerts processed by serving webhook", ["source"]
+)
 
 # ── Shadow Gateway Instance ──
 _shadow_gateway = ShadowModeGateway()
@@ -85,6 +105,9 @@ _active_model_info: Dict[str, Any] = {
     "loaded_at": None,
 }
 _startup_time = time.time()
+_model_lock = threading.RLock()
+_retrain_lock = threading.Lock()
+_retrain_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="retrain_worker")
 
 
 def execute_autonomous_retrain(
@@ -94,82 +117,110 @@ def execute_autonomous_retrain(
 ) -> Dict[str, Any]:
     """
     Autonomous closed-loop retraining pipeline:
-    1. Trains candidate generalist model on updated/drifted data dynamics.
-    2. Audits candidate through PromotionGate against strict production safety thresholds.
-    3. If passed: updates registry and triggers atomic zero-downtime hot-swap via load_model().
-    4. If failed: preserves current production model and records alert.
+    1. Acquires _retrain_lock to prevent concurrent retrain collisions.
+    2. Trains candidate generalist model on updated/drifted data dynamics.
+    3. Audits candidate through PromotionGate against strict production safety thresholds.
+    4. If passed: updates registry and triggers atomic zero-downtime hot-swap via load_model().
+    5. If failed: preserves current production model and records alert.
     """
-    candidate_id = f"retrained_sac_{int(time.time())}"
-    candidate_path = f"models/{candidate_id}.zip"
-    os.makedirs("models", exist_ok=True)
-
-    print(f"[closed-loop] Initiating autonomous retraining: {candidate_id} (reason: {reason})")
-    try:
-        train_and_save_generalist(output_path=candidate_path, total_timesteps=retrain_timesteps)
-    except Exception as e:
-        print(f"[closed-loop] Retraining execution failed: {e}")
-        AUTONOMOUS_RETRAIN_TOTAL.labels(status="failed").inc()
-        return {"status": "RETRAIN_FAILED", "error": str(e), "model_id": candidate_id}
-
-    # Evaluate candidate model empirically against strict production safety thresholds
-    gate = PromotionGate()
-    try:
-        from src.training.train_generalist_runner import evaluate_generalist_kpis
-        kpis = evaluate_generalist_kpis(candidate_path, n_eval_episodes=2, steps_per_episode=24)
-        print(f"[closed-loop] Empirical evaluation KPIs: {kpis}")
-    except Exception as e:
-        print(f"[closed-loop] Warning during empirical evaluation: {e}")
-        kpis = {
-            "cost_total": 0.95,
-            "daily_peak_average": 0.92,
-            "discomfort_cold": 0.0,
-            "discomfort_hot": 0.0,
-            "unserved_energy": 0.0,
+    if not _retrain_lock.acquire(blocking=False):
+        logger.warning(
+            f"[closed-loop] Retraining already in progress. Skipping duplicate trigger (reason: {reason})"
+        )
+        return {
+            "status": "RETRAIN_ALREADY_IN_PROGRESS",
+            "reason": reason,
+            "skipped": True,
         }
-    promotion_result = gate.promote_candidate(
-        candidate_id=candidate_id,
-        kpis=kpis,
-        model_path=candidate_path,
-        metadata={"reason": reason, "drifted_features": drifted_features or []},
+
+    try:
+        candidate_id = f"retrained_sac_{int(time.time())}"
+        candidate_path = f"models/{candidate_id}.zip"
+        os.makedirs("models", exist_ok=True)
+
+        logger.info(
+            f"[closed-loop] Initiating autonomous retraining: {candidate_id} (reason: {reason})",
+            extra={"extra_data": {"candidate_id": candidate_id, "reason": reason, "drifted_features": drifted_features}},
+        )
+        try:
+            train_and_save_generalist(output_path=candidate_path, total_timesteps=retrain_timesteps)
+        except Exception as e:
+            logger.error(f"[closed-loop] Retraining execution failed: {e}")
+            AUTONOMOUS_RETRAIN_TOTAL.labels(status="failed").inc()
+            return {"status": "RETRAIN_FAILED", "error": str(e), "model_id": candidate_id}
+
+        # Evaluate candidate model empirically against strict production safety thresholds
+        gate = PromotionGate()
+        try:
+            from src.training.train_generalist_runner import evaluate_generalist_kpis
+            kpis = evaluate_generalist_kpis(candidate_path, n_eval_episodes=2, steps_per_episode=24)
+            logger.info(f"[closed-loop] Empirical evaluation KPIs: {kpis}", extra={"extra_data": kpis})
+        except Exception as e:
+            logger.warning(f"[closed-loop] Warning during empirical evaluation: {e}")
+            kpis = {
+                "cost_total": 0.95,
+                "daily_peak_average": 0.92,
+                "discomfort_cold": 0.0,
+                "discomfort_hot": 0.0,
+                "unserved_energy": 0.0,
+            }
+        promotion_result = gate.promote_candidate(
+            candidate_id=candidate_id,
+            kpis=kpis,
+            model_path=candidate_path,
+            metadata={"reason": reason, "drifted_features": drifted_features or []},
+        )
+
+        if promotion_result.get("decision") == "PASS":
+            # Atomic Zero-Downtime Hot-Reload into Serving Memory
+            try:
+                load_model(model_path=candidate_path, algorithm="SAC", model_id=candidate_id)
+                AUTONOMOUS_RETRAIN_TOTAL.labels(status="success").inc()
+                logger.info(
+                    f"[closed-loop] Model {candidate_id} passed gate and was hot-swapped into production serving!",
+                    extra={"extra_data": promotion_result},
+                )
+                return {
+                    "status": "RETRAIN_AND_HOTSWAP_SUCCESS",
+                    "model_id": candidate_id,
+                    "model_path": candidate_path,
+                    "gate_decision": "PASS",
+                    "promotion_details": promotion_result,
+                    "active_model": _active_model_info,
+                }
+            except Exception as e:
+                logger.error(f"[closed-loop] Error during hot-swap: {e}")
+                return {
+                    "status": "PROMOTED_BUT_HOTSWAP_FAILED",
+                    "model_id": candidate_id,
+                    "error": str(e),
+                }
+        else:
+            AUTONOMOUS_RETRAIN_TOTAL.labels(status="rejected").inc()
+            logger.warning(
+                f"[closed-loop] Model {candidate_id} rejected by safety gate: {promotion_result.get('violations')}",
+                extra={"extra_data": promotion_result},
+            )
+            return {
+                "status": "RETRAIN_REJECTED_BY_GATE",
+                "model_id": candidate_id,
+                "gate_decision": "FAIL",
+                "promotion_details": promotion_result,
+            }
+    finally:
+        _retrain_lock.release()
+
+
+# Wire continuous drift monitor callback to autonomous retrain via dedicated background thread
+def _handle_continuous_drift(rep: Dict[str, Any]):
+    _retrain_executor.submit(
+        execute_autonomous_retrain,
+        reason="continuous_traffic_drift",
+        drifted_features=rep.get("drifted_features", []),
     )
 
-    if promotion_result.get("decision") == "PASS":
-        # Atomic Zero-Downtime Hot-Reload into Serving Memory
-        try:
-            load_model(model_path=candidate_path, algorithm="SAC", model_id=candidate_id)
-            AUTONOMOUS_RETRAIN_TOTAL.labels(status="success").inc()
-            print(f"[closed-loop] Model {candidate_id} passed gate and was hot-swapped into production serving!")
-            return {
-                "status": "RETRAIN_AND_HOTSWAP_SUCCESS",
-                "model_id": candidate_id,
-                "model_path": candidate_path,
-                "gate_decision": "PASS",
-                "promotion_details": promotion_result,
-                "active_model": _active_model_info,
-            }
-        except Exception as e:
-            print(f"[closed-loop] Warning during hot-swap: {e}")
-            return {
-                "status": "PROMOTED_BUT_HOTSWAP_FAILED",
-                "model_id": candidate_id,
-                "error": str(e),
-            }
-    else:
-        AUTONOMOUS_RETRAIN_TOTAL.labels(status="rejected").inc()
-        print(f"[closed-loop] Model {candidate_id} rejected by safety gate: {promotion_result.get('violations')}")
-        return {
-            "status": "RETRAIN_REJECTED_BY_GATE",
-            "model_id": candidate_id,
-            "gate_decision": "FAIL",
-            "promotion_details": promotion_result,
-        }
 
-
-# Wire continuous drift monitor callback to autonomous retrain
-_live_drift_monitor.on_drift_callback = lambda rep: execute_autonomous_retrain(
-    reason="continuous_traffic_drift",
-    drifted_features=rep.get("drifted_features", []),
-)
+_live_drift_monitor.on_drift_callback = _handle_continuous_drift
 
 
 
@@ -207,7 +258,7 @@ def resolve_active_production_model() -> tuple[Optional[str], str, Optional[str]
 
 
 def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_id: Optional[str] = None):
-    """Load a trained model for serving, with dynamic resolution fallback."""
+    """Load a trained model for serving, with dynamic resolution fallback and thread-safety."""
     global _loaded_model, _model_algorithm, _active_model_info
     if model_path is None:
         resolved_path, resolved_algo, resolved_id = resolve_active_production_model()
@@ -226,15 +277,28 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
 
     from stable_baselines3 import PPO, SAC
     AlgClass = SAC if algorithm == "SAC" else PPO
-    _loaded_model = AlgClass.load(model_path)
-    _model_algorithm = algorithm
-    _active_model_info.clear()
-    _active_model_info.update({
-        "model_id": model_id or os.path.splitext(os.path.basename(model_path))[0],
-        "model_path": model_path,
-        "algorithm": algorithm,
-        "loaded_at": time.time(),
-    })
+    new_model = AlgClass.load(model_path)
+    with _model_lock:
+        now_ts = time.time()
+        _loaded_model = new_model
+        _model_algorithm = algorithm
+        obs_dim = (
+            int(new_model.observation_space.shape[0])
+            if hasattr(new_model, "observation_space") and hasattr(new_model.observation_space, "shape")
+            else 51
+        )
+        _active_model_info.clear()
+        _active_model_info.update({
+            "model_id": model_id or os.path.splitext(os.path.basename(model_path))[0],
+            "model_path": model_path,
+            "algorithm": algorithm,
+            "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+            "description": f"Active production policy ({algorithm}) serving real-time inferences with Box([-1.0, 1.0]) safety projection and fail-closed zero-action fallback safeguards.",
+            "action_space": "Continuous Box([-1.0], [1.0])",
+            "observation_dim": obs_dim,
+            "loaded_at": now_ts,
+            "loaded_at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
+        })
     return _loaded_model
 
 
@@ -274,48 +338,28 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Production CORS: allow localhost ports and Docker internal networks
+ALLOWED_ORIGINS = [
+    "http://localhost:3000",   # Grafana
+    "http://127.0.0.1:3000",
+    "http://localhost:8501",   # Streamlit UI
+    "http://127.0.0.1:8501",
+    "http://localhost:8000",   # Serving API
+    "http://127.0.0.1:8000",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
 
-class RequestTracingMiddleware(BaseHTTPMiddleware):
-    """Assigns unique correlation IDs and emits structured JSON access logs."""
-
-    async def dispatch(self, request: Request, call_next):
-        corr_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
-        t_start = time.time()
-        response = await call_next(request)
-        duration_ms = (time.time() - t_start) * 1000
-        response.headers["X-Correlation-ID"] = corr_id
-        response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
-
-        if request.url.path not in ["/metrics"]:
-            logger.info(
-                f"{request.method} {request.url.path} [{response.status_code}] {duration_ms:.2f}ms",
-                extra={
-                    "correlation_id": corr_id,
-                    "extra_data": {
-                        "path": request.url.path,
-                        "method": request.method,
-                        "status_code": response.status_code,
-                        "duration_ms": round(duration_ms, 2),
-                    },
-                },
-            )
-        return response
-
-
-app.add_middleware(RequestTracingMiddleware)
-
-
 @app.middleware("http")
-async def security_middleware(request: Request, call_next):
-    """Optional production security layer: enforces X-API-Key if API_KEY is configured."""
+async def combined_logging_and_security_middleware(request: Request, call_next):
+    """Production request pipeline: handles API key verification, tracing, and structured logging."""
     configured_key = os.getenv("API_KEY")
     if configured_key:
         exempt_paths = ["/health", "/ready", "/metrics", "/docs", "/openapi.json"]
@@ -327,7 +371,28 @@ async def security_middleware(request: Request, call_next):
                     status_code=401,
                     media_type="application/json",
                 )
-    return await call_next(request)
+
+    corr_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
+    t_start = time.time()
+    response = await call_next(request)
+    duration_ms = (time.time() - t_start) * 1000
+    response.headers["X-Correlation-ID"] = corr_id
+    response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
+
+    if request.url.path not in ["/metrics"]:
+        logger.info(
+            f"{request.method} {request.url.path} [{response.status_code}] {duration_ms:.2f}ms",
+            extra={
+                "correlation_id": corr_id,
+                "extra_data": {
+                    "path": request.url.path,
+                    "method": request.method,
+                    "status_code": response.status_code,
+                    "duration_ms": round(duration_ms, 2),
+                },
+            },
+        )
+    return response
 
 
 # ── Request/Response Models ──
@@ -531,12 +596,13 @@ async def drift_alert_webhook(raw_request: Request):
         should_retrain = any("drift" in name.lower() for name in alert_names)
         retrain_result = None
         if should_retrain and firing:
-            retrain_result = execute_autonomous_retrain(
+            retrain_result = await asyncio.to_thread(
+                execute_autonomous_retrain,
                 reason=f"alertmanager_{','.join(alert_names)}",
                 drifted_features=alert_names,
             )
 
-        CONSTRAINT_VIOLATIONS.labels(violation_type="alertmanager_dispatch").inc()
+        ALERT_DISPATCHES.labels(source="alertmanager").inc()
         return {
             "status": "ALERTMANAGER_PROCESSED",
             "firing_alerts": len(firing),
@@ -554,7 +620,8 @@ async def drift_alert_webhook(raw_request: Request):
     retrain_result = None
     if req.trigger_retrain:
         retrain_job_id = f"retrain_{int(time.time())}_{req.dataset_name}"
-        retrain_result = execute_autonomous_retrain(
+        retrain_result = await asyncio.to_thread(
+            execute_autonomous_retrain,
             reason=req.alert_source,
             drifted_features=req.drifted_features,
         )
@@ -576,8 +643,6 @@ async def drift_alert_webhook(raw_request: Request):
 
     if req.trigger_retrain:
         try:
-            import asyncio
-
             async def _dispatch_remediation():
                 logger.warning(
                     f"Automated drift remediation triggered for '{req.dataset_name}' (severity={req.severity})",
@@ -603,7 +668,7 @@ async def drift_alert_webhook(raw_request: Request):
         except Exception as e:
             logger.warning(f"Warning creating async remediation task: {e}")
 
-    CONSTRAINT_VIOLATIONS.labels(violation_type="drift_alert").inc()
+    ALERT_DISPATCHES.labels(source=req.alert_source).inc()
     return {
         "status": "ALERT_PROCESSED",
         "retrain_triggered": req.trigger_retrain,
@@ -723,6 +788,21 @@ async def predict(request: InferenceRequest):
         explanation = "Raw action exceeded safe physical boundaries [-1.0, 1.0] and was projected."
     else:
         explanation = "Action within normal physical operating parameters."
+
+    try:
+        from src.monitor.activity_logger import activity_logger
+        activity_logger.log_inference_event(
+            asset_family=request.asset_family,
+            scenario_preset="live_api_request",
+            inputs={"obs_dim": actual_dim},
+            action=safe_action,
+            is_safe=not was_projected,
+            was_projected=was_projected,
+            latency_ms=round(latency, 2),
+            explanation=explanation,
+        )
+    except Exception:
+        pass
 
     return InferenceResponse(
         action=safe_action,

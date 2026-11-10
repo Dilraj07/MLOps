@@ -1,0 +1,38 @@
+name: Sync to Hugging Face Spaces
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sync-to-hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+
+      - name: Push to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_NAME: ${{ secrets.HF_SPACE_NAME || 'energy-rl-controller' }}
+        if: env.HF_TOKEN != ''
+        run: |
+          git config --global user.email "ci@dilraj07.dev"
+          git config --global user.name "Energy-MLOps-CI"
+          mkdir -p /tmp/hf_bundle
+          cp deploy/hf_spaces/README.md /tmp/hf_bundle/README.md
+          cp deploy/hf_spaces/requirements.txt /tmp/hf_bundle/requirements.txt
+          cp app.py /tmp/hf_bundle/
+          cp -r configs /tmp/hf_bundle/
+          cp -r models /tmp/hf_bundle/
+          cp -r src /tmp/hf_bundle/
+          cd /tmp/hf_bundle
+          git init -b main
+          git add .
+          git commit -m "Auto-deploy from commit ${{ github.sha }}"
+          git remote add space "https://user:$HF_TOKEN@huggingface.co/spaces/$HF_SPACE_NAME"
+          git push -f space main
+

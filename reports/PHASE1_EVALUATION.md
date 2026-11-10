@@ -1,5 +1,5 @@
 # Phase 1 – Initial Evaluation (auto-generated)
-- **Generated:** 2026-11-09 22:20 · **Git Commit:** `b920bd8`
+- **Generated:** 2026-11-10 16:16 · **Git Commit:** `6fef0f0`
 - **Environment:** Python 3.11, CityLearn 3.0.2, Stable-Baselines3 2.0.0, MLflow
 
 KPIs are CityLearn ratios versus the no-control run on the same held-out test window: **1.0 = no control, lower is better, >1.0 is worse**.
@@ -18,8 +18,8 @@ Rule-based agents and SAC are evaluated on the exact same test window; SAC train
 | no_control | 1 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.000 | 0.000 | 0.000 |
 | basic_rbc | 1 | 1.000 | 1.016 | 1.063 | 0.822 | 1.000 | 0.000 | 0.000 | 0.000 |
 | tou_rbc | 1 | 1.000 | 1.011 | 1.358 | 1.000 | 1.000 | 0.000 | 0.000 | 0.000 |
-| forecast_driven | 1 | 1.000 | 1.026 | 1.106 | 1.085 | 1.000 | 0.000 | 0.000 | 0.000 |
-| sac | 1 | 1.000 | 1.000 | 0.998 | 0.998 | 1.000 | 0.000 | 0.000 | 0.000 |
+| forecast_driven | 1 | 1.000 | 1.022 | 1.087 | 1.000 | 1.000 | 0.000 | 0.000 | 0.000 |
+| sac | 1 | 1.000 | 1.000 | 0.998 | 0.999 | 1.000 | 0.000 | 0.000 | 0.000 |
 
 ## hvac_cz2
 | agent | seeds | cost | carbon | daily peak | all-time peak | 1-load factor | cold disc. | hot disc. | unserved |
@@ -57,20 +57,20 @@ Rule-based agents and SAC are evaluated on the exact same test window; SAC train
 | hvac_cz1 | persistence | 12.3903 | 25.4953 | 0.210 |
 | hvac_cz1 | seasonal_naive | 31.1874 | 52.0589 | 0.528 |
 | hvac_cz1 | ridge | 15.5996 | 22.8066 | 0.264 |
-| hvac_cz1 | hist_gbm | 7.0762 | 11.9162 | 0.120 |
+| hvac_cz1 | hist_gbm | 7.0999 | 11.9230 | 0.120 |
 | ev_2022 | persistence | 1.1859 | 1.6770 | 0.394 |
 | ev_2022 | seasonal_naive | 1.0650 | 1.7594 | 0.354 |
 | ev_2022 | ridge | 0.8290 | 1.2137 | 0.275 |
-| ev_2022 | hist_gbm | 0.7414 | 1.0992 | 0.246 |
+| ev_2022 | hist_gbm | 0.7444 | 1.0997 | 0.247 |
 
 ## Rolling Time-Series Cross-Validation (4 Folds)
 | scenario | model | MAE (mean ± std) | RMSE (mean ± std) |
 |---|---|---|---|
-| hvac_cz1 | hist_gbm | 12.409 ± 5.875 | 20.938 ± 8.845 |
+| hvac_cz1 | hist_gbm | 12.407 ± 5.811 | 20.953 ± 8.779 |
 | hvac_cz1 | persistence | 16.192 ± 5.391 | 31.696 ± 11.964 |
 | hvac_cz1 | ridge | 18.305 ± 4.684 | 28.219 ± 8.662 |
 | hvac_cz1 | seasonal_naive | 35.885 ± 7.903 | 59.794 ± 13.836 |
-| ev_2022 | hist_gbm | 0.779 ± 0.105 | 1.131 ± 0.129 |
+| ev_2022 | hist_gbm | 0.781 ± 0.104 | 1.134 ± 0.130 |
 | ev_2022 | persistence | 1.102 ± 0.101 | 1.596 ± 0.094 |
 | ev_2022 | ridge | 0.869 ± 0.069 | 1.233 ± 0.080 |
 | ev_2022 | seasonal_naive | 1.142 ± 0.141 | 1.912 ± 0.321 |
@@ -107,7 +107,7 @@ Three candidate models were evaluated to select the best baseline for Phase 2:
 | no_control | 1.000 | 1.000 | 1.000 |
 | basic_rbc | 1.000 | 1.016 | 1.063 |
 | **tou_rbc** | 1.000 | 1.011 | 1.358 |
-| **forecast_driven** | 1.000 | 1.026 | 1.106 |
+| **forecast_driven** | 1.000 | 1.022 | 1.087 |
 | **sac** | 1.000 | 1.000 | 0.998 |
 
 ### Selected Baseline

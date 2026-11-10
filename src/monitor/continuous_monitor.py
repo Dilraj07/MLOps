@@ -54,13 +54,14 @@ class LiveTrafficDriftMonitor:
         self.ks_alpha = ks_alpha
         self.on_drift_callback = on_drift_callback
 
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._buffer: collections.deque = collections.deque(maxlen=window_size)
         self._total_inferences = 0
         self._last_evaluated_time: Optional[float] = None
         self._running: bool = False
         self._worker_thread: Optional[threading.Thread] = None
         self._stop_event: threading.Event = threading.Event()
+        self._drift_alert_active: bool = False
         self._last_report: Dict[str, Any] = {
             "status": "UNINITIALIZED",
             "drift_detected": False,
@@ -94,14 +95,11 @@ class LiveTrafficDriftMonitor:
         with self._lock:
             self._buffer.append(arr)
             self._total_inferences += 1
-            current_count = len(self._buffer)
-
-        # Lazy initialize baseline from first normal operational window if none provided
-        if self.baseline_data is None and current_count >= self.min_samples:
-            with self._lock:
-                if self.baseline_data is None and len(self._buffer) >= self.min_samples:
-                    initial_samples = np.array(list(self._buffer))
-                    self.set_baseline(initial_samples)
+            if self.baseline_data is None and len(self._buffer) >= self.min_samples:
+                initial_samples = np.array(list(self._buffer))
+                self.baseline_data = np.asarray(initial_samples, dtype=np.float32)
+                n_cols = self.baseline_data.shape[1] if self.baseline_data.ndim > 1 else 1
+                self.feature_names = [f"feature_{i}" for i in range(n_cols)]
 
     def evaluate_drift(self, force: bool = False) -> Dict[str, Any]:
         """
@@ -150,8 +148,8 @@ class LiveTrafficDriftMonitor:
                 except Exception:
                     pass
 
-            # A feature is marked drifted if PSI >= threshold
-            if psi >= self.psi_threshold:
+            # A feature is marked drifted if PSI >= threshold OR statistically significant KS shift with moderate divergence
+            if psi >= self.psi_threshold or (p_val < self.ks_alpha and psi >= 0.10):
                 drifted_features.append(feat_name)
 
         mean_psi = float(np.mean(list(psi_scores.values()))) if psi_scores else 0.0
@@ -179,12 +177,18 @@ class LiveTrafficDriftMonitor:
             "ks_pvalues": ks_pvalues,
         }
 
+        newly_drifted = False
         with self._lock:
             self._last_evaluated_time = now
             self._last_report = report
+            if drift_detected and not self._drift_alert_active:
+                newly_drifted = True
+                self._drift_alert_active = True
+            elif not drift_detected:
+                self._drift_alert_active = False
 
-        # Trigger registered callback if drift was newly identified
-        if drift_detected and self.on_drift_callback is not None:
+        # Trigger registered callback ONLY if drift was newly identified (edge-triggered)
+        if newly_drifted and self.on_drift_callback is not None:
             try:
                 self.on_drift_callback(report)
             except Exception as e:

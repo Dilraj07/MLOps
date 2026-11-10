@@ -6,11 +6,19 @@ route:
   group_wait: 10s
   group_interval: 30s
   repeat_interval: 1h
-  receiver: "serving_drift_webhook"
+  receiver: "default_ops_log"
+  routes:
+    # Closed-loop autonomous retrain only triggers on data drift alerts
+    - match:
+        alertname: ContinuousDataDriftDetected
+      receiver: "serving_drift_webhook"
+      continue: true
 
 receivers:
+  - name: "default_ops_log"
+    # Fallback receiver for latency, fallback rates, and infrastructure down alerts
+
   - name: "serving_drift_webhook"
     webhook_configs:
       - url: "http://controller-api:8000/alerts/drift"
         send_resolved: true
-

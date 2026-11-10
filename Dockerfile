@@ -27,7 +27,6 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # Copy source tree and configuration
 COPY src/ src/
 COPY configs/ configs/
-COPY models/ models/
 COPY params.yaml .
 
 # Create unprivileged production user and ensure operational directories exist
@@ -42,4 +41,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')" || exit 1
 
-CMD ["uvicorn", "src.serving.api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+CMD ["uvicorn", "src.serving.api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

@@ -1,4 +1,4 @@
-.PHONY: help setup test test-e2e lint eda features forecast baselines train-generalist report artifacts serve ui docker-build clean
+.PHONY: help setup test test-e2e lint eda features forecast baselines train-generalist report artifacts serve ui docker-build docker-up docker-down docker-status docker-logs clean
 
 PYTHON ?= python
 
@@ -6,7 +6,7 @@ help:
 	@echo "MLOps Production Pipeline CLI Commands:"
 	@echo "  make setup            - Install pinned dependencies"
 	@echo "  make lint             - Run Ruff code quality and style checks"
-	@echo "  make test             - Run unit & integration test suite (83 tests)"
+	@echo "  make test             - Run unit & integration test suite (99 tests)"
 	@echo "  make test-e2e         - Run live network socket end-to-end integration test"
 	@echo "  make train-generalist - Train Multi-Asset Generalist SAC policy & forecaster"
 	@echo "  make eda              - Run exploratory data analysis and generate profile plots"
@@ -18,6 +18,10 @@ help:
 	@echo "  make serve            - Launch production FastAPI inference & shadow server"
 	@echo "  make ui               - Launch interactive Streamlit operations platform"
 	@echo "  make docker-build     - Build hardened production Docker container"
+	@echo "  make docker-up        - Start complete 5-container production stack with persistent TSDB"
+	@echo "  make docker-down      - Gracefully terminate Docker compose stack"
+	@echo "  make docker-status    - Inspect health and runtime status of Docker compose services"
+	@echo "  make docker-logs      - Stream live logs from all Docker compose services"
 
 setup:
 	pip install --upgrade pip
@@ -62,3 +66,30 @@ ui:
 
 docker-build:
 	docker build -t energy-controller:latest .
+
+docker-up:
+	docker compose up -d
+
+docker-down:
+	docker compose down
+
+docker-status:
+	docker compose ps
+
+docker-logs:
+	docker compose logs -f
+
+monitor-flow:
+	$(PYTHON) src/pipeline/automated_monitoring_flow.py
+
+monitor-serve:
+	$(PYTHON) scripts/run_prefect_worker.py
+
+tunnel-ui:
+	bin/cloudflared tunnel --url http://localhost:8501
+
+tunnel-grafana:
+	bin/cloudflared tunnel --url http://localhost:3000
+
+tunnel-api:
+	bin/cloudflared tunnel --url http://localhost:8000

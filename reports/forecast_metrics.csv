@@ -2,8 +2,8 @@ scenario,model,MAE,RMSE,nMAE
 hvac_cz1,persistence,12.3903,25.4953,0.21
 hvac_cz1,seasonal_naive,31.1874,52.0589,0.528
 hvac_cz1,ridge,15.5996,22.8066,0.264
-hvac_cz1,hist_gbm,7.0762,11.9162,0.12
+hvac_cz1,hist_gbm,7.0999,11.923,0.12
 ev_2022,persistence,1.1859,1.677,0.394
 ev_2022,seasonal_naive,1.065,1.7594,0.354
 ev_2022,ridge,0.829,1.2137,0.275
-ev_2022,hist_gbm,0.7414,1.0992,0.246
+ev_2022,hist_gbm,0.7444,1.0997,0.247

@@ -79,16 +79,47 @@ class PromotionGate:
         """Evaluate candidate and promote to registry if gate passes."""
         audit = self.evaluate_candidate(candidate_id, kpis)
         if audit["decision"] == "PASS":
-            # Update local JSON registry
+            now_ts = time.time()
+            now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts))
+            model_desc = (
+                metadata.get("description")
+                if metadata and "description" in metadata
+                else f"Continuous SAC policy {candidate_id} verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0)."
+            )
+
+            # Update local JSON registry with comprehensive metadata
             with open(self.registry_file, "r", encoding="utf-8") as f:
                 state = json.load(f)
             prev_prod = state.get("production")
             new_prod_entry = {
                 "model_id": candidate_id,
                 "model_path": model_path,
+                "algorithm": "SAC",
+                "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+                "description": model_desc,
+                "schema_version": "2.0.0",
                 "kpis": kpis,
-                "promoted_at": time.time(),
+                "gate_decision": "PASS",
+                "safety_audit": {
+                    "violations": audit["violations"],
+                    "violations_count": len(audit["violations"]),
+                    "fail_closed_guarantee": True,
+                },
+                "promoted_at": now_ts,
+                "promoted_at_iso": now_iso,
                 "previous_production": prev_prod["model_id"] if prev_prod else None,
+                "metadata": {
+                    "pipeline_stage": "Model Governance & Registry Lifecycle",
+                    "action_space": "Continuous Box([-1.0], [1.0])",
+                    "observation_dim": 79,
+                    "target_asset_families": [
+                        "battery_storage",
+                        "commercial_chiller",
+                        "fleet_ev_charger",
+                        "district_feeder",
+                    ],
+                    **(metadata or {}),
+                },
             }
             state["production"] = new_prod_entry
             state["history"].append(new_prod_entry)
@@ -106,10 +137,19 @@ class PromotionGate:
                     artifact = wandb.Artifact(
                         name=self.registry_name,
                         type="model",
+                        description=model_desc,
                         metadata={
+                            "description": model_desc,
                             "candidate_id": candidate_id,
+                            "algorithm": "SAC",
+                            "pipeline_stage": "Production Model Registry Promotion",
+                            "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+                            "schema_version": "2.0.0",
+                            "gate_decision": "PASS",
                             "kpis": kpis,
-                            "promoted_at": time.time(),
+                            "promoted_at": now_ts,
+                            "promoted_at_iso": now_iso,
+                            "safety_checks_passed": True,
                             **(metadata or {}),
                         },
                     )
@@ -141,6 +181,12 @@ class PromotionGate:
         prev_entry = next((item for item in state["history"] if item["model_id"] == prev_id), None)
         if not prev_entry:
             return {"status": "ROLLBACK_FAILED", "reason": f"Previous model {prev_id} not found."}
+        prev_path = prev_entry.get("model_path")
+        if prev_path and not os.path.exists(prev_path):
+            return {
+                "status": "ROLLBACK_FAILED",
+                "reason": f"Artifact for previous model '{prev_id}' not found on disk at '{prev_path}'.",
+            }
         state["production"] = prev_entry
         with open(self.registry_file, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2)

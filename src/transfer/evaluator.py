@@ -52,7 +52,18 @@ class TransferEvaluator:
             action, _ = self.model.predict(pred_obs, deterministic=True)
             actions_log.append(action.copy())
             states_log.append(obs.copy())
-            obs, _, terminated, truncated, _ = env.step(action)
+
+            step_action = action
+            if hasattr(env, "action_space") and env.action_space.shape:
+                act_dim = env.action_space.shape[0]
+                if action.shape[0] > act_dim:
+                    step_action = action[:act_dim]
+                elif action.shape[0] < act_dim:
+                    step_action = np.pad(action, (0, act_dim - action.shape[0]))
+                if hasattr(env.action_space, "low") and hasattr(env.action_space, "high"):
+                    step_action = np.clip(step_action, env.action_space.low, env.action_space.high)
+
+            obs, _, terminated, truncated, _ = env.step(step_action)
             done = terminated or truncated
 
         kpis = district_kpis(raw_env)
