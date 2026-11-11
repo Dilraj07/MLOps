@@ -10,6 +10,7 @@ COPY requirements.txt .
 RUN grep -v "citylearn" requirements.txt > req_filtered.txt && \
     pip install --no-cache-dir -r req_filtered.txt && \
     pip install --no-cache-dir --no-deps citylearn==3.0.2 && \
+    pip install --no-cache-dir "pyarrow==15.0.2" && \
     rm req_filtered.txt
 
 COPY src/ src/
