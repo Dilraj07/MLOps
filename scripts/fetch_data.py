@@ -9,8 +9,11 @@ import sys
 import urllib.error
 import urllib.request
 
-GITHUB_TREE_URL = "https://api.github.com/repos/citylearn-project/CityLearn/git/trees/master?recursive=1"
-RAW_BASE_URL = "https://raw.githubusercontent.com/citylearn-project/CityLearn/master/"
+# Pin datasets to the CityLearn release we install (citylearn==3.0.2). Upstream master schemas
+# add reward-function attributes (e.g. "version") that CityLearn 3.0.2 cannot load.
+CITYLEARN_DATA_REF = os.environ.get("CITYLEARN_DATA_REF", "v3.0.2")
+GITHUB_TREE_URL = f"https://api.github.com/repos/citylearn-project/CityLearn/git/trees/{CITYLEARN_DATA_REF}?recursive=1"
+RAW_BASE_URL = f"https://raw.githubusercontent.com/citylearn-project/CityLearn/{CITYLEARN_DATA_REF}/"
 
 # Datasets specified in Phase 1 plan (S1 HVAC + S2 EV)
 TARGET_DATASETS = [

@@ -45,7 +45,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: data/raw
-        key: citylearn-datasets-v1
+        key: citylearn-datasets-v3.0.2
 
     - name: Fetch Datasets & Build Features
       env:
