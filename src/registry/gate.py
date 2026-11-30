@@ -172,6 +172,106 @@ class PromotionGate:
             audit["promoted"] = False
         return audit
 
+    def stage_candidate(
+        self,
+        candidate_id: str,
+        kpis: Dict[str, float],
+        model_path: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Audit a candidate and record it for human review without promoting it.
+
+        Used by automated retraining (e.g. drift-triggered), which must never
+        change the Production pointer on its own (AGENTS.md §8.6, §9).
+
+        Args:
+            candidate_id: Unique identifier of the candidate checkpoint.
+            kpis: Empirically measured KPI ratios (cost, peak, discomfort, unserved energy).
+            model_path: Path to the candidate checkpoint on disk.
+            metadata: Optional extra context (trigger reason, drifted features).
+
+        Returns:
+            The gate audit dict, plus ``staged_status`` set to ``PENDING_APPROVAL``
+            when the gate passed or ``REJECTED`` when it failed, and ``promoted=False``.
+        """
+        audit = self.evaluate_candidate(candidate_id, kpis)
+        staged_status = "PENDING_APPROVAL" if audit["decision"] == "PASS" else "REJECTED"
+        now_ts = time.time()
+        entry = {
+            "model_id": candidate_id,
+            "model_path": model_path,
+            "algorithm": "SAC",
+            "kpis": kpis,
+            "gate_decision": audit["decision"],
+            "violations": audit["violations"],
+            "status": staged_status,
+            "staged_at": now_ts,
+            "staged_at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
+            "metadata": metadata or {},
+        }
+        with open(self.registry_file, "r", encoding="utf-8") as f:
+            state = json.load(f)
+        state.setdefault("candidates", []).append(entry)
+        with open(self.registry_file, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+
+        audit["staged_status"] = staged_status
+        audit["promoted"] = False
+        return audit
+
+    def approve_candidate(self, candidate_id: str, approved_by: str) -> Dict[str, Any]:
+        """Promote a staged ``PENDING_APPROVAL`` candidate after explicit human sign-off.
+
+        The candidate is re-audited through :meth:`promote_candidate` using its
+        recorded KPIs, so thresholds are enforced again at approval time.
+
+        Args:
+            candidate_id: Identifier of a candidate previously recorded by :meth:`stage_candidate`.
+            approved_by: Name of the human approver, written to the audit trail.
+
+        Returns:
+            The promotion audit dict, or ``{"status": "APPROVAL_FAILED", "reason": ...}``
+            when the candidate is unknown, not pending, or its checkpoint is missing.
+        """
+        if not approved_by or not approved_by.strip():
+            return {"status": "APPROVAL_FAILED", "reason": "An approver name is required."}
+        with open(self.registry_file, "r", encoding="utf-8") as f:
+            state = json.load(f)
+        candidates = state.get("candidates", [])
+        entry = next((c for c in reversed(candidates) if c.get("model_id") == candidate_id), None)
+        if entry is None:
+            return {"status": "APPROVAL_FAILED", "reason": f"Candidate '{candidate_id}' not found."}
+        if entry.get("status") != "PENDING_APPROVAL":
+            return {
+                "status": "APPROVAL_FAILED",
+                "reason": f"Candidate '{candidate_id}' has status '{entry.get('status')}', not PENDING_APPROVAL.",
+            }
+        model_path = entry.get("model_path")
+        if model_path and not os.path.exists(model_path):
+            return {
+                "status": "APPROVAL_FAILED",
+                "reason": f"Checkpoint for '{candidate_id}' not found on disk at '{model_path}'.",
+            }
+
+        result = self.promote_candidate(
+            candidate_id=candidate_id,
+            kpis=entry["kpis"],
+            model_path=model_path,
+            metadata={**entry.get("metadata", {}), "approved_by": approved_by.strip()},
+        )
+
+        # promote_candidate rewrote the file; reload before updating the candidate status.
+        with open(self.registry_file, "r", encoding="utf-8") as f:
+            state = json.load(f)
+        for c in state.get("candidates", []):
+            if c.get("model_id") == candidate_id and c.get("status") == "PENDING_APPROVAL":
+                c["status"] = "APPROVED" if result.get("promoted") else "REJECTED"
+                c["approved_by"] = approved_by.strip()
+                c["reviewed_at"] = time.time()
+        with open(self.registry_file, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+        return result
+
     def rollback(self) -> Dict[str, Any]:
         """Rollback production model to the immediately preceding version."""
         with open(self.registry_file, "r", encoding="utf-8") as f:

@@ -292,6 +292,18 @@ Provides interactive access across 9 operational tabs:
 8. Data Quality & Feature Drift Monitoring
 9. Sim-to-Real Shadow Mode Gateway & District Interconnect
 
+### 6.7 Presentation Simulator (`/sim`)
+```bash
+uvicorn src.serving.api:app --port 8000
+# then open http://localhost:8000/sim
+```
+A standalone page (`static/simulator/`) served by the API, separate from the Streamlit portal:
+1. **24-hour replay**: steps `BatteryStorageEnv` through a synthetic scenario day (training-distribution day, heatwave peak, solar surplus) under No control, a TOU rule-based controller and the loaded RL policy. Shows tariff vs battery action, grid import and SOC, plus a cost/peak scorecard.
+2. **Asset transfer & safety**: picks a descriptor (or an unseen variant), runs the compatibility check and a zero-shot replay with 0 fine-tuning steps. "Break the system" buttons send a NaN observation to `/predict`, stale telemetry to `/shadow/telemetry`, and an out-of-range action through the output bound and SOC feasibility projection.
+3. **Neighbourhood feeder**: 24 calls to `/district/coordinate`, showing transformer load with the coordinator off vs on.
+
+Backend: `src/serving/demo.py` and `/demo/*` routes in `src/serving/demo_routes.py`. Scenario inputs are synthetic; all results come from the environment physics and the loaded model, and demo traffic does not enter the drift-monitor buffer.
+
 ---
 
 ## 7. Research Evaluation & Empirical Hypotheses

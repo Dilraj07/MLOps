@@ -52,7 +52,7 @@ Operating reinforcement learning policies on physical grid infrastructure requir
 The serving API (`src/serving/api.py`) decouples model execution from the process lifecycle:
 
 ### Zero-Downtime Hot-Reload
-- When a candidate model is retrained and passes `PromotionGate`, it is loaded atomically into serving memory (`POST /reload`).
+- When a candidate model is retrained and passes `PromotionGate`, it is staged as `PENDING_APPROVAL`. It is promoted and loaded atomically into serving memory only after an operator calls `POST /registry/approve` with `candidate_id` and `approved_by`.
 - In-flight requests continue completing on the prior model; subsequent requests transition seamlessly without dropping TCP connections or restarting pods.
 
 ### Instantaneous O(1) Rollback
@@ -76,7 +76,8 @@ The serving API (`src/serving/api.py`) decouples model execution from the proces
 | `/metrics` | GET | <10ms | Prometheus-compatible metrics scrape endpoint. |
 | `/reload` | POST | <20ms | Hot-reload active production model from registry. |
 | `/rollback` | POST | <15ms | Rollback production model to previous known-good version. |
-| `/alerts/drift` | POST | <2ms | Closed-loop webhook receiver triggering background retrain. |
+| `/alerts/drift` | POST | <2ms | Closed-loop webhook receiver triggering background retrain (candidate staged for approval). |
+| `/registry/approve` | POST | — | Human sign-off: promotes a `PENDING_APPROVAL` candidate and hot-reloads it. |
 
 ---
 

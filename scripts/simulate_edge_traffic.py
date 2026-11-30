@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
-BASE_URL = os.getenv("SERVE_URL", "http://localhost:8000")
+BASE_URL = os.getenv("SERVE_URL", "http://127.0.0.1:8000")
 
 def http_post(endpoint: str, payload: dict) -> dict:
     url = f"{BASE_URL}{endpoint}"
@@ -25,7 +25,7 @@ def http_post(endpoint: str, payload: dict) -> dict:
         return {}
 
 def run_loop():
-    print(f"[*] Starting continuous telemetry traffic stream against {BASE_URL}...")
+    print(f"[*] Starting continuous telemetry traffic stream against {BASE_URL}...", flush=True)
     step = 0
     while True:
         step += 1
@@ -84,6 +84,9 @@ def run_loop():
         if step % 3 == 0:
             feeder_cap = 40.0 if (17 <= hour <= 21) else 65.0
             http_post("/district/coordinate", {"hour": hour, "feeder_capacity_kw": feeder_cap})
+
+        if step % 10 == 0:
+            print(f"[telemetry] Emitted {step} edge telemetry events, inferences & microgrid dispatches.", flush=True)
 
         time.sleep(1.0)
 

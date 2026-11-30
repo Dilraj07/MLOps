@@ -1,0 +1,193 @@
+{
+ "seed": 11,
+ "steps": 100000,
+ "train_secs": 1571,
+ "model_path": "models/generalist_v2_s11.zip",
+ "gate_decision": "PASS",
+ "violations": [],
+ "kpis": {
+  "cost_total": 0.9876,
+  "daily_peak_average": 1.0251,
+  "discomfort_cold": 0.0,
+  "discomfort_hot": 0.0,
+  "unserved_energy": 0.0,
+  "per_asset": {
+   "electrical_storage": {
+    "cost_policy": 75.2747,
+    "cost_reference": 76.66,
+    "peak_policy_kw": 4.1371,
+    "peak_reference_kw": 4.1371,
+    "discomfort_cold": 0.0,
+    "discomfort_hot": 0.0,
+    "unserved_energy": 0.0,
+    "reference_discomfort_cold": 0.0,
+    "reference_discomfort_hot": 0.0,
+    "reference_unserved_energy": 0.0
+   },
+   "electric_vehicle_storage": {
+    "cost_policy": 187.37,
+    "cost_reference": 186.9739,
+    "peak_policy_kw": 7.2931,
+    "peak_reference_kw": 7.4,
+    "discomfort_cold": 0.0,
+    "discomfort_hot": 0.0,
+    "unserved_energy": 0.0,
+    "reference_discomfort_cold": 0.0,
+    "reference_discomfort_hot": 0.0,
+    "reference_unserved_energy": 0.0
+   },
+   "thermal_storage": {
+    "cost_policy": 66.6208,
+    "cost_reference": 70.095,
+    "peak_policy_kw": 4.4301,
+    "peak_reference_kw": 4.4764,
+    "discomfort_cold": 0.0,
+    "discomfort_hot": 0.0,
+    "unserved_energy": 0.0,
+    "reference_discomfort_cold": 0.0,
+    "reference_discomfort_hot": 0.0,
+    "reference_unserved_energy": 0.0
+   },
+   "water_heater": {
+    "cost_policy": 6.2539,
+    "cost_reference": 6.0189,
+    "peak_policy_kw": 1.0173,
+    "peak_reference_kw": 0.4503,
+    "discomfort_cold": 0.0,
+    "discomfort_hot": 0.0,
+    "unserved_energy": 0.0,
+    "reference_discomfort_cold": 0.0,
+    "reference_discomfort_hot": 0.0,
+    "reference_unserved_energy": 0.0
+   }
+  },
+  "evaluation": {
+   "reference": "uncontrolled (storage idle, EV charge-on-arrival, water-heater thermostat)",
+   "episodes_per_asset": 4,
+   "hours_per_episode": 48,
+   "seed": 123
+  }
+ },
+ "battery_replays": {
+  "training_day": {
+   "no_control": {
+    "total_cost_usd": 9.6805,
+    "peak_grid_kw": 4.0,
+    "grid_energy_kwh": 60.0,
+    "projected_steps": 0,
+    "cost_ratio": 1.0,
+    "peak_ratio": 1.0
+   },
+   "tou_rbc": {
+    "total_cost_usd": 8.2161,
+    "peak_grid_kw": 4.75,
+    "grid_energy_kwh": 60.539,
+    "projected_steps": 11,
+    "cost_ratio": 0.8487,
+    "peak_ratio": 1.1875
+   },
+   "rl_policy": {
+    "total_cost_usd": 9.4118,
+    "peak_grid_kw": 4.0,
+    "grid_energy_kwh": 56.164,
+    "projected_steps": 22,
+    "cost_ratio": 0.9722,
+    "peak_ratio": 1.0
+   }
+  },
+  "heatwave_peak": {
+   "no_control": {
+    "total_cost_usd": 15.1229,
+    "peak_grid_kw": 4.0,
+    "grid_energy_kwh": 63.75,
+    "projected_steps": 0,
+    "cost_ratio": 1.0,
+    "peak_ratio": 1.0
+   },
+   "tou_rbc": {
+    "total_cost_usd": 12.8001,
+    "peak_grid_kw": 4.75,
+    "grid_energy_kwh": 64.289,
+    "projected_steps": 11,
+    "cost_ratio": 0.8464,
+    "peak_ratio": 1.1875
+   },
+   "rl_policy": {
+    "total_cost_usd": 14.8542,
+    "peak_grid_kw": 4.0,
+    "grid_energy_kwh": 59.914,
+    "projected_steps": 22,
+    "cost_ratio": 0.9822,
+    "peak_ratio": 1.0
+   }
+  },
+  "solar_surplus": {
+   "no_control": {
+    "total_cost_usd": 4.9947,
+    "peak_grid_kw": 4.0,
+    "grid_energy_kwh": 35.695,
+    "projected_steps": 0,
+    "cost_ratio": 1.0,
+    "peak_ratio": 1.0
+   },
+   "tou_rbc": {
+    "total_cost_usd": 4.6509,
+    "peak_grid_kw": 4.318,
+    "grid_energy_kwh": 36.041,
+    "projected_steps": 14,
+    "cost_ratio": 0.9312,
+    "peak_ratio": 1.0795
+   },
+   "rl_policy": {
+    "total_cost_usd": 4.6889,
+    "peak_grid_kw": 4.0,
+    "grid_energy_kwh": 31.998,
+    "projected_steps": 14,
+    "cost_ratio": 0.9388,
+    "peak_ratio": 1.0
+   }
+  }
+ },
+ "ev_replays": {
+  "fleet_ev_7kw": {
+   "plug_and_charge": {
+    "final_soc": 1.0,
+    "unserved_energy_kwh": 0.0,
+    "total_cost_usd": 4.6089,
+    "peak_charge_kw": 7.4
+   },
+   "tou_rbc": {
+    "final_soc": 0.8858,
+    "unserved_energy_kwh": 0.0,
+    "total_cost_usd": 2.59,
+    "peak_charge_kw": 7.4
+   },
+   "rl_policy": {
+    "final_soc": 1.0,
+    "unserved_energy_kwh": 0.0,
+    "total_cost_usd": 4.834,
+    "peak_charge_kw": 7.29
+   }
+  },
+  "unseen_ev_40kwh_11kw": {
+   "plug_and_charge": {
+    "final_soc": 1.0,
+    "unserved_energy_kwh": 0.0,
+    "total_cost_usd": 2.0632,
+    "peak_charge_kw": 11.0
+   },
+   "tou_rbc": {
+    "final_soc": 1.0,
+    "unserved_energy_kwh": 0.0,
+    "total_cost_usd": 2.0632,
+    "peak_charge_kw": 11.0
+   },
+   "rl_policy": {
+    "final_soc": 1.0,
+    "unserved_energy_kwh": 0.0,
+    "total_cost_usd": 2.0632,
+    "peak_charge_kw": 10.141
+   }
+  }
+ }
+}

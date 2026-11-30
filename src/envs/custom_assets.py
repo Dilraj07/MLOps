@@ -8,12 +8,24 @@ from gymnasium import spaces
 
 
 class WaterHeaterEnv(gym.Env):
-    """Simplified water heater (thermostatic asset). Maintain temp in comfort band."""
+    """Simplified water heater (thermostatic asset). Maintain temp in comfort band.
+
+    Hourly energy balance of a fully mixed tank, in kJ per 1-hour step:
+        q_in     = P_heat [kW] * 3600 s
+        q_loss   = UA [W/K] * (T_water - T_ambient) [K] * 3600 s / 1000
+        q_demand = draw [L/h] * c_p [kJ/(kg K)] * (T_water - 15 C mains)
+        dT       = (q_in - q_loss - q_demand) / (m [kg] * c_p)
+
+    Args:
+        heat_loss_w_per_k: Standby loss coefficient UA in W/K. The default of 2.0 W/K is
+            about 2 kWh/day at a 40 K temperature difference, typical for a 200 L tank.
+    """
     metadata = {"render_modes": []}
 
     def __init__(self, tank_volume_liters=200.0, max_power_kw=4.5,
                  target_temp_low=55.0, target_temp_high=65.0,
-                 ambient_temp=20.0, episode_length=720, seed=None):
+                 ambient_temp=20.0, episode_length=720, seed=None,
+                 heat_loss_w_per_k=2.0):
         super().__init__()
         self.tank_volume = tank_volume_liters
         self.max_power = max_power_kw
@@ -23,7 +35,7 @@ class WaterHeaterEnv(gym.Env):
         self.episode_length = episode_length
         self.specific_heat = 4.186
         self.tank_mass = tank_volume_liters
-        self.heat_loss_coeff = 0.5
+        self.heat_loss_coeff = float(heat_loss_w_per_k)  # UA in W/K
 
         self.observation_space = spaces.Box(
             low=np.array([0, -10, -1, -1, 0, 0], dtype=np.float32),
@@ -51,7 +63,8 @@ class WaterHeaterEnv(gym.Env):
         heating_power = max(0.0, action_val) * self.max_power
         demand = self._get_demand()
         q_in = heating_power * 3600
-        q_loss = self.heat_loss_coeff * (self.water_temp - self.ambient_temp) * 3600
+        # W/K * K * 3600 s / 1000 = kJ per hour (previously missing the /1000, i.e. ~20 kW of loss).
+        q_loss = self.heat_loss_coeff * (self.water_temp - self.ambient_temp) * 3600 / 1000.0
         q_demand = demand * self.specific_heat * (self.water_temp - 15.0)
         dt = (q_in - q_loss - q_demand) / (self.tank_mass * self.specific_heat)
         self.water_temp = np.clip(self.water_temp + dt, 10.0, 95.0)
@@ -68,7 +81,13 @@ class WaterHeaterEnv(gym.Env):
         self._step_count += 1
         self._hour = (self._hour + 1) % 24
         terminated = self._step_count >= self.episode_length
-        return self._get_obs(), float(reward), terminated, False, {}
+        # Diagnostics only: reported so evaluators can measure energy use and comfort.
+        info = {
+            "heating_kw": float(heating_power),
+            "water_temp_c": float(self.water_temp),
+            "price": float(price),
+        }
+        return self._get_obs(), float(reward), terminated, False, info
 
     def _get_obs(self):
         return np.array([self.water_temp, self.ambient_temp,
@@ -170,12 +189,24 @@ class BatteryStorageEnv(gym.Env):
     """
     Stationary electrical battery storage (BESS).
     Models state-of-charge dynamics, round-trip efficiency, degradation, and time-of-use arbitrage.
+
+    Reward per 1-hour step (all in $):
+        grid_kw = building_load_kw + p_battery_kw
+        energy  = (max(0, grid_kw) - building_load_kw) * price   # extra import vs idle; exports earn nothing
+        peak    = lambda_peak * max(0, grid_kw - peak_threshold_kw)
+        reward  = -(energy + peak + 0.005 * |p_battery_kw|)
+
+    Args:
+        peak_threshold_kw: Grid import above this level is penalised. Default 4.0 kW is the
+            uncontrolled peak of the building load profile.
+        lambda_peak: Penalty in $ per kW of import above the threshold, per hour.
     """
     metadata = {"render_modes": []}
 
     def __init__(self, capacity_kwh: float = 13.5, power_limit_kw: float = 5.0,
                  efficiency: float = 0.95, soc_min: float = 0.10, soc_max: float = 0.95,
-                 episode_length: int = 720, seed: int = None):
+                 episode_length: int = 720, seed: int = None,
+                 peak_threshold_kw: float = 4.0, lambda_peak: float = 1.0):
         super().__init__()
         self.capacity = float(capacity_kwh)
         self.power_limit = float(power_limit_kw)
@@ -183,6 +214,8 @@ class BatteryStorageEnv(gym.Env):
         self.soc_min = float(soc_min)
         self.soc_max = float(soc_max)
         self.episode_length = episode_length
+        self.peak_threshold_kw = float(peak_threshold_kw)
+        self.lambda_peak = float(lambda_peak)
 
         self.observation_space = spaces.Box(
             low=np.array([0.0, 0.0, -10.0, -1.0, -1.0, 0.0], dtype=np.float32),
@@ -226,13 +259,15 @@ class BatteryStorageEnv(gym.Env):
         eff_cap = max(1e-3, self.capacity)
         self.soc = float(np.clip(self.soc + delta_e / eff_cap, self.soc_min, self.soc_max))
         price = self._get_price()
-        net_load = self._get_load() + p_actual
+        load = self._get_load()
+        net_load = load + p_actual
 
-        # Economic cost & slight battery cycling degradation penalty
-        energy_cost = p_actual * price
+        # Extra grid cost vs idling (no export credit), peak penalty, and cycling wear
+        energy_cost = (max(0.0, net_load) - load) * price
+        peak_excess = max(0.0, net_load - self.peak_threshold_kw)
         cycle_wear = 0.005 * abs(p_actual)
         self.cumulative_degradation += cycle_wear * 0.0001
-        reward = -(energy_cost + cycle_wear)
+        reward = -(energy_cost + self.lambda_peak * peak_excess + cycle_wear)
 
         self._step_count += 1
         self._hour = (self._hour + 1) % 24
@@ -242,6 +277,8 @@ class BatteryStorageEnv(gym.Env):
             "p_requested_kw": p_req,
             "soc": self.soc,
             "net_load_kw": net_load,
+            "grid_kw": net_load,
+            "peak_excess_kw": peak_excess,
             "curtailed_kw": abs(p_req - p_actual),
         }
         return self._get_obs(), float(reward), terminated, False, info
@@ -373,6 +410,13 @@ class ThermalStorageEnv(gym.Env):
     """
     Thermal Storage Environment (PCM / Chilled Water Storage).
     Decouples chillers/heat-pumps from peak building thermal demand.
+
+    A chiller (COP 3.2) must meet the building's cooling demand D every hour. Discharging
+    the storage covers part of D; charging it adds chiller load:
+        from_storage = min(max(0, -p_storage), D)
+        chiller_kw   = (D - from_storage + max(0, p_storage)) / COP
+        reward       = -chiller_kw * price
+    Discharge beyond D is wasted but still drains the storage.
     """
     metadata = {"render_modes": []}
 
@@ -425,14 +469,17 @@ class ThermalStorageEnv(gym.Env):
 
         cooling_demand = self._get_cooling_demand()
         price = self._get_price()
-        chiller_p_elec = max(0.0, p_actual) / 3.2  # COP = 3.2
+        from_storage = min(max(0.0, -p_actual), cooling_demand)
+        chiller_th_kw = cooling_demand - from_storage + max(0.0, p_actual)
+        chiller_p_elec = chiller_th_kw / 3.2  # COP = 3.2
         energy_cost = chiller_p_elec * price
 
         reward = -energy_cost
         self._step_count += 1
         self._hour = (self._hour + 1) % 24
         terminated = self._step_count >= self.episode_length
-        info = {"soc": self.soc, "chiller_kw": chiller_p_elec, "thermal_p_kw": p_actual}
+        info = {"soc": self.soc, "chiller_kw": chiller_p_elec, "thermal_p_kw": p_actual,
+                "cooling_demand_kw_th": cooling_demand}
         return self._get_obs(), float(reward), terminated, False, info
 
     def _get_obs(self):

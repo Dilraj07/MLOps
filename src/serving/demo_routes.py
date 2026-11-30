@@ -1,0 +1,117 @@
+"""
+HTTP routes for the presentation simulator (``/demo/*``), mounted by ``src.serving.api``.
+
+Demo replays call the loaded model directly instead of going through ``POST /predict``
+so that presentation traffic does not enter the live drift-monitor buffer or the
+production inference metrics.
+"""
+from typing import Any, Callable, Dict, Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from src.serving import demo
+
+
+class ReplayRequest(BaseModel):
+    """24-hour storage replay request."""
+    scenario_id: str = "training_day"
+    descriptor_path: str = "configs/descriptors/residential_battery_10kwh.yaml"
+    initial_soc: float = Field(0.5, ge=0.0, le=1.0)
+
+
+class TransferDemoRequest(BaseModel):
+    """Zero-shot asset swap request; overrides create an unseen variant of a descriptor."""
+    descriptor_path: str
+    overrides: Optional[Dict[str, float]] = None
+    scenario_id: str = "training_day"
+
+
+class ProjectionRequest(BaseModel):
+    """Safety projection probe: a raw controller output at a given state of charge."""
+    descriptor_path: str = "configs/descriptors/residential_battery_10kwh.yaml"
+    soc: float = Field(0.5, ge=0.0, le=1.0)
+    requested_action: float = Field(1.0, ge=-100.0, le=100.0)
+
+
+def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[], Dict[str, Any]]) -> APIRouter:
+    """Create the ``/demo`` router.
+
+    Args:
+        get_model: Returns the loaded SB3 model (loading it if needed); may raise.
+        get_model_info: Returns metadata about the active model.
+
+    Returns:
+        A FastAPI router with scenario, replay, transfer and projection endpoints.
+    """
+    router = APIRouter(prefix="/demo", tags=["presentation simulator"])
+
+    def _policy() -> Optional[demo.PolicyFn]:
+        try:
+            model = get_model()
+        except Exception:
+            return None
+        if model is None or getattr(model.observation_space, "shape", (0,))[0] != 9 + demo.STATE_DIM:
+            return None
+        return demo.make_policy_fn(model)
+
+    def _model_block(policy: Optional[demo.PolicyFn]) -> Dict[str, Any]:
+        info = dict(get_model_info())
+        return {
+            "model_id": info.get("model_id"),
+            "model_path": info.get("model_path"),
+            "available": policy is not None,
+        }
+
+    @router.get("/scenarios")
+    async def scenarios() -> Dict[str, Any]:
+        """List synthetic scenario days and their 24 h input profiles."""
+        return {"scenarios": demo.list_scenarios()}
+
+    @router.get("/assets")
+    async def assets() -> Dict[str, Any]:
+        """List asset descriptors with training-set membership."""
+        return {"assets": demo.list_assets(), "training_descriptors": demo.TRAINING_DESCRIPTORS}
+
+    @router.post("/replay")
+    def replay(req: ReplayRequest) -> Dict[str, Any]:
+        """Replay a 24 h scenario for a storage asset under NoControl, TOU RBC and the RL policy."""
+        if req.scenario_id not in demo.SCENARIOS:
+            raise HTTPException(status_code=404, detail=f"Unknown scenario '{req.scenario_id}'")
+        try:
+            desc, _ = demo.build_descriptor(req.descriptor_path)
+        except (ValueError, OSError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if desc.family not in demo.STORAGE_FAMILIES:
+            raise HTTPException(status_code=400, detail=f"Replay needs a storage asset, got '{desc.family}'")
+        policy = _policy()
+        result = demo.replay_storage(desc, req.scenario_id, policy, initial_soc=req.initial_soc)
+        result["model"] = _model_block(policy)
+        return result
+
+    @router.post("/transfer")
+    def transfer(req: TransferDemoRequest) -> Dict[str, Any]:
+        """Compatibility check plus zero-shot replay for a (possibly unseen) asset."""
+        if req.scenario_id not in demo.SCENARIOS:
+            raise HTTPException(status_code=404, detail=f"Unknown scenario '{req.scenario_id}'")
+        try:
+            desc, in_training = demo.build_descriptor(req.descriptor_path, req.overrides)
+        except (ValueError, OSError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        policy = _policy()
+        result = demo.transfer_demo(desc, in_training, policy, req.scenario_id)
+        result["model"] = _model_block(policy)
+        return result
+
+    @router.post("/safety/project")
+    async def project(req: ProjectionRequest) -> Dict[str, Any]:
+        """Show how the output bound and SOC feasibility projection handle a raw action."""
+        try:
+            desc, _ = demo.build_descriptor(req.descriptor_path)
+        except (ValueError, OSError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if desc.family not in demo.STORAGE_FAMILIES:
+            raise HTTPException(status_code=400, detail="Projection probe needs a storage asset")
+        return demo.project_storage_action(desc, req.soc, req.requested_action)
+
+    return router

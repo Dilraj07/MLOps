@@ -1,8 +1,9 @@
 """
 Automated closed-loop feedback tests:
 Validates continuous live-traffic drift monitoring, autonomous retraining dispatch,
-PromotionGate safety auditing, and atomic hot-swapping in serving runtime.
+PromotionGate safety auditing, staging for human approval, and approved hot-swap.
 """
+import os
 import time
 
 import numpy as np
@@ -10,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.monitor.continuous_monitor import LiveTrafficDriftMonitor
+from src.registry.gate import PromotionGate
 from src.serving import api
 from src.serving.api import (
     app,
@@ -66,13 +68,29 @@ def test_continuous_drift_monitor_detects_distribution_shift():
     assert len(rep["drifted_features"]) > 0
 
 
-def test_autonomous_retrain_and_hotswap_pipeline(tmp_path, monkeypatch):
+PASSING_KPIS = {
+    "cost_total": 0.97,
+    "daily_peak_average": 0.98,
+    "discomfort_cold": 0.0,
+    "discomfort_hot": 0.0,
+    "unserved_energy": 0.0,
+}
+
+
+def test_retrain_stages_candidate_without_promoting(tmp_path, monkeypatch, client):
     """
-    Verify complete autonomous feedback pipeline:
-    Train candidate -> Audit through PromotionGate -> Update registry -> Hot-swap serving model.
+    Drift-triggered retraining must stage a gate-passing candidate as PENDING_APPROVAL,
+    leave Production and the serving model untouched, and only promote after a
+    human calls POST /registry/approve.
     """
+    import json
+
+    from src.training import train_generalist_runner
+
     reg_file = str(tmp_path / "test_reg.json")
     monkeypatch.setenv("REGISTRY_FILE", reg_file)
+    monkeypatch.setattr(train_generalist_runner, "evaluate_generalist_kpis", lambda *a, **k: dict(PASSING_KPIS))
+    model_before = api._active_model_info.get("model_id")
 
     result = execute_autonomous_retrain(
         reason="test_drift_trigger",
@@ -80,12 +98,52 @@ def test_autonomous_retrain_and_hotswap_pipeline(tmp_path, monkeypatch):
         retrain_timesteps=300,
     )
 
-    assert result["status"] == "RETRAIN_AND_HOTSWAP_SUCCESS"
+    assert result["status"] == "RETRAIN_PENDING_APPROVAL"
     assert result["gate_decision"] == "PASS"
     assert "retrained_sac_" in result["model_id"]
-    assert result["active_model"]["model_id"] == result["model_id"]
+    assert api._active_model_info.get("model_id") == model_before
+
+    with open(reg_file, encoding="utf-8") as f:
+        state = json.load(f)
+    assert state["production"] is None
+    assert state["candidates"][-1]["model_id"] == result["model_id"]
+    assert state["candidates"][-1]["status"] == "PENDING_APPROVAL"
+
+    # Approval without an approver is refused.
+    bad = client.post("/registry/approve", json={"candidate_id": result["model_id"], "approved_by": " "})
+    assert bad.status_code == 400
+
+    resp = client.post("/registry/approve", json={"candidate_id": result["model_id"], "approved_by": "operator"})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "APPROVED_AND_PROMOTED"
     assert api._active_model_info["model_id"] == result["model_id"]
     assert api._loaded_model is not None
+
+    # A candidate cannot be approved twice.
+    again = client.post("/registry/approve", json={"candidate_id": result["model_id"], "approved_by": "operator"})
+    assert again.status_code == 400
+
+
+def test_retrain_evaluation_failure_rejects_candidate(tmp_path, monkeypatch):
+    """If empirical KPI evaluation fails, the candidate is rejected; no placeholder KPIs are used."""
+    from src.training import train_generalist_runner
+
+    reg_file = str(tmp_path / "test_reg.json")
+    monkeypatch.setenv("REGISTRY_FILE", reg_file)
+    monkeypatch.setattr(api, "train_and_save_generalist", lambda output_path, total_timesteps: None)
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("evaluation crashed")
+
+    monkeypatch.setattr(train_generalist_runner, "evaluate_generalist_kpis", _boom)
+    model_before = api._active_model_info.get("model_id")
+
+    result = execute_autonomous_retrain(reason="test_eval_failure", retrain_timesteps=10)
+
+    assert result["status"] == "RETRAIN_EVALUATION_FAILED"
+    assert result["gate_decision"] == "NOT_EVALUATED"
+    assert api._active_model_info.get("model_id") == model_before
+    assert not os.path.exists(reg_file) or PromotionGate(registry_file=reg_file).get_production_model() is None
 
 
 def test_drift_monitor_endpoints(client):

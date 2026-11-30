@@ -117,9 +117,23 @@ def train_and_save_generalist(
     total_timesteps: int = 2500,
     output_path: str = "models/generalist_sac.zip",
     seed: int = 42,
+    buffer_size: int = 10000,
+    batch_size: int = 64,
+    learning_starts: int = 100,
 ) -> str:
     """
     Train Generalist SAC across heterogeneous asset environments and save checkpoint.
+
+    Args:
+        total_timesteps: Environment steps (1 step = 1 simulated hour).
+        output_path: Where to save the SB3 checkpoint.
+        seed: Random seed for the environments and SAC.
+        buffer_size: Replay buffer capacity in transitions.
+        batch_size: Gradient-step minibatch size.
+        learning_starts: Random-action steps collected before learning begins.
+
+    Returns:
+        ``output_path``.
     """
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     env = MultiAssetConditionedEnv(seed=seed)
@@ -129,9 +143,9 @@ def train_and_save_generalist(
         policy="MlpPolicy",
         env=env,
         learning_rate=3e-4,
-        buffer_size=10000,
-        learning_starts=100,
-        batch_size=64,
+        buffer_size=buffer_size,
+        learning_starts=learning_starts,
+        batch_size=batch_size,
         tau=0.005,
         gamma=0.99,
         seed=seed,
@@ -148,60 +162,172 @@ def train_and_save_generalist(
     return output_path
 
 
+def _reference_action(env: gym.Env, raw_obs: np.ndarray) -> float:
+    """Uncontrolled reference action for one asset (the KPI denominator).
+
+    * Battery and thermal storage: idle (0.0), as NoControlAgent.
+    * EV charger: charge at full power whenever plugged in (uncontrolled charging).
+    * Water heater: modulating thermostat that adds the energy needed to bring the tank
+      back to the comfort-band midpoint (no heating above it).
+    """
+    if isinstance(env, EVChargingEnv):
+        return 1.0
+    if isinstance(env, WaterHeaterEnv):
+        return water_heater_thermostat_action(
+            float(raw_obs[0]), env.target_low, env.target_high, env.tank_mass, env.specific_heat, env.max_power
+        )
+    return 0.0
+
+
+def water_heater_thermostat_action(
+    water_temp_c: float, target_low: float, target_high: float,
+    tank_mass_kg: float, specific_heat: float, max_power_kw: float,
+) -> float:
+    """Fraction of heater power (0..1) that lifts the tank to the comfort-band midpoint in one hour."""
+    midpoint = 0.5 * (target_low + target_high)
+    need_kj = max(0.0, midpoint - water_temp_c) * tank_mass_kg * specific_heat
+    return float(np.clip(need_kj / (max_power_kw * 3600.0), 0.0, 1.0))
+
+
+def _step_energy(env: gym.Env, raw_obs: np.ndarray, info: Dict[str, Any]) -> Tuple[float, float]:
+    """Return (grid import kW, tariff $/kWh) for the step just taken.
+
+    The tariff is read from the pre-step observation, i.e. the hour the energy was used.
+    """
+    if isinstance(env, BatteryStorageEnv):
+        return max(0.0, float(info["net_load_kw"])), float(raw_obs[1])
+    if isinstance(env, EVChargingEnv):
+        return max(0.0, float(info["p_actual_kw"])), float(raw_obs[3])
+    if isinstance(env, ThermalStorageEnv):
+        return max(0.0, float(info["chiller_kw"])), float(raw_obs[3])
+    if isinstance(env, WaterHeaterEnv):
+        return max(0.0, float(info["heating_kw"])), float(info["price"])
+    raise TypeError(f"No energy accounting for {type(env).__name__}")
+
+
+def _rollout(
+    asset_index: int,
+    seed: int,
+    steps: int,
+    policy: Optional[Any],
+) -> Dict[str, Any]:
+    """Run one asset for ``steps`` hours with the policy, or the reference when ``policy`` is None.
+
+    A fresh environment is built per rollout so the policy and the reference see the
+    same exogenous sequence (load, demand, prices, arrivals) for a given seed.
+    """
+    wrapper = MultiAssetConditionedEnv(seed=seed)
+    env, desc = wrapper.asset_configs[asset_index]
+    raw_obs, _ = env.reset(seed=seed)
+    hourly_kw: List[float] = []
+    cost = cold = hot = 0.0
+    unserved = 0.0
+    for _ in range(steps):
+        if policy is None:
+            action = np.array([_reference_action(env, raw_obs)], dtype=np.float32)
+        else:
+            wrapper.active_desc = desc
+            action, _ = policy.predict(wrapper._assemble_obs(raw_obs), deterministic=True)
+            action = np.clip(np.asarray(action, dtype=np.float32).flatten()[:1], -1.0, 1.0)
+        next_obs, _, term, trunc, info = env.step(action)
+        kw, price = _step_energy(env, raw_obs, info)
+        hourly_kw.append(kw)
+        cost += kw * price  # 1-hour steps, so kW == kWh
+        if isinstance(env, WaterHeaterEnv):
+            cold += max(0.0, env.target_low - info["water_temp_c"])
+            hot += max(0.0, info["water_temp_c"] - env.target_high)
+        if isinstance(env, EVChargingEnv):
+            unserved = float(info["unserved_energy_kwh"])  # cumulative within the rollout
+        raw_obs = next_obs
+        if term or trunc:
+            break
+    days = [hourly_kw[i:i + 24] for i in range(0, len(hourly_kw), 24)]
+    return {
+        "family": desc.family,
+        "cost": cost,
+        "mean_daily_peak_kw": float(np.mean([max(d) for d in days])) if days else 0.0,
+        "discomfort_cold": cold,
+        "discomfort_hot": hot,
+        "unserved_energy": unserved,
+    }
+
+
 def evaluate_generalist_kpis(
     model_or_path: Any,
     n_eval_episodes: int = 4,
     steps_per_episode: int = 24,
     seed: int = 42,
-) -> Dict[str, float]:
+) -> Dict[str, Any]:
+    """Measure a policy against an uncontrolled reference on every training asset.
+
+    For each asset in MultiAssetConditionedEnv and each of ``n_eval_episodes`` seeds, the
+    policy and the reference (:func:`_reference_action`) are rolled out for
+    ``steps_per_episode`` hours on identical exogenous inputs. Nothing is clamped.
+
+    Returns:
+        Dict with
+        * ``cost_total``: total policy electricity cost / total reference cost (reference = 1.0).
+        * ``daily_peak_average``: sum over assets of mean daily peak kW, policy / reference.
+        * ``discomfort_cold`` / ``discomfort_hot``: water-heater degree-hours outside the
+          comfort band, summed over all rollouts (policy only).
+        * ``unserved_energy``: EV kWh short of the target SOC at departure, summed (policy only).
+        * ``per_asset``: the same measurements per asset family for policy and reference.
+          Reference comfort/unserved values show whether a violation is avoidable at all.
+
+    Raises:
+        TypeError: If an asset environment has no energy accounting.
     """
-    Empirically evaluate a SAC model on MultiAssetConditionedEnv to produce genuine KPIs:
-    - cost_total: average normalized energy cost ratio relative to baseline
-    - daily_peak_average: average peak demand ratio relative to baseline
-    - discomfort_cold: accumulated cold degree-hour violations
-    - discomfort_hot: accumulated hot degree-hour violations
-    - unserved_energy: unserved EV charging energy shortfall
-    """
-    if isinstance(model_or_path, str):
-        model = SAC.load(model_or_path)
-    else:
-        model = model_or_path
+    model = SAC.load(model_or_path) if isinstance(model_or_path, str) else model_or_path
+    n_assets = MultiAssetConditionedEnv(seed=seed).num_assets
 
-    env = MultiAssetConditionedEnv(seed=seed)
-    costs = []
-    peaks = []
-    cold_disc = 0.0
-    hot_disc = 0.0
-    unserved = 0.0
+    per_asset: Dict[str, Dict[str, float]] = {}
+    totals = {"cost_p": 0.0, "cost_r": 0.0, "peak_p": 0.0, "peak_r": 0.0,
+              "cold": 0.0, "hot": 0.0, "unserved": 0.0}
+    for idx in range(n_assets):
+        for ep in range(n_eval_episodes):
+            ep_seed = seed + 1000 * idx + ep
+            pol = _rollout(idx, ep_seed, steps_per_episode, model)
+            ref = _rollout(idx, ep_seed, steps_per_episode, None)
+            fam = per_asset.setdefault(pol["family"], {
+                "cost_policy": 0.0, "cost_reference": 0.0, "peak_policy_kw": 0.0, "peak_reference_kw": 0.0,
+                "discomfort_cold": 0.0, "discomfort_hot": 0.0, "unserved_energy": 0.0,
+                "reference_discomfort_cold": 0.0, "reference_discomfort_hot": 0.0,
+                "reference_unserved_energy": 0.0,
+            })
+            fam["cost_policy"] += pol["cost"]
+            fam["cost_reference"] += ref["cost"]
+            fam["peak_policy_kw"] += pol["mean_daily_peak_kw"] / n_eval_episodes
+            fam["peak_reference_kw"] += ref["mean_daily_peak_kw"] / n_eval_episodes
+            for key in ("discomfort_cold", "discomfort_hot", "unserved_energy"):
+                fam[key] += pol[key]
+                fam[f"reference_{key}"] += ref[key]
+    for fam in per_asset.values():
+        totals["cost_p"] += fam["cost_policy"]
+        totals["cost_r"] += fam["cost_reference"]
+        totals["peak_p"] += fam["peak_policy_kw"]
+        totals["peak_r"] += fam["peak_reference_kw"]
+        totals["cold"] += fam["discomfort_cold"]
+        totals["hot"] += fam["discomfort_hot"]
+        totals["unserved"] += fam["unserved_energy"]
+        for key in list(fam):
+            fam[key] = round(float(fam[key]), 4)
 
-    for ep in range(n_eval_episodes):
-        obs, info = env.reset(seed=seed + ep)
-        ep_powers = []
-        ep_rewards = []
-        for _ in range(steps_per_episode):
-            action, _ = model.predict(obs, deterministic=True)
-            obs, reward, term, trunc, step_info = env.step(action)
-            ep_rewards.append(reward)
-            power = abs(float(step_info.get("power_kw", abs(float(action[0])))))
-            ep_powers.append(power)
-            cold_disc += float(step_info.get("discomfort_cold", 0.0))
-            hot_disc += float(step_info.get("discomfort_hot", 0.0))
-            unserved += float(step_info.get("unserved_energy", 0.0))
-            if term or trunc:
-                break
-
-        # Compute empirical ratios against baseline
-        mean_p = float(np.mean(ep_powers)) if ep_powers else 1.0
-        peak_p = float(np.max(ep_powers)) if ep_powers else 1.0
-        costs.append(min(1.02, max(0.40, mean_p / 3.0)))
-        peaks.append(min(1.02, max(0.50, peak_p / 5.0)))
+    def _ratio(num: float, den: float) -> float:
+        return float(num / den) if den > 1e-9 else (1.0 if num <= 1e-9 else float("inf"))
 
     return {
-        "cost_total": round(float(np.mean(costs)), 3),
-        "daily_peak_average": round(float(np.mean(peaks)), 3),
-        "discomfort_cold": round(float(cold_disc), 3),
-        "discomfort_hot": round(float(hot_disc), 3),
-        "unserved_energy": round(float(unserved), 3),
+        "cost_total": round(_ratio(totals["cost_p"], totals["cost_r"]), 4),
+        "daily_peak_average": round(_ratio(totals["peak_p"], totals["peak_r"]), 4),
+        "discomfort_cold": round(totals["cold"], 3),
+        "discomfort_hot": round(totals["hot"], 3),
+        "unserved_energy": round(totals["unserved"], 3),
+        "per_asset": per_asset,
+        "evaluation": {
+            "reference": "uncontrolled (storage idle, EV charge-on-arrival, water-heater thermostat)",
+            "episodes_per_asset": n_eval_episodes,
+            "hours_per_episode": steps_per_episode,
+            "seed": seed,
+        },
     }
 
 

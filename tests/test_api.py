@@ -325,3 +325,23 @@ def test_drift_incident_audit_trail_and_history(tmp_path, monkeypatch):
 
 
 
+
+
+def test_sim_page_missing_returns_404(tmp_path, monkeypatch):
+    """/sim returns 404 (not a server error) when the simulator page has not been built."""
+    from src.serving import api
+
+    monkeypatch.setattr(api, "SIMULATOR_PAGE", str(tmp_path / "missing" / "index.html"))
+    resp = client.get("/sim")
+    assert resp.status_code == 404
+
+
+def test_sim_page_served_when_present(tmp_path, monkeypatch):
+    from src.serving import api
+
+    page = tmp_path / "index.html"
+    page.write_text("<html><body>sim</body></html>", encoding="utf-8")
+    monkeypatch.setattr(api, "SIMULATOR_PAGE", str(page))
+    resp = client.get("/sim")
+    assert resp.status_code == 200
+    assert "sim" in resp.text

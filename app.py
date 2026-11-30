@@ -32,14 +32,17 @@ from src.compatibility.checker import CompatibilityChecker, TransferVerdict  # n
 from src.monitor.activity_logger import log_evaluator_action  # noqa: E402
 from src.registry.gate import PromotionGate  # noqa: E402
 
-API_URL = os.getenv("API_URL", "http://localhost:8000")
+API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 WANDB_URL = "https://wandb.ai/dilraj07-r-v-c-e/energy-rl-controller"
-PREFECT_URL = "https://app.prefect.cloud/account/191cbba9-4f7f-4b05-95a2-fd149a43a05c/workspace/93f9ef56-11f4-4df1-8373-1090c239d414"
-GRAFANA_TUNNEL = "https://reminder-diego-savannah-salad.trycloudflare.com"
+PREFECT_URL = os.getenv(
+    "PREFECT_UI_URL",
+    "https://app.prefect.cloud/account/191cbba9-4f7f-4b05-95a2-fd149a43a05c/workspace/93f9ef56-11f4-4df1-8373-1090c239d414",
+)
+GRAFANA_TUNNEL = os.getenv('GRAFANA_TUNNEL', 'http://127.0.0.1:3000')
 GRAFANA_DASHBOARD_PATH = "/d/energy-rl-controller/energy-rl-controller-e28094-operational-monitoring?orgId=1&refresh=5s"
 GRAFANA_LIVE_URL = f"{GRAFANA_TUNNEL}{GRAFANA_DASHBOARD_PATH}"
-GRAFANA_LOCAL_URL = f"http://localhost:3000{GRAFANA_DASHBOARD_PATH}"
-FASTAPI_TUNNEL = "https://thumbs-supporters-editors-rand.trycloudflare.com/docs"
+GRAFANA_LOCAL_URL = f"http://127.0.0.1:3000{GRAFANA_DASHBOARD_PATH}"
+FASTAPI_TUNNEL = os.getenv('FASTAPI_TUNNEL', 'http://127.0.0.1:8000/docs')
 
 st.set_page_config(
     page_title="Energy RL Controller | Enterprise Operations",
@@ -197,6 +200,7 @@ with st.sidebar:
 - **Prefect Cloud**: [Open Workspace]({PREFECT_URL})
   *(Hourly automated drift audits, asset pipelines)*
 - **FastAPI OpenAPI**: [Live Docs]({FASTAPI_TUNNEL}) | [Local:8000/docs](http://localhost:8000/docs)
+- **Presentation Simulator**: [Local:8000/sim](http://localhost:8000/sim) (24-hour replay, asset transfer and safety, neighbourhood feeder)
   *(Production REST API schemas & interactive testing)*
 """
     )

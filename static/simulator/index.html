@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Energy RL Controller | Simulator</title>
+  <link rel="stylesheet" href="/static/simulator/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <div class="brand-title">Energy RL Controller</div>
+        <div class="brand-sub">Presentation simulator &middot; sandboxed, no hardware actuation</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="model-pill" id="modelPill" title="Policy loaded in the serving API">
+        <span class="dot" id="apiDot"></span><span id="modelLabel">Connecting to API&hellip;</span>
+      </div>
+      <a class="toplink" href="/docs" target="_blank" rel="noopener">API docs</a>
+      <a class="toplink" id="portalLink" href="http://127.0.0.1:8501" target="_blank" rel="noopener">Operations portal</a>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" role="tab" data-tab="replay">24-hour replay</button>
+    <button class="tab" role="tab" data-tab="transfer">Asset transfer &amp; safety</button>
+    <button class="tab" role="tab" data-tab="feeder">Neighbourhood feeder</button>
+  </nav>
+
+  <!-- ───────────── A: 24-hour replay ───────────── -->
+  <main class="view active" id="view-replay">
+    <section class="controls card">
+      <div class="control">
+        <label for="scenarioSel">Scenario day</label>
+        <select id="scenarioSel"></select>
+      </div>
+      <div class="control">
+        <label for="socInput">Battery SOC at 00:00 <span id="socVal" class="muted">50%</span></label>
+        <input id="socInput" type="range" min="10" max="95" step="5" value="50">
+      </div>
+      <div class="control">
+        <label>Battery panel shows</label>
+        <div class="seg" id="focusSeg">
+          <button data-ctrl="no_control">No control</button>
+          <button data-ctrl="tou_rbc">TOU rule-based</button>
+          <button data-ctrl="rl_policy" class="on">RL policy</button>
+        </div>
+      </div>
+      <div class="control playback">
+        <button class="btn primary" id="playBtn">Play</button>
+        <button class="btn" id="resetBtn">Reset</button>
+        <select id="speedSel" aria-label="Playback speed">
+          <option value="900">Slow</option>
+          <option value="450" selected>Normal</option>
+          <option value="150">Fast</option>
+        </select>
+        <div class="clock" id="clock">00:00</div>
+      </div>
+    </section>
+    <p class="scenario-desc" id="scenarioDesc"></p>
+
+    <section class="grid-2">
+      <div class="card chart-card">
+        <div class="card-head">
+          <h3>Tariff and battery action</h3>
+          <div class="legend" id="legendAction"></div>
+        </div>
+        <div class="chart" id="chartAction"></div>
+      </div>
+      <div class="card chart-card">
+        <div class="card-head">
+          <h3>Grid import (peak shaving)</h3>
+          <div class="legend" id="legendGrid"></div>
+        </div>
+        <div class="chart" id="chartGrid"></div>
+      </div>
+      <div class="card chart-card">
+        <div class="card-head">
+          <h3>Battery state of charge</h3>
+          <div class="legend" id="legendSoc"></div>
+        </div>
+        <div class="chart" id="chartSoc"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Scorecard</h3><span class="muted small" id="scoreHour">through 00:00</span></div>
+        <table class="score" id="scoreTable"></table>
+        <p class="footnote" id="replayNote"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ───────────── B: asset transfer & safety ───────────── -->
+  <main class="view" id="view-transfer">
+    <section class="grid-transfer">
+      <div class="card">
+        <div class="card-head"><h3>Choose an asset</h3></div>
+        <p class="muted small">The policy is applied with <strong>0 fine-tuning steps</strong>. Assets outside the training set test zero-shot transfer.</p>
+        <div id="assetList" class="asset-list"></div>
+        <div class="variant">
+          <div class="variant-head">Create an unseen variant</div>
+          <div class="variant-row">
+            <select id="variantBase"></select>
+          </div>
+          <div class="variant-row">
+            <label>Capacity kWh <input id="variantCap" type="number" min="0.5" step="0.5" value="40"></label>
+            <label>Power kW <input id="variantPow" type="number" min="0.5" step="0.5" value="11"></label>
+          </div>
+          <button class="btn" id="variantBtn">Run variant</button>
+        </div>
+      </div>
+
+      <div class="transfer-main">
+        <div class="card">
+          <div class="card-head">
+            <h3 id="transferTitle">Select an asset to start</h3>
+            <span class="badge" id="transferBadge"></span>
+          </div>
+          <div class="compat">
+            <div class="gauge" id="gauge"></div>
+            <div class="dims" id="dims"></div>
+          </div>
+          <p class="muted small" id="compatNote"></p>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head">
+            <h3 id="transferChartTitle">Zero-shot replay</h3>
+            <div class="legend" id="legendTransfer"></div>
+          </div>
+          <div class="chart" id="chartTransfer"></div>
+          <table class="score" id="transferTable"></table>
+        </div>
+      </div>
+
+      <div class="card chaos">
+        <div class="card-head"><h3>Break the system</h3></div>
+        <p class="muted small">Each button sends a real request to the serving API.</p>
+
+        <button class="btn danger block" id="nanBtn">Corrupt sensor feed (NaN)</button>
+        <div class="probe-note">POST /predict with NaN in the observation</div>
+
+        <button class="btn danger block" id="staleBtn">Delay telemetry by 7 minutes</button>
+        <div class="probe-note">POST /shadow/telemetry with a 420 s old timestamp</div>
+
+        <div class="extreme">
+          <div class="variant-head">Force an extreme action</div>
+          <label>Battery SOC <span id="pSocVal" class="muted">93%</span>
+            <input id="pSoc" type="range" min="10" max="95" value="93"></label>
+          <label>Raw controller output <span id="pActVal" class="muted">+3.00</span>
+            <input id="pAct" type="range" min="-3" max="3" step="0.25" value="3"></label>
+          <button class="btn danger block" id="projectBtn">Send through safety shield</button>
+          <div class="pipeline" id="pipeline"></div>
+        </div>
+
+        <div class="variant-head">Event log</div>
+        <ol class="log" id="eventLog"></ol>
+      </div>
+    </section>
+  </main>
+
+  <!-- ───────────── C: neighbourhood feeder ───────────── -->
+  <main class="view" id="view-feeder">
+    <section class="controls card">
+      <div class="control">
+        <label for="demandSel">Demand pattern</label>
+        <select id="demandSel">
+          <option value="normal">Normal day (price-based asset dispatch)</option>
+          <option value="surge" selected>Evening surge (all assets at full power 17:00&ndash;21:00)</option>
+        </select>
+      </div>
+      <div class="control">
+        <label for="capInput">Transformer limit <span id="capVal" class="muted">55 kW</span></label>
+        <input id="capInput" type="range" min="30" max="90" step="5" value="55">
+      </div>
+      <div class="control">
+        <label>District coordinator</label>
+        <div class="seg" id="coordSeg">
+          <button data-coord="off">Off</button>
+          <button data-coord="on" class="on">On</button>
+        </div>
+      </div>
+      <div class="control playback">
+        <button class="btn primary" id="feederPlay">Play</button>
+        <input id="feederHour" type="range" min="0" max="23" value="18" aria-label="Hour">
+        <div class="clock" id="feederClock">18:00</div>
+      </div>
+    </section>
+    <section class="grid-feeder">
+      <div class="card"><div class="schematic" id="schematic"></div></div>
+      <div class="card chart-card">
+        <div class="card-head"><h3>Feeder load over the day</h3><div class="legend" id="legendFeeder"></div></div>
+        <div class="chart" id="chartFeeder"></div>
+        <p class="footnote">Data from POST /district/coordinate. &ldquo;Off&rdquo; shows the uncoordinated demand the coordinator receives; &ldquo;On&rdquo; shows its dispatch after flexible loads are curtailed to the transformer limit.</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/static/simulator/app.js"></script>
+</body>
+</html>

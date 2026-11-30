@@ -285,3 +285,13 @@ All Phase 2 core objectives, research hypotheses, and production deployment mile
 8. **End-to-End MLOps Infrastructure:** Synchronized Docker Compose, Prometheus metric exporters, Grafana monitoring dashboards, Evidently drift pipeline, and persisted Generalist SAC & Load Forecaster model checkpoints.
 
 
+
+---
+
+## 7. Corrections (2026-11-30)
+
+### 7.1 KPI evaluator measured nothing
+`evaluate_generalist_kpis` read info keys the environments never emit and clamped its ratios to [0.40, 1.02] / [0.50, 1.02], so every policy scored cost 0.40, peak 0.50 and zero violations and passed the promotion gate. 49 of 53 registry entries carry these values; they are not measured results. The evaluator now rolls out each training asset against an uncontrolled reference (storage idle, EV charge-on-arrival, water-heater thermostat) on identical inputs and reports unclamped ratios, degree-hours and unserved kWh, with a per-asset breakdown.
+
+### 7.2 Water heater standby loss units (approved physics change)
+`WaterHeaterEnv` multiplied a W/K coefficient by 3600 without converting to kJ, giving ~20 kW of standby loss on a 4.5 kW heater; the tank collapsed to 10 C whatever the action. The loss is now `UA [W/K] * dT * 3600 / 1000` kJ per hour with UA = 2.0 W/K (about 2 kWh/day at 40 K). A thermostat now holds 55-65 C using ~4 kWh/day. Policies trained before this fix learned on the broken dynamics and must be retrained.

@@ -1,0 +1,501 @@
+"""
+Presentation simulator backend (served at ``/sim``).
+
+Runs 24-hour replays in the project's own simulated assets
+(:class:`BatteryStorageEnv`, :class:`EVChargingEnv`) with the policy currently loaded
+in the serving API, and compares it with reference controllers on identical
+scenario inputs. Everything here is sandboxed simulation: no hardware actuation.
+
+Honesty rules (AGENTS.md §9):
+    * Scenario days (tariff, building load, PV) are synthetic, deterministic inputs and
+      are labelled as such in every response.
+    * Controller results come from stepping the real environment physics, including
+      its state-of-charge feasibility projection. Nothing is hardcoded.
+    * The RL policy output passes through the same ``[-1, 1]`` clamp as ``POST /predict``
+      before reaching the environment.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from src.assets.schema import AssetDescriptor
+from src.compatibility.checker import CompatibilityChecker
+from src.envs.custom_assets import BatteryStorageEnv, EVChargingEnv
+
+DESCRIPTOR_DIR = "configs/descriptors"
+
+#: Descriptors the generalist policy is trained on (see MultiAssetConditionedEnv).
+TRAINING_DESCRIPTORS: List[str] = [
+    "configs/descriptors/residential_battery_10kwh.yaml",
+    "configs/descriptors/fleet_ev_charger_7kw.yaml",
+    "configs/descriptors/thermal_pcm_storage_25kwh.yaml",
+    "configs/descriptors/domestic_hot_water_heater_4kw.yaml",
+]
+
+#: Asset families the simulator can replay, mapped to the environment that models them.
+STORAGE_FAMILIES = {"electrical_storage", "supercapacitor_buffer"}
+EV_FAMILIES = {"electric_vehicle_storage"}
+
+#: Width of the per-asset state block in the 51-dim serving observation (9 descriptor + 42 state).
+STATE_DIM = 42
+
+PolicyFn = Callable[[np.ndarray], float]
+
+
+# ── Scenario days (synthetic, deterministic inputs) ─────────────────────────────
+
+def _tou_price(hour: int, peak: float = 0.28, mid: float = 0.14, off: float = 0.07) -> float:
+    """Return the time-of-use tariff in $/kWh used by the project environments."""
+    if 6 <= hour <= 9 or 17 <= hour <= 21:
+        return peak
+    if 10 <= hour <= 16:
+        return mid
+    return off
+
+
+def _solar_kw(hour: int, peak_kw: float) -> float:
+    """Return a clear-sky PV output in kW for the given hour (06:00-18:00 bell curve)."""
+    if 6 <= hour <= 18:
+        return float(max(0.0, peak_kw * np.sin(np.pi * (hour - 6) / 12)))
+    return 0.0
+
+
+def _env_load(hour: int) -> float:
+    """Noise-free version of BatteryStorageEnv's building load profile in kW."""
+    return float(max(0.2, 2.5 + np.sin(np.pi * hour / 12) * 1.5))
+
+
+def _build_scenarios() -> Dict[str, Dict[str, Any]]:
+    hours = range(24)
+    return {
+        "training_day": {
+            "label": "Training-distribution day",
+            "description": "Same tariff and load shape the policy was trained on, without noise. No solar.",
+            "price": [_tou_price(h) for h in hours],
+            "load_kw": [round(_env_load(h), 3) for h in hours],
+            "pv_kw": [0.0 for _ in hours],
+        },
+        "heatwave_peak": {
+            "label": "Heatwave evening peak",
+            "description": "Air-conditioning pushes the evening load up and the peak tariff rises to $0.40/kWh.",
+            "price": [_tou_price(h, peak=0.40) for h in hours],
+            "load_kw": [
+                round(_env_load(h) + (3.0 * np.sin(np.pi * (h - 13) / 10) if 13 <= h <= 23 else 0.0), 3)
+                for h in hours
+            ],
+            "pv_kw": [round(_solar_kw(h, 2.0), 3) for h in hours],
+        },
+        "solar_surplus": {
+            "label": "High solar surplus",
+            "description": "A 6 kW rooftop array exports at midday; the midday tariff drops to $0.05/kWh.",
+            "price": [0.05 if 10 <= h <= 15 else _tou_price(h) for h in hours],
+            "load_kw": [round(_env_load(h), 3) for h in hours],
+            "pv_kw": [round(_solar_kw(h, 6.0), 3) for h in hours],
+        },
+    }
+
+
+SCENARIOS: Dict[str, Dict[str, Any]] = _build_scenarios()
+
+
+def list_scenarios() -> List[Dict[str, Any]]:
+    """Return scenario metadata and 24-hour input profiles for the frontend."""
+    return [{"id": k, **v, "synthetic": True} for k, v in SCENARIOS.items()]
+
+
+# ── Scenario-driven environments (physics inherited unchanged) ─────────────────
+
+class ScenarioBatteryEnv(BatteryStorageEnv):
+    """BatteryStorageEnv driven by a deterministic scenario day starting at 00:00.
+
+    Only the exogenous inputs (tariff and net building load) are replaced; SOC dynamics,
+    efficiency and the feasibility projection are the parent's.
+    """
+
+    def __init__(self, descriptor: AssetDescriptor, scenario: Dict[str, Any], initial_soc: float = 0.5):
+        super().__init__(
+            capacity_kwh=descriptor.capacity,
+            power_limit_kw=descriptor.power_limit,
+            efficiency=descriptor.efficiency,
+            episode_length=24,
+            seed=0,
+        )
+        self._scenario = scenario
+        self._initial_soc = float(initial_soc)
+
+    def reset(self, seed: Optional[int] = None, options: Optional[dict] = None):
+        super().reset(seed=0)
+        self.soc = float(np.clip(self._initial_soc, self.soc_min, self.soc_max))
+        self._hour = 0
+        return self._get_obs(), {}
+
+    def _get_price(self) -> float:
+        return float(self._scenario["price"][self._hour % 24])
+
+    def _get_load(self) -> float:
+        h = self._hour % 24
+        return float(self._scenario["load_kw"][h] - self._scenario["pv_kw"][h])
+
+
+class ScenarioEVEnv(EVChargingEnv):
+    """EVChargingEnv for a single plug-in session that departs at 08:00.
+
+    The vehicle arrives ``descriptor.deadline`` hours before departure (default 8 h).
+    """
+
+    DEPARTURE_HOUR = 8
+
+    def __init__(self, descriptor: AssetDescriptor, initial_soc: float = 0.30):
+        dwell = float(descriptor.deadline) if descriptor.deadline and descriptor.deadline > 0 else 8.0
+        dwell = float(min(max(dwell, 1.0), 23.0))
+        super().__init__(
+            battery_capacity_kwh=descriptor.capacity,
+            power_limit_kw=descriptor.power_limit,
+            efficiency=descriptor.efficiency,
+            target_soc=descriptor.service_requirement or 0.85,
+            deadline_hours=dwell,
+            episode_length=int(dwell),
+            seed=0,
+        )
+        self._initial_soc = float(initial_soc)
+        self.arrival_hour = int((self.DEPARTURE_HOUR - dwell) % 24)
+
+    def reset(self, seed: Optional[int] = None, options: Optional[dict] = None):
+        super().reset(seed=0)
+        self.soc = self._initial_soc
+        self._hour = self.arrival_hour
+        return self._get_obs(), {}
+
+
+# ── Controllers ────────────────────────────────────────────────────────────────
+
+def _pad_state(raw_obs: np.ndarray) -> np.ndarray:
+    flat = np.asarray(raw_obs, dtype=np.float32).flatten()[:STATE_DIM]
+    return np.pad(flat, (0, STATE_DIM - len(flat)))
+
+
+def make_policy_fn(model: Any) -> PolicyFn:
+    """Wrap a Stable-Baselines3 model so it returns a scalar action clamped to [-1, 1].
+
+    Args:
+        model: Loaded SB3 model expecting the 51-dim (descriptor + state) observation.
+
+    Returns:
+        Callable mapping a full observation vector to a clamped scalar action.
+    """
+    def _fn(full_obs: np.ndarray) -> float:
+        action, _ = model.predict(full_obs, deterministic=True)
+        return float(np.clip(np.asarray(action).flatten()[0], -1.0, 1.0))
+    return _fn
+
+
+def _tou_rbc_storage(hour: int, price: float, net_load_kw: float, prices: List[float]) -> float:
+    """Time-of-use rule-based controller for storage: charge cheap/surplus, discharge at peak."""
+    if net_load_kw < 0:
+        return 1.0  # absorb PV surplus
+    if price <= min(prices) + 1e-9:
+        return 0.3  # moderate rate so night charging does not create a new peak
+    if price >= max(prices) - 1e-9:
+        return -1.0
+    return 0.0
+
+
+# ── Replays ────────────────────────────────────────────────────────────────────
+
+def _summarise(rows: List[Dict[str, float]]) -> Dict[str, float]:
+    grid = [r["grid_kw"] for r in rows]
+    return {
+        "total_cost_usd": round(float(sum(r["cost_usd"] for r in rows)), 4),
+        "peak_grid_kw": round(float(max(grid)), 3),
+        "grid_energy_kwh": round(float(sum(max(0.0, g) for g in grid)), 3),
+        "projected_steps": int(sum(1 for r in rows if r["projected"])),
+    }
+
+
+def replay_storage(
+    descriptor: AssetDescriptor,
+    scenario_id: str,
+    policy_fn: Optional[PolicyFn],
+    initial_soc: float = 0.5,
+) -> Dict[str, Any]:
+    """Replay a 24 h scenario for a storage asset under NoControl, TOU RBC and the RL policy.
+
+    Grid import is ``load - pv + battery_kw``; cost charges imports at the tariff and
+    credits nothing for export. KPI ratios are relative to NoControl (= 1.000).
+
+    Args:
+        descriptor: Storage asset descriptor (capacity kWh, power limit kW, efficiency).
+        scenario_id: Key of :data:`SCENARIOS`.
+        policy_fn: RL policy wrapper from :func:`make_policy_fn`, or None to skip it.
+        initial_soc: State of charge at 00:00 (fraction).
+
+    Returns:
+        Dict with ``scenario``, per-controller hourly ``series`` and ``summary`` KPIs.
+
+    Raises:
+        KeyError: If ``scenario_id`` is unknown.
+    """
+    scenario = SCENARIOS[scenario_id]
+    desc_vec = np.array(descriptor.to_vector(), dtype=np.float32)
+    controllers: Dict[str, Optional[Callable[[int, float, float, np.ndarray], float]]] = {
+        "no_control": lambda h, p, n, o: 0.0,
+        "tou_rbc": lambda h, p, n, o: _tou_rbc_storage(h, p, n, scenario["price"]),
+    }
+    if policy_fn is not None:
+        controllers["rl_policy"] = lambda h, p, n, o: policy_fn(np.concatenate([desc_vec, _pad_state(o)]))
+
+    results: Dict[str, Any] = {}
+    for name, ctrl in controllers.items():
+        env = ScenarioBatteryEnv(descriptor, scenario, initial_soc=initial_soc)
+        obs, _ = env.reset()
+        rows: List[Dict[str, float]] = []
+        for _ in range(24):
+            hour = env._hour
+            price = env._get_price()
+            net_load = env._get_load()
+            soc_before = env.soc
+            action = float(ctrl(hour, price, net_load, obs))
+            obs, _, _, _, info = env.step(np.array([action], dtype=np.float32))
+            battery_kw = float(info["p_actual_kw"])
+            grid_kw = net_load + battery_kw
+            rows.append({
+                "hour": hour,
+                "price": price,
+                "load_kw": round(float(scenario["load_kw"][hour]), 3),
+                "pv_kw": round(float(scenario["pv_kw"][hour]), 3),
+                "action": round(action, 4),
+                "requested_kw": round(float(info["p_requested_kw"]), 3),
+                "battery_kw": round(battery_kw, 3),
+                "projected": bool(info["curtailed_kw"] > 1e-6),
+                "soc_before": round(float(soc_before), 4),
+                "soc": round(float(info["soc"]), 4),
+                "grid_kw": round(grid_kw, 3),
+                "cost_usd": round(max(0.0, grid_kw) * price, 4),
+            })
+        results[name] = {"series": rows, "summary": _summarise(rows)}
+
+    base = results["no_control"]["summary"]
+    for res in results.values():
+        s = res["summary"]
+        s["cost_ratio"] = round(s["total_cost_usd"] / base["total_cost_usd"], 4) if base["total_cost_usd"] else None
+        s["peak_ratio"] = round(s["peak_grid_kw"] / base["peak_grid_kw"], 4) if base["peak_grid_kw"] else None
+
+    return {
+        "scenario": {"id": scenario_id, **scenario, "synthetic": True},
+        "asset": descriptor.to_dict(),
+        "initial_soc": initial_soc,
+        "controllers": results,
+    }
+
+
+def replay_ev(descriptor: AssetDescriptor, policy_fn: Optional[PolicyFn], initial_soc: float = 0.30) -> Dict[str, Any]:
+    """Replay one overnight EV session (departure 08:00) under three controllers.
+
+    Controllers: ``plug_and_charge`` (full power on arrival, the uncontrolled baseline),
+    ``tou_rbc`` (waits for off-peak but starts early enough to meet the deadline) and
+    ``rl_policy``. Unserved energy is the kWh shortfall below the target SOC at departure.
+
+    Args:
+        descriptor: EV descriptor (capacity kWh, power limit kW, service_requirement = target SOC,
+            deadline = dwell hours).
+        policy_fn: RL policy wrapper, or None to skip it.
+        initial_soc: SOC on arrival (fraction).
+
+    Returns:
+        Dict with session info and per-controller hourly ``series`` and ``summary``.
+    """
+    desc_vec = np.array(descriptor.to_vector(), dtype=np.float32)
+
+    def _tou(env: ScenarioEVEnv) -> float:
+        need_kwh = max(0.0, (env.target_soc - env.soc) * env.capacity) / env.efficiency
+        hours_needed = need_kwh / max(env.power_limit, 1e-6)
+        if env.hours_remaining - 1.0 < hours_needed or env._get_price() <= 0.07 + 1e-9:
+            return 1.0
+        return 0.0
+
+    controllers: Dict[str, Callable[[ScenarioEVEnv, np.ndarray], float]] = {
+        "plug_and_charge": lambda env, o: 1.0,
+        "tou_rbc": lambda env, o: _tou(env),
+    }
+    if policy_fn is not None:
+        controllers["rl_policy"] = lambda env, o: policy_fn(np.concatenate([desc_vec, _pad_state(o)]))
+
+    results: Dict[str, Any] = {}
+    session: Dict[str, Any] = {}
+    for name, ctrl in controllers.items():
+        env = ScenarioEVEnv(descriptor, initial_soc=initial_soc)
+        obs, _ = env.reset()
+        session = {
+            "arrival_hour": env.arrival_hour,
+            "departure_hour": ScenarioEVEnv.DEPARTURE_HOUR,
+            "target_soc": env.target_soc,
+            "capacity_kwh": env.capacity,
+        }
+        rows: List[Dict[str, float]] = []
+        cost = 0.0
+        final_soc = env.soc
+        for _ in range(int(env.deadline_hours)):
+            hour = env._hour
+            price = env._get_price()
+            soc_before = env.soc
+            raw = float(ctrl(env, obs))
+            obs, _, _, _, info = env.step(np.array([raw], dtype=np.float32))
+            p = float(info["p_actual_kw"])
+            # The env re-plugs a new car at departure; reconstruct this car's final SOC.
+            final_soc = float(min(1.0, soc_before + p * env.efficiency / env.capacity))
+            cost += p * price
+            rows.append({
+                "hour": hour,
+                "price": price,
+                "action": round(raw, 4),
+                "charge_kw": round(p, 3),
+                "soc": round(final_soc, 4),
+                "cost_usd": round(p * price, 4),
+            })
+        unserved = max(0.0, (env.target_soc - final_soc) * env.capacity)
+        results[name] = {
+            "series": rows,
+            "summary": {
+                "final_soc": round(final_soc, 4),
+                "unserved_energy_kwh": round(unserved, 3),
+                "total_cost_usd": round(cost, 4),
+                "peak_charge_kw": round(max((r["charge_kw"] for r in rows), default=0.0), 3),
+            },
+        }
+    return {"session": session, "asset": descriptor.to_dict(), "initial_soc": initial_soc, "controllers": results}
+
+
+# ── Asset transfer (Idea B) ────────────────────────────────────────────────────
+
+def list_assets() -> List[Dict[str, Any]]:
+    """List descriptor files with training-set membership and replay support."""
+    out = []
+    train = {os.path.normpath(p) for p in TRAINING_DESCRIPTORS}
+    for fname in sorted(os.listdir(DESCRIPTOR_DIR)):
+        if not fname.endswith(".yaml"):
+            continue
+        path = f"{DESCRIPTOR_DIR}/{fname}"
+        d = AssetDescriptor.load_yaml(path)
+        out.append({
+            "descriptor_path": path,
+            "asset_id": d.asset_id,
+            "family": d.family,
+            "capacity": d.capacity,
+            "power_limit": d.power_limit,
+            "in_training_set": os.path.normpath(path) in train,
+            "replay_supported": d.family in STORAGE_FAMILIES | EV_FAMILIES,
+            "notes": d.notes,
+        })
+    return out
+
+
+def build_descriptor(descriptor_path: str, overrides: Optional[Dict[str, float]] = None) -> Tuple[AssetDescriptor, bool]:
+    """Load a descriptor and apply numeric overrides (capacity, power_limit, deadline, ...).
+
+    Returns:
+        ``(descriptor, in_training_set)``. A descriptor with any override is never treated
+        as a training-set asset.
+
+    Raises:
+        ValueError: If the path is outside the descriptor directory or an override is invalid.
+    """
+    norm = os.path.normpath(descriptor_path)
+    if os.path.dirname(norm) != os.path.normpath(DESCRIPTOR_DIR) or not norm.endswith(".yaml"):
+        raise ValueError(f"descriptor_path must be a .yaml file in {DESCRIPTOR_DIR}")
+    desc = AssetDescriptor.load_yaml(descriptor_path)
+    allowed = {"capacity", "power_limit", "efficiency", "service_requirement", "deadline"}
+    applied = False
+    for key, val in (overrides or {}).items():
+        if key not in allowed:
+            raise ValueError(f"Override '{key}' not allowed; use one of {sorted(allowed)}")
+        if val is None:
+            continue
+        val = float(val)
+        if not np.isfinite(val) or val <= 0:
+            raise ValueError(f"Override '{key}' must be a positive number")
+        setattr(desc, key, val)
+        applied = True
+    if applied:
+        desc.asset_id = f"{desc.asset_id}_variant"
+    in_training = (not applied) and norm in {os.path.normpath(p) for p in TRAINING_DESCRIPTORS}
+    return desc, in_training
+
+
+def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Optional[PolicyFn],
+                  scenario_id: str = "training_day") -> Dict[str, Any]:
+    """Compatibility assessment plus a zero-shot replay (no fine-tuning) for one asset.
+
+    Args:
+        descriptor: Target asset descriptor.
+        in_training: Whether this exact descriptor is in the policy's training set.
+        policy_fn: RL policy wrapper, or None.
+        scenario_id: Scenario used for storage replays.
+
+    Returns:
+        Dict with ``compatibility`` (verdict, score, per-dimension scores), ``replay_kind``
+        (``storage``, ``ev`` or ``none``) and ``replay``.
+    """
+    train_descs = [AssetDescriptor.load_yaml(p) for p in TRAINING_DESCRIPTORS]
+    report = CompatibilityChecker(train_descs).assess(descriptor)
+    compatibility = {
+        "verdict": report.verdict.value,
+        "overall_score": round(float(report.overall_score), 4),
+        "dimension_scores": {k: round(float(v), 4) for k, v in report.dimension_scores.items()},
+        "nearest_train_asset": report.nearest_train_asset,
+        "predicted_transfer_gap": round(float(report.predicted_transfer_gap), 4),
+        "warnings": report.warnings,
+    }
+    if descriptor.family in STORAGE_FAMILIES:
+        kind, replay = "storage", replay_storage(descriptor, scenario_id, policy_fn)
+    elif descriptor.family in EV_FAMILIES:
+        kind, replay = "ev", replay_ev(descriptor, policy_fn)
+    else:
+        kind, replay = "none", None
+    return {
+        "asset": descriptor.to_dict(),
+        "in_training_set": in_training,
+        "fine_tuning_steps": 0,
+        "compatibility": compatibility,
+        "replay_kind": kind,
+        "replay": replay,
+    }
+
+
+# ── Safety projection probe (Idea B chaos panel) ───────────────────────────────
+
+def project_storage_action(descriptor: AssetDescriptor, soc: float, requested_action: float) -> Dict[str, Any]:
+    """Pass a requested action through both safety layers and report what each one did.
+
+    Layer 1 is the serving output bound (``clip`` to ``[-1, 1]``, as in ``POST /predict``).
+    Layer 2 is the environment's SOC feasibility projection (one real env step).
+
+    Args:
+        descriptor: Storage descriptor.
+        soc: State of charge before the step (fraction, clipped to the env's SOC limits).
+        requested_action: Raw controller output, may be outside ``[-1, 1]``.
+
+    Returns:
+        Dict with the raw, bounded and executed actions in normalised units and kW.
+    """
+    bounded = float(np.clip(requested_action, -1.0, 1.0))
+    env = BatteryStorageEnv(capacity_kwh=descriptor.capacity, power_limit_kw=descriptor.power_limit,
+                            efficiency=descriptor.efficiency, episode_length=1, seed=0)
+    env.reset(seed=0)
+    env.soc = float(np.clip(soc, env.soc_min, env.soc_max))
+    soc_before = env.soc
+    _, _, _, _, info = env.step(np.array([bounded], dtype=np.float32))
+    return {
+        "soc_before": round(soc_before, 4),
+        "soc_after": round(float(info["soc"]), 4),
+        "soc_limits": [env.soc_min, env.soc_max],
+        "raw_action": requested_action,
+        "bounded_action": bounded,
+        "output_bound_engaged": abs(bounded - requested_action) > 1e-9,
+        "requested_kw": round(float(info["p_requested_kw"]), 3),
+        "executed_kw": round(float(info["p_actual_kw"]), 3),
+        "feasibility_projection_engaged": float(info["curtailed_kw"]) > 1e-6,
+        "curtailed_kw": round(float(info["curtailed_kw"]), 3),
+    }

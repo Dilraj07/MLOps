@@ -92,13 +92,13 @@ The **Neighborhood Coordinator** (`/district/coordinate` / `DistrictGridCoordina
 
 ## 6. The Self-Healing Loop (Data Drift)
 
-The **Self-Healing Loop** is an automated closed-loop feedback pipeline that detects data distribution shifts in production telemetry and autonomously retrains, audits, and hot-swaps models with zero downtime.
+The **Self-Healing Loop** is an automated closed-loop feedback pipeline that detects data distribution shifts in production telemetry, retrains and audits a candidate automatically, and stages it for human approval before any hot-swap.
 
 1. **Sliding-Window Telemetry Buffer:** `LiveTrafficDriftMonitor` maintains a thread-safe sliding window of the last 200 production telemetry frames.
 2. **Statistical Drift Audit:** Continuously computes Population Stability Index (PSI) and two-sample Kolmogorov-Smirnov (KS) tests against baseline operational distributions. If $\text{PSI} > 0.20$ or $p < 0.05$, data drift is flagged.
 3. **Autonomous Background Retraining:** Triggers `execute_autonomous_retrain()` in a background daemon thread, fitting a candidate policy on updated dynamics.
-4. **PromotionGate Audit:** The retrained model is audited against strict safety criteria: Total Cost Ratio $\le 1.05$, Daily Peak Ratio $\le 1.05$, Discomfort Penalty $\equiv 0.0$ (zero cold/hot degree-hour violations), and Unserved EV Energy $\equiv 0.0$.
-5. **Atomic Hot-Swap (`POST /reload`):** If approved, the active memory pointer `_loaded_model` is swapped in **< 20 milliseconds** without restarting the process or dropping active requests.
+4. **PromotionGate Audit:** The retrained model's KPIs are measured empirically (if evaluation fails, the candidate is rejected) and audited against strict safety criteria: Total Cost Ratio $\le 1.05$, Daily Peak Ratio $\le 1.05$, Discomfort Penalty $\equiv 0.0$ (zero cold/hot degree-hour violations), and Unserved EV Energy $\equiv 0.0$.
+5. **Human Approval & Atomic Hot-Swap (`POST /registry/approve`):** A gate-passing candidate is recorded as `PENDING_APPROVAL` in `models/registry_state.json`; drift never promotes a model on its own. After an operator approves it, the gate re-audits it and the active memory pointer `_loaded_model` is swapped in **< 20 milliseconds** without restarting the process or dropping active requests.
 6. **Instant Rollback (`POST /rollback`):** If unexpected behavior occurs post-deployment, a single API call restores the verified previous checkpoint from `models/registry_state.json` in **< 15 milliseconds**.
 
 ---

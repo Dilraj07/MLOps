@@ -94,8 +94,27 @@ def test_p99_latency_alert_condition_evaluation():
     assert is_breached_violating is True
 
 
-def test_alertmanager_firing_webhook_triggers_closed_loop(client):
-    """Simulate Prometheus Alertmanager dispatching a firing ContinuousDataDriftDetected webhook."""
+def test_alertmanager_firing_webhook_triggers_closed_loop(client, tmp_path, monkeypatch):
+    """Simulate Prometheus Alertmanager dispatching a firing ContinuousDataDriftDetected webhook.
+
+    The retrained candidate must be staged for human approval, not promoted.
+    """
+    from src.serving import api
+    from src.training import train_generalist_runner
+
+    monkeypatch.setenv("REGISTRY_FILE", str(tmp_path / "registry.json"))
+    monkeypatch.setattr(
+        train_generalist_runner,
+        "evaluate_generalist_kpis",
+        lambda *a, **k: {
+            "cost_total": 0.97,
+            "daily_peak_average": 0.98,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+        },
+    )
+    model_before = api._active_model_info.get("model_id")
     payload = {
         "receiver": "serving_drift_webhook",
         "status": "firing",
@@ -127,7 +146,8 @@ def test_alertmanager_firing_webhook_triggers_closed_loop(client):
     assert data["retrain_triggered"] is True
     assert data["retrain_result"] is not None
     assert data["retrain_result"]["gate_decision"] == "PASS"
-    assert data["retrain_result"]["status"] == "RETRAIN_AND_HOTSWAP_SUCCESS"
+    assert data["retrain_result"]["status"] == "RETRAIN_PENDING_APPROVAL"
+    assert api._active_model_info.get("model_id") == model_before
 
 
 def test_alertmanager_resolved_webhook_does_not_retrain(client):

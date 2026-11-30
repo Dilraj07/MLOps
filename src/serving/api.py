@@ -17,14 +17,16 @@ from typing import Any, Dict, List, Optional, Union
 import numpy as np
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import Counter, Histogram, generate_latest
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import FileResponse, Response
 
 from src.monitor.continuous_monitor import LiveTrafficDriftMonitor
 from src.registry.gate import PromotionGate
+from src.serving.demo_routes import build_demo_router
 from src.serving.logger import logger
 from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
 from src.training.train_generalist_runner import train_and_save_generalist
@@ -79,7 +81,7 @@ DISTRICT_COORDINATIONS = Counter(
     "district_coordinations_total", "Total district coordination dispatches", ["is_constrained"]
 )
 AUTONOMOUS_RETRAIN_TOTAL = Counter(
-    "autonomous_retrain_total", "Autonomous model retraining and hot-swap count", ["status"]
+    "autonomous_retrain_total", "Drift-triggered retraining outcomes (candidates are staged, never auto-promoted)", ["status"]
 )
 ALERT_DISPATCHES = Counter(
     "alert_dispatches_total", "Total alerts processed by serving webhook", ["source"]
@@ -116,12 +118,24 @@ def execute_autonomous_retrain(
     retrain_timesteps: int = 500,
 ) -> Dict[str, Any]:
     """
-    Autonomous closed-loop retraining pipeline:
+    Drift-triggered retraining pipeline (human-in-the-loop promotion):
     1. Acquires _retrain_lock to prevent concurrent retrain collisions.
-    2. Trains candidate generalist model on updated/drifted data dynamics.
-    3. Audits candidate through PromotionGate against strict production safety thresholds.
-    4. If passed: updates registry and triggers atomic zero-downtime hot-swap via load_model().
-    5. If failed: preserves current production model and records alert.
+    2. Trains a candidate generalist model.
+    3. Measures candidate KPIs empirically. If evaluation fails, the candidate
+       is rejected -- no placeholder KPIs are ever substituted.
+    4. Audits the measured KPIs through PromotionGate and stages the candidate in
+       the registry as PENDING_APPROVAL (gate passed) or REJECTED (gate failed).
+    5. Never changes the Production pointer or the serving model. A human must
+       approve a staged candidate via POST /registry/approve (AGENTS.md §8.6, §9).
+
+    Args:
+        reason: Trigger source recorded in the audit trail.
+        drifted_features: Feature names flagged by the drift detector.
+        retrain_timesteps: SAC training budget for the candidate (environment steps).
+
+    Returns:
+        Dict with ``status`` in {RETRAIN_ALREADY_IN_PROGRESS, RETRAIN_FAILED,
+        RETRAIN_EVALUATION_FAILED, RETRAIN_PENDING_APPROVAL, RETRAIN_REJECTED_BY_GATE}.
     """
     if not _retrain_lock.acquire(blocking=False):
         logger.warning(
@@ -139,7 +153,7 @@ def execute_autonomous_retrain(
         os.makedirs("models", exist_ok=True)
 
         logger.info(
-            f"[closed-loop] Initiating autonomous retraining: {candidate_id} (reason: {reason})",
+            f"[closed-loop] Initiating drift-triggered retraining: {candidate_id} (reason: {reason})",
             extra={"extra_data": {"candidate_id": candidate_id, "reason": reason, "drifted_features": drifted_features}},
         )
         try:
@@ -149,64 +163,58 @@ def execute_autonomous_retrain(
             AUTONOMOUS_RETRAIN_TOTAL.labels(status="failed").inc()
             return {"status": "RETRAIN_FAILED", "error": str(e), "model_id": candidate_id}
 
-        # Evaluate candidate model empirically against strict production safety thresholds
-        gate = PromotionGate()
+        # Measure candidate KPIs empirically; a failed evaluation rejects the candidate.
         try:
             from src.training.train_generalist_runner import evaluate_generalist_kpis
             kpis = evaluate_generalist_kpis(candidate_path, n_eval_episodes=2, steps_per_episode=24)
             logger.info(f"[closed-loop] Empirical evaluation KPIs: {kpis}", extra={"extra_data": kpis})
         except Exception as e:
-            logger.warning(f"[closed-loop] Warning during empirical evaluation: {e}")
-            kpis = {
-                "cost_total": 0.95,
-                "daily_peak_average": 0.92,
-                "discomfort_cold": 0.0,
-                "discomfort_hot": 0.0,
-                "unserved_energy": 0.0,
+            logger.error(f"[closed-loop] Candidate {candidate_id} evaluation failed; rejecting: {e}")
+            AUTONOMOUS_RETRAIN_TOTAL.labels(status="evaluation_failed").inc()
+            return {
+                "status": "RETRAIN_EVALUATION_FAILED",
+                "model_id": candidate_id,
+                "model_path": candidate_path,
+                "gate_decision": "NOT_EVALUATED",
+                "error": str(e),
             }
-        promotion_result = gate.promote_candidate(
+
+        gate = PromotionGate()
+        staging_result = gate.stage_candidate(
             candidate_id=candidate_id,
             kpis=kpis,
             model_path=candidate_path,
             metadata={"reason": reason, "drifted_features": drifted_features or []},
         )
 
-        if promotion_result.get("decision") == "PASS":
-            # Atomic Zero-Downtime Hot-Reload into Serving Memory
-            try:
-                load_model(model_path=candidate_path, algorithm="SAC", model_id=candidate_id)
-                AUTONOMOUS_RETRAIN_TOTAL.labels(status="success").inc()
-                logger.info(
-                    f"[closed-loop] Model {candidate_id} passed gate and was hot-swapped into production serving!",
-                    extra={"extra_data": promotion_result},
-                )
-                return {
-                    "status": "RETRAIN_AND_HOTSWAP_SUCCESS",
-                    "model_id": candidate_id,
-                    "model_path": candidate_path,
-                    "gate_decision": "PASS",
-                    "promotion_details": promotion_result,
-                    "active_model": _active_model_info,
-                }
-            except Exception as e:
-                logger.error(f"[closed-loop] Error during hot-swap: {e}")
-                return {
-                    "status": "PROMOTED_BUT_HOTSWAP_FAILED",
-                    "model_id": candidate_id,
-                    "error": str(e),
-                }
-        else:
-            AUTONOMOUS_RETRAIN_TOTAL.labels(status="rejected").inc()
+        if staging_result.get("decision") == "PASS":
+            AUTONOMOUS_RETRAIN_TOTAL.labels(status="pending_approval").inc()
             logger.warning(
-                f"[closed-loop] Model {candidate_id} rejected by safety gate: {promotion_result.get('violations')}",
-                extra={"extra_data": promotion_result},
+                f"[closed-loop] Candidate {candidate_id} passed the safety gate and awaits human approval "
+                f"(POST /registry/approve). Production model unchanged.",
+                extra={"extra_data": staging_result},
             )
             return {
-                "status": "RETRAIN_REJECTED_BY_GATE",
+                "status": "RETRAIN_PENDING_APPROVAL",
                 "model_id": candidate_id,
-                "gate_decision": "FAIL",
-                "promotion_details": promotion_result,
+                "model_path": candidate_path,
+                "gate_decision": "PASS",
+                "staging_details": staging_result,
+                "active_model": dict(_active_model_info),
             }
+
+        AUTONOMOUS_RETRAIN_TOTAL.labels(status="rejected").inc()
+        logger.warning(
+            f"[closed-loop] Model {candidate_id} rejected by safety gate: {staging_result.get('violations')}",
+            extra={"extra_data": staging_result},
+        )
+        return {
+            "status": "RETRAIN_REJECTED_BY_GATE",
+            "model_id": candidate_id,
+            "model_path": candidate_path,
+            "gate_decision": "FAIL",
+            "staging_details": staging_result,
+        }
     finally:
         _retrain_lock.release()
 
@@ -363,7 +371,9 @@ async def combined_logging_and_security_middleware(request: Request, call_next):
     configured_key = os.getenv("API_KEY")
     if configured_key:
         exempt_paths = ["/health", "/ready", "/metrics", "/docs", "/openapi.json"]
-        if request.url.path not in exempt_paths:
+        # The simulator page and its static assets carry no data; /demo/* stays protected.
+        is_public_asset = request.url.path == "/sim" or request.url.path.startswith("/static/")
+        if request.url.path not in exempt_paths and not is_public_asset:
             client_key = request.headers.get("X-API-Key")
             if client_key != configured_key:
                 return Response(
@@ -535,6 +545,39 @@ async def metadata():
     )
 
 
+class ApproveCandidateRequest(BaseModel):
+    """Human sign-off for promoting a staged retraining candidate."""
+    candidate_id: str
+    approved_by: str
+
+
+@app.post("/registry/approve")
+async def approve_candidate_endpoint(request: ApproveCandidateRequest):
+    """
+    Promote a PENDING_APPROVAL candidate to Production after explicit human approval,
+    then hot-reload it. The candidate's KPIs are re-audited by the PromotionGate.
+    """
+    gate = PromotionGate()
+    result = gate.approve_candidate(request.candidate_id, request.approved_by)
+    if result.get("status") == "APPROVAL_FAILED":
+        raise HTTPException(status_code=400, detail=result.get("reason", "Approval failed"))
+    if not result.get("promoted"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Candidate failed the safety gate on re-audit: {result.get('violations')}",
+        )
+    try:
+        load_model()
+    except Exception as e:
+        logger.error(f"Approved candidate {request.candidate_id} promoted but reload failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Promoted but failed to load model: {e}")
+    logger.warning(
+        f"Candidate {request.candidate_id} promoted to Production by {request.approved_by}",
+        extra={"extra_data": {"candidate_id": request.candidate_id, "approved_by": request.approved_by}},
+    )
+    return {"status": "APPROVED_AND_PROMOTED", "active_model": _active_model_info, "promotion": result}
+
+
 @app.post("/reload")
 async def reload_model_endpoint():
     """Hot-reload the active production model from the registry without restarting the server."""
@@ -580,7 +623,8 @@ async def drift_alert_webhook(raw_request: Request):
     """
     Automated feedback loop receiver: handles incoming drift notifications
     from Evidently, continuous traffic monitor, or Prometheus Alertmanager,
-    triggers autonomous model retraining, safety promotion audit, and hot-swap.
+    triggers candidate retraining and a safety gate audit. Candidates are staged for
+    human approval (POST /registry/approve); the production model is never swapped here.
     Persists all incident records into immutable on-disk storage (logs/drift_incidents.jsonl).
     """
     try:
@@ -634,7 +678,11 @@ async def drift_alert_webhook(raw_request: Request):
         "n_drifted": req.n_drifted_columns,
         "severity": req.severity,
         "status": "RECEIVED",
-        "action_taken": "retrained_and_hotswapped" if (retrain_result and retrain_result.get("status") == "RETRAIN_AND_HOTSWAP_SUCCESS") else ("retraining_scheduled" if req.trigger_retrain else "logged_only"),
+        "action_taken": (
+            "retrained_pending_approval"
+            if (retrain_result and retrain_result.get("status") == "RETRAIN_PENDING_APPROVAL")
+            else ("retraining_scheduled" if req.trigger_retrain else "logged_only")
+        ),
         "retrain_job_id": retrain_job_id,
     }
 
@@ -1000,6 +1048,40 @@ async def district_coordinate_endpoint(request: DistrictCoordinateRequest):
         "carbon_emissions_kg": float(result.carbon_emissions_kg),
         "district_cost_inr": float(result.district_cost_inr),
     }
+
+
+def _demo_get_model():
+    """Return the loaded serving model for the presentation simulator, loading it if needed."""
+    if _loaded_model is None:
+        load_model()
+    return _loaded_model
+
+
+app.include_router(build_demo_router(_demo_get_model, lambda: _active_model_info))
+
+
+STATIC_DIR = os.getenv("STATIC_DIR", "static")
+SIMULATOR_PAGE = os.path.join(STATIC_DIR, "simulator", "index.html")
+
+
+@app.get("/sim")
+async def simulator_page() -> FileResponse:
+    """Serve the interactive Digital Twin Simulator single-page application.
+
+    Raises:
+        HTTPException: 404 if the simulator page has not been built into STATIC_DIR.
+    """
+    if not os.path.isfile(SIMULATOR_PAGE):
+        raise HTTPException(status_code=404, detail=f"Simulator page not found at {SIMULATOR_PAGE}")
+    return FileResponse(SIMULATOR_PAGE, media_type="text/html")
+
+
+# Mount static assets only when the directory exists: StaticFiles raises at import
+# time otherwise, which would stop the API from starting on a fresh clone or in CI.
+if os.path.isdir(STATIC_DIR):
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+else:
+    logger.info(f"Static directory '{STATIC_DIR}' not found; /static mount skipped.")
 
 
 @app.get("/metrics")
