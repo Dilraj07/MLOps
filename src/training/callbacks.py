@@ -22,7 +22,7 @@ class WandbTrainingCallback(BaseCallback):
         self.log_freq = log_freq
 
     def _on_step(self) -> bool:
-        if self.n_calls % self.log_freq == 0 and wandb is not None:
+        if self.n_calls % self.log_freq == 0 and wandb is not None and wandb.run is not None:
             log_dict = {"train/timestep": self.num_timesteps}
             if len(self.model.ep_info_buffer) > 0:
                 ep_rewards = [ep["r"] for ep in self.model.ep_info_buffer]
@@ -56,7 +56,7 @@ class SafetyConstraintCallback(BaseCallback):
                     self._violations += 1
         if self._total_steps % self.check_freq == 0:
             rate = self._violations / max(self._total_steps, 1)
-            if wandb is not None:
+            if wandb is not None and wandb.run is not None:
                 wandb.log({"safety/violation_rate": rate, "safety/total_violations": self._violations})
         return True
 
@@ -78,7 +78,7 @@ class CheckpointCallback(BaseCallback):
         if self.n_calls % self.save_freq == 0:
             path = os.path.join(self.save_path, f"{self.name_prefix}_{self.num_timesteps}")
             self.model.save(path)
-            if wandb is not None:
+            if wandb is not None and wandb.run is not None:
                 artifact = wandb.Artifact(
                     name=f"{self.name_prefix}-checkpoint",
                     type="model-checkpoint",
@@ -148,7 +148,7 @@ class TrajectoryParquetCallback(BaseCallback):
         if self.verbose >= 1:
             print(f"Saved {len(self._buffer)} trajectory rows to {filepath}")
 
-        if wandb is not None:
+        if wandb is not None and wandb.run is not None:
             artifact = wandb.Artifact(name=f"trajectory-{self.run_name}",
                                        type="trajectory",
                                        metadata={"timestep": self.num_timesteps,

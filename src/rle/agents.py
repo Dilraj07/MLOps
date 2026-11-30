@@ -191,19 +191,42 @@ class ForecastDrivenController:
         """Predict next-hour load. Uses forecaster if available, else heuristic."""
         if self.forecaster is not None:
             try:
+                import logging
                 import math
+
+                import numpy as _np
+
                 hour_sin = math.sin(2 * math.pi * hour / 24)
                 hour_cos = math.cos(2 * math.pi * hour / 24)
-                # Use first building's obs as proxy
-                obs = observations[0] if isinstance(observations[0], list) else observations
-                # Build minimal feature vector matching forecast model
-                feat = [hour_sin, hour_cos, 0.0, 0.0, 0.0]  # time features
-                feat += list(obs[:7]) if len(obs) >= 7 else list(obs) + [0.0] * (7 - len(obs))
-                import numpy as _np
-                pred = self.forecaster.predict(_np.array(feat[:12]).reshape(1, -1))
+                obs = observations[0] if observations and isinstance(observations[0], (list, tuple, _np.ndarray)) else observations
+                obs_list = [float(x) for x in obs] if obs is not None else []
+                n_expected = int(getattr(self.forecaster, "n_features_in_", 12))
+
+                if n_expected == 7:
+                    # Matches train_generalist_runner.py forecaster:
+                    # [hour_sin, hour_cos, outdoor_temp, solar_irradiance, electricity_price, lag_1, lag_24]
+                    temp = obs_list[2] if len(obs_list) > 2 else 22.0
+                    solar = obs_list[3] if len(obs_list) > 3 else 0.0
+                    price = obs_list[4] if len(obs_list) > 4 else 0.15
+                    net_load = obs_list[5] if len(obs_list) > 5 else 3.0
+                    feat = [hour_sin, hour_cos, temp, solar, price, net_load, net_load]
+                else:
+                    # Matches src/rle/forecast.py 12-feature forecaster
+                    month_sin = obs_list[0] if len(obs_list) > 0 else 0.0
+                    month_cos = obs_list[1] if len(obs_list) > 1 else 1.0
+                    is_weekend = 0.0
+                    rest = obs_list[2:] if len(obs_list) > 2 else obs_list
+                    feat = [hour_sin, hour_cos, month_sin, month_cos, is_weekend] + list(rest)
+                    if len(feat) < n_expected:
+                        feat.extend([0.0] * (n_expected - len(feat)))
+                    else:
+                        feat = feat[:n_expected]
+
+                pred = self.forecaster.predict(_np.array(feat, dtype=_np.float32).reshape(1, -1))
                 return float(pred[0])
-            except Exception:
-                pass
+            except Exception as exc:
+                import logging
+                logging.getLogger(__name__).warning("Forecaster prediction failed, using TOU heuristic: %s", exc)
         # Fallback: use heuristic based on hour
         if 17 <= hour <= 21:
             return self.p70 + 50  # Simulate peak

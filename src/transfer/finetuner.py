@@ -33,7 +33,7 @@ class FewShotFinetuner:
         Uses lower learning rate to preserve generalist knowledge.
         """
         AlgClass = SAC if self.algorithm == "SAC" else PPO
-        model = AlgClass.load(self.model_path)
+        model = AlgClass.load(self.model_path, custom_objects={"learning_rate": lr})
 
         train_start = scenario_config.get("train_start", 0)
         train_end = scenario_config.get("train_end", 6000)
@@ -47,6 +47,8 @@ class FewShotFinetuner:
 
         model.set_env(train_env)
         model.learning_rate = lr
+        if hasattr(model, "_setup_lr_schedule"):
+            model._setup_lr_schedule()
 
         t0 = time.time()
         model.learn(total_timesteps=budget_steps)
@@ -73,7 +75,7 @@ class FewShotFinetuner:
         ft_path = os.path.join(save_dir, f"fewshot_{descriptor.asset_id}_{budget_steps}steps.zip")
         model.save(ft_path)
 
-        if wandb is not None:
+        if wandb is not None and wandb.run is not None:
             wandb.log({"fewshot_" + k: v for k, v in kpis.items()})
 
         return {

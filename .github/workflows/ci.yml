@@ -60,7 +60,8 @@ jobs:
 
     - name: Validate Datasets & Schema Integrity
       run: |
-        python -m src.data.validator --input data/raw --output reports/data_validation.json || true
+        python -m src.data.validator --input data/raw/citylearn_challenge_2023_phase_1 --output reports/data_validation.json
+        python -m src.data.validator --input data/raw/citylearn_challenge_2020_climate_zone_1 --output reports/data_validation.json
 
     - name: Verify Forecast & Baselines Pipeline
       run: |

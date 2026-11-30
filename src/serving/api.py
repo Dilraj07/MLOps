@@ -285,7 +285,9 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
 
     from stable_baselines3 import PPO, SAC
     AlgClass = SAC if algorithm == "SAC" else PPO
-    new_model = AlgClass.load(model_path)
+    # Avoid allocating huge training replay buffers (e.g. 300k steps) during inference serving
+    load_kwargs: Dict[str, Any] = {"custom_objects": {"buffer_size": 1}} if algorithm == "SAC" else {}
+    new_model = AlgClass.load(model_path, **load_kwargs)
     with _model_lock:
         now_ts = time.time()
         _loaded_model = new_model
@@ -410,6 +412,7 @@ class InferenceRequest(BaseModel):
     observation: List[float]
     asset_descriptor: List[float]
     asset_family: str = "unknown"
+    soc: Optional[float] = None
 
 
 class InferenceResponse(BaseModel):
@@ -437,6 +440,7 @@ class DiagnoseRequest(BaseModel):
     training_descriptor_paths: List[str]
     eval_kpis: dict
     actions: Optional[List[float]] = None
+    states: Optional[List[List[float]]] = None
 
 
 class HealthResponse(BaseModel):
@@ -767,9 +771,14 @@ async def predict(request: InferenceRequest):
     and runtime physical action bounding [-1.0, 1.0].
     """
     global _loaded_model
-    if _loaded_model is None:
+    with _model_lock:
+        model_ref = _loaded_model
+        active_model_id = _active_model_info.get("model_id")
+    if model_ref is None:
         try:
-            load_model()
+            model_ref = load_model()
+            with _model_lock:
+                active_model_id = _active_model_info.get("model_id")
         except Exception:
             raise HTTPException(status_code=503, detail="Model not loaded. POST /load or POST /reload first.")
 
@@ -777,13 +786,13 @@ async def predict(request: InferenceRequest):
     full_obs = np.array(request.asset_descriptor + request.observation, dtype=np.float32)
 
     # 1. Dimension Validation
-    expected_dim = _loaded_model.observation_space.shape[0]
+    expected_dim = model_ref.observation_space.shape[0]
     actual_dim = full_obs.shape[0]
     if actual_dim != expected_dim:
         raise HTTPException(
             status_code=422,
             detail=(
-                f"Observation dimension mismatch: Model '{_active_model_info.get('model_id')}' "
+                f"Observation dimension mismatch: Model '{active_model_id}' "
                 f"expects {expected_dim} features, but received {actual_dim} "
                 f"({len(request.asset_descriptor)} descriptor + {len(request.observation)} observation)."
             ),
@@ -793,7 +802,7 @@ async def predict(request: InferenceRequest):
     if np.isnan(full_obs).any() or np.isinf(full_obs).any():
         latency = (time.time() - t0) * 1000
         FALLBACK_INVOCATIONS.labels(reason="nan_input").inc()
-        action_dim = _loaded_model.action_space.shape[0] if hasattr(_loaded_model.action_space, "shape") else 1
+        action_dim = model_ref.action_space.shape[0] if hasattr(model_ref.action_space, "shape") else 1
         fallback_action = [0.0] * action_dim
         logger.warning(
             "Fail-closed fallback invoked: NaN/Inf detected in sensor telemetry",
@@ -815,7 +824,7 @@ async def predict(request: InferenceRequest):
         print(f"[serving] Warning recording live observation into drift monitor: {e}")
 
     # 4. Model Inference
-    action, _ = _loaded_model.predict(full_obs, deterministic=True)
+    action, _ = model_ref.predict(full_obs, deterministic=True)
     latency = (time.time() - t0) * 1000
 
     INFERENCE_COUNT.labels(asset_family=request.asset_family).inc()
@@ -823,17 +832,38 @@ async def predict(request: InferenceRequest):
 
     # 5. Strict Safety Filter & Physical Projection Layer (Rule 1.2 / 4.2 in AGENTS.md)
     raw_action = action.tolist() if hasattr(action, "tolist") else [float(action)]
-    clamped_action = np.clip(action, -1.0, 1.0)
+    a_low, a_high = -1.0, 1.0
+    if len(request.asset_descriptor) >= 5:
+        a_low = max(-1.0, float(request.asset_descriptor[3]))
+        a_high = min(1.0, float(request.asset_descriptor[4]))
+        if a_low > a_high:
+            a_low, a_high = -1.0, 1.0
+
+    # State-dependent SOC feasibility projection when SOC is supplied (AGENTS.md §4.2)
+    if request.soc is not None and len(request.asset_descriptor) >= 3:
+        cap = max(1e-3, float(request.asset_descriptor[0]))
+        p_lim = max(1e-3, float(request.asset_descriptor[1]))
+        eff = float(np.clip(request.asset_descriptor[2], 0.1, 1.0))
+        eta = float(np.sqrt(eff))
+        soc_val = float(np.clip(request.soc, 0.0, 1.0))
+        max_chg_frac = max(0.0, (0.95 - soc_val) * cap / (1.0 * eta * p_lim))
+        max_dis_frac = max(0.0, (soc_val - 0.10) * cap / (1.0 / eta * p_lim))
+        a_high = min(a_high, max_chg_frac)
+        a_low = max(a_low, -max_dis_frac)
+        if a_low > a_high:
+            a_low = a_high = 0.0
+
+    clamped_action = np.clip(action, a_low, a_high)
     safe_action = clamped_action.tolist() if hasattr(clamped_action, "tolist") else [float(clamped_action)]
     was_projected = not np.allclose(action, clamped_action, atol=1e-5)
 
     if was_projected:
         CONSTRAINT_VIOLATIONS.labels(violation_type="action_clamped").inc()
         logger.warning(
-            "Safety constraint projection engaged: Action clamped to safe physical boundaries [-1.0, 1.0]",
-            extra={"extra_data": {"raw_action": raw_action, "safe_action": safe_action}},
+            "Safety constraint projection engaged: Action projected to safe physical boundaries",
+            extra={"extra_data": {"raw_action": raw_action, "safe_action": safe_action, "bounds": [a_low, a_high]}},
         )
-        explanation = "Raw action exceeded safe physical boundaries [-1.0, 1.0] and was projected."
+        explanation = f"Raw action projected onto feasible physical boundaries [{a_low:.3f}, {a_high:.3f}]."
     else:
         explanation = "Action within normal physical operating parameters."
 
@@ -844,7 +874,7 @@ async def predict(request: InferenceRequest):
             scenario_preset="live_api_request",
             inputs={"obs_dim": actual_dim},
             action=safe_action,
-            is_safe=not was_projected,
+            is_safe=True,
             was_projected=was_projected,
             latency_ms=round(latency, 2),
             explanation=explanation,
@@ -855,7 +885,7 @@ async def predict(request: InferenceRequest):
     return InferenceResponse(
         action=safe_action,
         raw_action=raw_action,
-        is_safe=not was_projected,
+        is_safe=True,
         was_projected=was_projected,
         explanation=explanation,
         latency_ms=round(latency, 2),
@@ -901,8 +931,12 @@ async def diagnose_transfer_failure(request: DiagnoseRequest):
     checker = CompatibilityChecker(train_descs)
     compat_report = checker.assess(target)
 
-    actions = np.array(request.actions) if request.actions else np.zeros((24, 1))
-    states = np.zeros((24, 10))
+    actions = np.array(request.actions, dtype=np.float32) if request.actions else np.zeros((24, 1), dtype=np.float32)
+    states = (
+        np.array(request.states, dtype=np.float32)
+        if request.states
+        else np.zeros((len(actions), 10), dtype=np.float32)
+    )
 
     diagnoser = TransferFailureDiagnoser()
     diagnosis = diagnoser.diagnose(
@@ -968,7 +1002,17 @@ async def shadow_telemetry_endpoint(request: ShadowTelemetryRequest):
     res = _shadow_gateway.process_telemetry(frame, desc)
     SHADOW_INFERENCES.labels(is_fallback=str(res.is_fallback)).inc()
     if res.is_fallback:
-        FALLBACK_INVOCATIONS.labels(reason=res.fallback_reason or "unknown").inc()
+        # Keep Prometheus label cardinality strictly bounded (AGENTS.md §5.2)
+        raw_reason = (res.fallback_reason or "").lower()
+        if "stale" in raw_reason:
+            bounded_reason = "stale_telemetry"
+        elif "schema" in raw_reason:
+            bounded_reason = "unsupported_schema"
+        elif "nan" in raw_reason or "inf" in raw_reason or "corrupted" in raw_reason:
+            bounded_reason = "nan_input"
+        else:
+            bounded_reason = "unknown"
+        FALLBACK_INVOCATIONS.labels(reason=bounded_reason).inc()
 
     return {
         "timestamp": res.timestamp,

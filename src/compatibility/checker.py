@@ -229,9 +229,14 @@ class CompatibilityChecker:
         return float(overlap_score * reversibility_match)
 
     def _check_dynamics_similarity(self, target_vec: np.ndarray, target: Optional[AssetDescriptor] = None) -> float:
-        distances = np.linalg.norm(self.training_vectors - target_vec, axis=1)
+        # Normalize each descriptor dimension by training spread so large-magnitude
+        # fields (e.g. capacity in kWh) do not drown out efficiency or power bounds.
+        scales = np.maximum(np.std(self.training_vectors, axis=0), 1.0)
+        norm_train = self.training_vectors / scales
+        norm_target = target_vec / scales
+        distances = np.linalg.norm(norm_train - norm_target, axis=1)
         min_dist = float(np.min(distances))
-        base_similarity = float(np.exp(-min_dist / 10.0))
+        base_similarity = float(np.exp(-min_dist / 4.0))
 
         if target is not None:
             # Efficiency consistency

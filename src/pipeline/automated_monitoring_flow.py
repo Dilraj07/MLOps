@@ -85,8 +85,9 @@ def audit_telemetry_drift(window_size: int = 100) -> Dict[str, Any]:
     """
     logger = get_run_logger()
 
-    # Extract sample temperature and power values from recent telemetry
-    ref_temps = np.random.normal(21.0, 3.0, window_size)
+    # Deterministic reference envelope (never unseeded random noise per run)
+    ref_rng = np.random.RandomState(42)
+    ref_temps = ref_rng.normal(21.0, 3.0, window_size)
     curr_temps = []
 
     if os.path.exists(SERVING_LOG):
@@ -105,12 +106,21 @@ def audit_telemetry_drift(window_size: int = 100) -> Dict[str, Any]:
         except Exception as e:
             logger.warning(f"Could not read serving log: {e}")
 
-    # Fallback to realistic synthetic current window if live logs are empty
+    # Do not fabricate synthetic noise or trigger drift alerts when live telemetry is absent
     if len(curr_temps) < 20:
-        # Generate representative sample with mild seasonal variance
-        hour = time.localtime().tm_hour
-        mean_t = 22.0 + 3.0 * np.sin(hour / 4.0)
-        curr_temps = np.random.normal(mean_t, 2.8, window_size).tolist()
+        logger.info(
+            f"Telemetry Drift Audit skipped: only {len(curr_temps)} live temperature samples (< 20 required)."
+        )
+        return {
+            "timestamp": time.time(),
+            "status": "INSUFFICIENT_LIVE_TELEMETRY",
+            "n_samples": len(curr_temps),
+            "temperature_psi": 0.0,
+            "temperature_ks_pvalue": 1.0,
+            "temperature_ks_stat": 0.0,
+            "drift_detected": False,
+            "drifted_features": [],
+        }
 
     curr_arr = np.array(curr_temps[:window_size], dtype=np.float32)
     psi = compute_psi(ref_temps, curr_arr)

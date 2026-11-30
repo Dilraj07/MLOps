@@ -69,9 +69,8 @@ def test_domain_randomization_adds_noise():
     clean_obs, _ = wrapped.reset(seed=42)
 
     # Noisy obs should differ from clean obs (with high probability)
-    # Due to noise, they won't be exactly equal
-    # Just verify shapes match
     assert obs1.shape == clean_obs.shape
+    assert not np.allclose(obs1, clean_obs)
 
 
 def test_domain_randomization_descriptor():
@@ -229,3 +228,23 @@ def test_battery_reward_peak_penalty_and_no_export_credit():
     assert i_dis["grid_kw"] < 0
     expected = -((0.0 - load) * 0.28 + 0.005 * abs(i_dis["p_actual_kw"]))
     assert r_dis == pytest.approx(expected, abs=1e-6)
+
+
+def test_multi_asset_env_unifies_heterogeneous_spaces():
+    """MultiAssetEnv must cover the widest obs/action bounds across all child environments."""
+    from src.envs.custom_assets import BatteryStorageEnv, EVChargingEnv
+    from src.envs.multi_asset_env import MultiAssetEnv
+
+    ev_desc = AssetDescriptor(asset_id="ev", family="electric_vehicle_storage", capacity=60.0, power_limit=7.4, action_min=0.0, action_max=1.0, reversible=False)
+    bat_desc = AssetDescriptor(asset_id="bat", family="electrical_storage", capacity=10.0, power_limit=5.0, action_min=-1.0, action_max=1.0, reversible=True)
+    # Put unipolar EV first and bipolar Battery second to verify space unification
+    env = MultiAssetEnv([
+        (lambda: EVChargingEnv(episode_length=10, seed=1), ev_desc),
+        (lambda: BatteryStorageEnv(episode_length=10, seed=2), bat_desc),
+    ])
+    assert env.action_space.low[0] == pytest.approx(-1.0)
+    assert env.action_space.high[0] == pytest.approx(1.0)
+    obs, _ = env.reset()
+    assert obs.shape == env.observation_space.shape
+    obs2, _, _, _, _ = env.step(np.array([-0.5], dtype=np.float32))
+    assert obs2.shape == env.observation_space.shape

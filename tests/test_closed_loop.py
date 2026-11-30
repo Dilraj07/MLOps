@@ -173,3 +173,14 @@ def test_continuous_drift_monitor_background_worker_lifecycle():
     monitor.stop_background_service()
     status_stopped = monitor.get_status()
     assert status_stopped["background_service_running"] is False
+
+
+def test_live_drift_monitor_does_not_self_poison_baseline():
+    """Monitor initialized without baseline_data must not adopt live traffic as its baseline."""
+    monitor = LiveTrafficDriftMonitor(window_size=50, min_samples=10)
+    for _ in range(15):
+        monitor.record_observation([1.0, 2.0, 3.0])
+    assert monitor.get_status()["has_baseline"] is False
+    rep = monitor.evaluate_drift()
+    assert rep["status"] == "INSUFFICIENT_DATA"
+    assert rep["drift_detected"] is False

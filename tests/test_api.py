@@ -345,3 +345,37 @@ def test_sim_page_served_when_present(tmp_path, monkeypatch):
     resp = client.get("/sim")
     assert resp.status_code == 200
     assert "sim" in resp.text
+
+
+def test_shadow_telemetry_prometheus_labels_are_bounded():
+    """Fallback Prometheus metric labels must be bounded categories, never dynamic float strings."""
+    for age_s in (450.0, 912.3):
+        payload = {
+            "timestamp": time.time() - age_s,
+            "asset_id": "test_battery_cardinality",
+            "sensor_readings": {"soc": 0.5, "electricity_price": 0.15},
+            "schema_version": "1.0",
+            "descriptor_path": "configs/descriptors/residential_battery_10kwh.yaml",
+        }
+        resp = client.post("/shadow/telemetry", json=payload)
+        assert resp.status_code == 200
+        assert resp.json()["is_fallback"] is True
+
+    metrics_text = client.get("/metrics").text
+    assert 'fallback_invocations_total{reason="stale_telemetry"}' in metrics_text
+    assert "Stale telemetry: timestamp is" not in metrics_text
+
+
+def test_predict_soc_projection_enforces_bounds():
+    """Verify /predict applies state-dependent SOC projection and reports is_safe=True."""
+    payload = {
+        "asset_descriptor": [10.0, 5.0, 0.95, -1.0, 1.0, 0.0, -1.0, 0.0, 1.0],
+        "observation": [0.5] * 42,
+        "asset_family": "battery_storage",
+        "soc": 0.95,
+    }
+    resp = client.post("/predict", json=payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["is_safe"] is True
+    assert data["action"][0] <= 1e-6

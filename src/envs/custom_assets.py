@@ -566,11 +566,18 @@ class FleetVPPEnv(gym.Env):
         actual_total_kw = 0.0
 
         for i, env in enumerate(self.sub_envs):
-            adjusted_action = np.array([env_actions[i] * curtailment_ratio], dtype=np.float32)
+            # Only curtail positive (load/charging) actions; discharging relieves the feeder
+            act_val = env_actions[i] * curtailment_ratio if env_actions[i] > 0 else env_actions[i]
+            adjusted_action = np.array([act_val], dtype=np.float32)
             o, r, term, trunc, inf = env.step(adjusted_action)
             obs_list.append(o)
             total_reward += r
-            p_act = inf.get("p_actual_kw", inf.get("heating_power", 0.0))
+            p_act = float(
+                inf.get(
+                    "p_actual_kw",
+                    inf.get("heating_kw", inf.get("chiller_kw", inf.get("heating_power", 0.0))),
+                )
+            )
             actual_total_kw += p_act
             all_info[f"asset_{i}"] = inf
 

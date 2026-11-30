@@ -47,12 +47,14 @@ class LiveTrafficDriftMonitor:
         psi_threshold: float = 0.20,
         ks_alpha: float = 0.05,
         on_drift_callback: Optional[Callable[[Dict[str, Any]], Any]] = None,
+        auto_baseline_from_live: bool = False,
     ):
         self.window_size = window_size
         self.min_samples = min_samples
         self.psi_threshold = psi_threshold
         self.ks_alpha = ks_alpha
         self.on_drift_callback = on_drift_callback
+        self.auto_baseline_from_live = auto_baseline_from_live
 
         self._lock = threading.RLock()
         self._buffer: collections.deque = collections.deque(maxlen=window_size)
@@ -95,7 +97,7 @@ class LiveTrafficDriftMonitor:
         with self._lock:
             self._buffer.append(arr)
             self._total_inferences += 1
-            if self.baseline_data is None and len(self._buffer) >= self.min_samples:
+            if self.auto_baseline_from_live and self.baseline_data is None and len(self._buffer) >= self.min_samples:
                 initial_samples = np.array(list(self._buffer))
                 self.baseline_data = np.asarray(initial_samples, dtype=np.float32)
                 n_cols = self.baseline_data.shape[1] if self.baseline_data.ndim > 1 else 1

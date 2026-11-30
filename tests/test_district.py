@@ -78,3 +78,26 @@ def test_district_simulate_24h_cycle(sample_district):
         assert r.coordinated_demand_kw <= sample_district.feeder_capacity_kw + 0.01
         assert r.voltage_stability_pu > 0.90
         assert r.district_cost_inr >= 0.0
+
+
+def test_district_priority_and_consistent_inelastic_cap():
+    """Higher-priority buildings keep more flexible headroom, and inelastic overload stays summed."""
+    desc = AssetDescriptor(
+        asset_id="ev_10kw", family="electric_vehicle_storage",
+        capacity=50.0, power_limit=10.0, efficiency=0.92,
+        action_min=0.0, action_max=1.0, reversible=False,
+    )
+    low_p = BuildingNode("b_low", "residential", [desc], [2.0] * 24, priority_weight=1.0)
+    high_p = BuildingNode("b_high", "ev_depot", [desc], [2.0] * 24, priority_weight=3.0)
+    coord = DistrictGridCoordinator([low_p, high_p], feeder_capacity_kw=14.0)
+    res = coord.dispatch_timestep(14, {"b_low": 1.0, "b_high": 1.0})
+    assert res.building_dispatches["b_high"]["coordinated_net_kw"] > res.building_dispatches["b_low"]["coordinated_net_kw"]
+
+    # Inelastic overload case (base load 20 kW > 14 kW cap)
+    over = DistrictGridCoordinator(
+        [BuildingNode("b1", "commercial", [], [10.0] * 24), BuildingNode("b2", "commercial", [], [10.0] * 24)],
+        feeder_capacity_kw=14.0,
+    )
+    res_over = over.dispatch_timestep(12)
+    sum_b = sum(d["coordinated_net_kw"] for d in res_over.building_dispatches.values())
+    assert sum_b == pytest.approx(res_over.coordinated_demand_kw, abs=0.05)

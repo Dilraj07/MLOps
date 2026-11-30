@@ -295,3 +295,18 @@ All Phase 2 core objectives, research hypotheses, and production deployment mile
 
 ### 7.2 Water heater standby loss units (approved physics change)
 `WaterHeaterEnv` multiplied a W/K coefficient by 3600 without converting to kJ, giving ~20 kW of standby loss on a 4.5 kW heater; the tank collapsed to 10 C whatever the action. The loss is now `UA [W/K] * dT * 3600 / 1000` kJ per hour with UA = 2.0 W/K (about 2 kWh/day at 40 K). A thermostat now holds 55-65 C using ~4 kWh/day. Policies trained before this fix learned on the broken dynamics and must be retrained.
+
+
+### 7.3 Generalist v3 (200k Steps x 5 Seeds) Training, Evaluation & MLOps Sync (2026-12-01)
+- **Extracted & Verified Handoff Package (`v3_model_handoff.zip`):**
+  - Restored all 5 seed checkpoints (`models/generalist_v3_s{11,22,33,44,55}.zip`, 200k steps, `buffer_size=300000`, `batch_size=256`, `learning_starts=5000`, `obs_dim=51`, `action_dim=1`) and verified SHA-256 of `generalist_v3_s44.zip` (`f2201a112a41cc85ba972d7df1a23f829ceef1fd01fc686e0a3e30d812015c35`) and byte-identical `*_eval.json` files.
+- **5-Seed Evaluation Summary (Fixed KPI Evaluator, `seed=123`, 4 episodes x 48h):**
+  - `s11`: cost `0.807`, peak `1.054`, discomfort `0.15 °C·h`, unserved `0.0 kWh` -> `FAIL`
+  - `s22`: cost `0.852`, peak `1.025`, discomfort `3.86 °C·h`, unserved `0.0 kWh` -> `FAIL`
+  - `s33`: cost `0.868`, peak `0.991`, discomfort `0.0 °C·h`, unserved `0.0 kWh` -> `PASS`
+  - `s44` **(Production)**: cost `0.834`, peak `1.030`, discomfort `0.0 °C·h`, unserved `0.0 kWh` -> `PASS`
+  - `s55`: cost `0.889`, peak `1.044`, discomfort `0.0 °C·h`, unserved `0.0 kWh` -> `PASS`
+  - **5-Seed Aggregate:** Cost `0.850 ± 0.032`, Peak `1.029 ± 0.024`, Unserved EV `0.0 kWh` (3/5 seeds pass safety gate).
+- **Local Registry (`models/registry_state.json`):** `generalist_v3_s44` is active `production` (`approved_by: Kathan1010`).
+- **Prefect Cloud Sync:** Published `generalist-v3-5seed-evaluation` table artifact and `generalist-v3-production-report` markdown artifact under flow `v3-model-registration-and-audit`.
+- **W&B Sync:** Logged all 5 `generalist_v3_s*` model artifacts, `*_eval.json` files, and `kpi/*` metrics to `dilraj07-r-v-c-e/energy-rl-controller` (with `production` alias on `s44`).

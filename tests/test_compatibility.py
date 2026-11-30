@@ -131,3 +131,21 @@ def test_physical_deadline_infeasibility_warning(training_descriptors):
     assert any("Physical infeasibility" in w for w in report.warnings)
     assert any("Optimize asset hardware" in r for r in report.recommendations)
 
+
+def test_dynamics_similarity_handles_capacity_scaling(training_descriptors):
+    """Normalized dynamics distance should not collapse to ~0 solely due to kWh capacity scale."""
+    checker = CompatibilityChecker(training_descriptors)
+    large_bat = AssetDescriptor(
+        asset_id="large_battery_100kwh",
+        family="electrical_storage",
+        capacity=100.0,
+        power_limit=20.0,
+        efficiency=0.95,
+        action_min=-1.0,
+        action_max=1.0,
+        response_time="fast",
+        reversible=True,
+    )
+    report = checker.assess(large_bat)
+    assert report.dimension_scores["dynamics"] > 0.15
+

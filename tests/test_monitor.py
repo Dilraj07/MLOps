@@ -40,3 +40,19 @@ def test_monitor_performance_metrics():
     assert metrics["fault_detected"] is True
     assert metrics["detection_delay_hours"] == 5
     assert metrics["false_alarm_count"] == 0
+
+
+def test_automated_monitoring_flow_does_not_fabricate_drift_without_logs(tmp_path, monkeypatch):
+    """Ensure monitoring flow reports insufficient telemetry instead of synthesizing random drift."""
+    import logging
+
+    import src.pipeline.automated_monitoring_flow as amf
+
+    missing_log = tmp_path / "empty_serving.log"
+    monkeypatch.setattr(amf, "SERVING_LOG", str(missing_log))
+    monkeypatch.setattr(amf, "get_run_logger", lambda: logging.getLogger("test_monitor"))
+    report = amf.audit_telemetry_drift.fn(window_size=50)
+    assert report["status"] == "INSUFFICIENT_LIVE_TELEMETRY"
+    assert report["drift_detected"] is False
+    assert report["drifted_features"] == []
+    assert report["n_samples"] == 0

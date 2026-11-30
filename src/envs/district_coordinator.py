@@ -100,22 +100,44 @@ class DistrictGridCoordinator:
         is_constrained = total_unconstrained > self.feeder_capacity_kw
 
         headroom_kw = max(0.0, self.feeder_capacity_kw - total_inelastic_net)
-        curtailment_ratio = 1.0
         curtailment_kw = 0.0
+        allocated_flexible: Dict[str, float] = {}
 
         if is_constrained:
             curtailment_kw = total_unconstrained - self.feeder_capacity_kw
-            if total_flexible_requested > 0:
-                curtailment_ratio = min(1.0, headroom_kw / total_flexible_requested)
-            else:
-                curtailment_ratio = 0.0
+            # Priority-weighted allocation of available headroom across flexible loads
+            flex_bids = {
+                b_id: d["requested_asset_kw"]
+                for b_id, d in building_demands.items()
+                if d["requested_asset_kw"] > 0
+            }
+            remaining_headroom = headroom_kw
+            active = dict(flex_bids)
+            while active and remaining_headroom > 1e-9:
+                weighted_sum = sum(max(0.01, building_demands[b]["priority"]) * req for b, req in active.items())
+                if weighted_sum <= 0:
+                    break
+                next_active = {}
+                used = 0.0
+                for b, req in active.items():
+                    share = remaining_headroom * (max(0.01, building_demands[b]["priority"]) * req / weighted_sum)
+                    if share >= req:
+                        allocated_flexible[b] = req
+                        used += req
+                    else:
+                        allocated_flexible[b] = share
+                        next_active[b] = req
+                if len(next_active) == len(active):
+                    break
+                remaining_headroom = max(0.0, remaining_headroom - used)
+                active = next_active
 
         total_coordinated = 0.0
         for b_id, d in building_demands.items():
             net_inelastic = max(0.0, d["base_kw"] - d["pv_kw"])
             if is_constrained:
-                if d["requested_asset_kw"] >= 0:
-                    adjusted_asset = d["requested_asset_kw"] * curtailment_ratio
+                if d["requested_asset_kw"] > 0:
+                    adjusted_asset = allocated_flexible.get(b_id, 0.0)
                 else:
                     # Discharging batteries actually relieves the feeder
                     adjusted_asset = d["requested_asset_kw"]
@@ -126,9 +148,12 @@ class DistrictGridCoordinator:
             d["coordinated_net_kw"] = round(final_net, 2)
             total_coordinated += final_net
 
-        # Enforce strict feeder cap boundary
-        if total_coordinated > self.feeder_capacity_kw:
+        # Enforce strict feeder cap boundary and keep per-building dispatches consistent
+        if total_coordinated > self.feeder_capacity_kw and total_coordinated > 0:
             excess = total_coordinated - self.feeder_capacity_kw
+            scale = self.feeder_capacity_kw / total_coordinated
+            for d in building_demands.values():
+                d["coordinated_net_kw"] = round(d["coordinated_net_kw"] * scale, 2)
             total_coordinated = self.feeder_capacity_kw
             curtailment_kw += excess
 

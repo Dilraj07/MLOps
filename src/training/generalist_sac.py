@@ -20,6 +20,7 @@ from stable_baselines3.common.callbacks import CallbackList
 from src.assets.schema import AssetDescriptor
 from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
 from src.envs.domain_randomization import DomainRandomizationWrapper
+from src.envs.multi_asset_env import MultiAssetEnv
 from src.rle.common import make_env
 from src.training.callbacks import (
     CheckpointCallback,
@@ -68,9 +69,22 @@ class GeneralistTrainer:
         print(f"Training generalist {self.algorithm} on {len(train_pairs)} assets "
               f"(holdout: {holdout_families})")
 
-        sc_name, sc_cfg, descriptor = train_pairs[0]
-        env = _wrap_citylearn_env(sc_name, sc_cfg.get("train_start", 0),
-                                   sc_cfg.get("train_end", 6000), descriptor)
+        if len(train_pairs) == 1:
+            sc_name, sc_cfg, descriptor = train_pairs[0]
+            env = _wrap_citylearn_env(
+                sc_name, sc_cfg.get("train_start", 0), sc_cfg.get("train_end", 6000), descriptor
+            )
+        else:
+            env_factories = [
+                (
+                    lambda sc=sc_name, cfg=sc_cfg, d=desc: _wrap_citylearn_env(
+                        sc, cfg.get("train_start", 0), cfg.get("train_end", 6000), d
+                    ).env,
+                    desc,
+                )
+                for sc_name, sc_cfg, desc in train_pairs
+            ]
+            env = MultiAssetEnv(env_factories, sampling="round_robin", seed=self.seed)
         if self.domain_randomize:
             env = DomainRandomizationWrapper(env, obs_noise_std=0.02, seed=self.seed)
 
