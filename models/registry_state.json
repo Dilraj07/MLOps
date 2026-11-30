@@ -1,14 +1,14 @@
 {
   "production": {
-    "model_id": "retrained_sac_1795147108",
-    "model_path": "models/retrained_sac_1795147108.zip",
+    "model_id": "generalist_v3_s44",
+    "model_path": "models/generalist_v3_s44.zip",
     "algorithm": "SAC",
     "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
-    "description": "Continuous SAC policy retrained_sac_1795147108 verified against strict production safety constraints (Cost <= 1.05, Discomfort == 0.0).",
+    "description": "Generalist SAC v3 (200k steps, buffer 300k, batch 256), seed 44. Fixed KPI evaluator: cost 0.834, peak 1.030, zero discomfort, zero unserved energy. 5-seed mean cost 0.850 +/- 0.032.",
     "schema_version": "2.0.0",
     "kpis": {
-      "cost_total": 0.4,
-      "daily_peak_average": 0.5,
+      "cost_total": 0.8339,
+      "daily_peak_average": 1.0297,
       "discomfort_cold": 0.0,
       "discomfort_hot": 0.0,
       "unserved_energy": 0.0
@@ -19,32 +19,28 @@
       "violations_count": 0,
       "fail_closed_guarantee": true
     },
-    "promoted_at": 1795147115.1977856,
-    "promoted_at_iso": "2026-11-20T03:58:35Z",
-    "previous_production": "retrained_sac_1795146877",
+    "promoted_at": 1796062757.5495093,
+    "promoted_at_iso": "2026-11-30T18:19:17Z",
+    "previous_production": "retrained_sac_1795147108",
     "metadata": {
       "pipeline_stage": "Model Governance & Registry Lifecycle",
       "action_space": "Continuous Box([-1.0], [1.0])",
-      "observation_dim": 79,
+      "observation_dim": 51,
       "target_asset_families": [
         "battery_storage",
         "commercial_chiller",
         "fleet_ev_charger",
         "district_feeder"
       ],
-      "reason": "continuous_traffic_drift",
-      "drifted_features": [
-        "feature_0",
-        "feature_1",
-        "feature_9",
-        "feature_12",
-        "feature_16",
-        "feature_19",
-        "feature_22",
-        "feature_36",
-        "feature_37",
-        "feature_40"
-      ]
+      "approved_by": "Kathan1010",
+      "description": "Generalist SAC v3 (200k steps, buffer 300k, batch 256), seed 44. Fixed KPI evaluator: cost 0.834, peak 1.030, zero discomfort, zero unserved energy. 5-seed mean cost 0.850 +/- 0.032.",
+      "training": {
+        "buffer_size": 300000,
+        "batch_size": 256,
+        "learning_starts": 5000
+      },
+      "steps": 200000,
+      "seed": 44
     }
   },
   "history": [
@@ -1991,6 +1987,50 @@
           "feature_37",
           "feature_40"
         ]
+      }
+    },
+    {
+      "model_id": "generalist_v3_s44",
+      "model_path": "models/generalist_v3_s44.zip",
+      "algorithm": "SAC",
+      "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+      "description": "Generalist SAC v3 (200k steps, buffer 300k, batch 256), seed 44. Fixed KPI evaluator: cost 0.834, peak 1.030, zero discomfort, zero unserved energy. 5-seed mean cost 0.850 +/- 0.032.",
+      "schema_version": "2.0.0",
+      "kpis": {
+        "cost_total": 0.8339,
+        "daily_peak_average": 1.0297,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "safety_audit": {
+        "violations": [],
+        "violations_count": 0,
+        "fail_closed_guarantee": true
+      },
+      "promoted_at": 1796062757.5495093,
+      "promoted_at_iso": "2026-11-30T18:19:17Z",
+      "previous_production": "retrained_sac_1795147108",
+      "metadata": {
+        "pipeline_stage": "Model Governance & Registry Lifecycle",
+        "action_space": "Continuous Box([-1.0], [1.0])",
+        "observation_dim": 51,
+        "target_asset_families": [
+          "battery_storage",
+          "commercial_chiller",
+          "fleet_ev_charger",
+          "district_feeder"
+        ],
+        "approved_by": "Kathan1010",
+        "description": "Generalist SAC v3 (200k steps, buffer 300k, batch 256), seed 44. Fixed KPI evaluator: cost 0.834, peak 1.030, zero discomfort, zero unserved energy. 5-seed mean cost 0.850 +/- 0.032.",
+        "training": {
+          "buffer_size": 300000,
+          "batch_size": 256,
+          "learning_starts": 5000
+        },
+        "steps": 200000,
+        "seed": 44
       }
     }
   ],
