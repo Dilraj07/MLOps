@@ -264,13 +264,12 @@
     {
       label: "Model Intelligence",
       items: [
-        { id: "reuse", label: "Visibility & Reusability", path: "/app/reuse", perm: "use_model", icon: '<path d="M4 7h16v2H4zm0 4h10v2H4zm0 4h16v2H4zM17 11l4 3-4 3z"/>' },
+        { id: "reuse", label: "Models & Observability", path: "/app/reuse", perm: "use_model", icon: '<path d="M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7 7z"/>' },
       ],
     },
     {
       label: "Operations & Monitoring",
       items: [
-        { id: "observability", label: "Model Observability", path: "/app/observability", perm: "view_observability", icon: '<path d="M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7 7z"/>' },
         { id: "drift", label: "Drift Monitoring", path: "/app/drift", perm: "view_drift", icon: '<path d="M12 2L2 19h20L12 2zm0 5l6.5 11h-13L12 7z"/>' },
       ],
     },
@@ -287,8 +286,8 @@
   const PAGE_META = {
     overview: { group: "Workspace", title: "Overview & ML Pipeline" },
     use: { group: "Workspace", title: "Model Usage & Simulation" },
-    reuse: { group: "Model Intelligence", title: "Model Visibility & Reusability" },
-    observability: { group: "Operations & Monitoring", title: "Model Observability" },
+    reuse: { group: "Model Intelligence", title: "Models & Observability" },
+    observability: { group: "Model Intelligence", title: "Models & Observability" },
     drift: { group: "Operations & Monitoring", title: "Drift Monitoring" },
     audit: { group: "Governance & Control", title: "Audit & Access Monitoring" },
     approvals: { group: "Governance & Control", title: "Approvals & Rollback" },

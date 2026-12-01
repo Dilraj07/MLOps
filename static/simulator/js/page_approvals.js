@@ -39,16 +39,14 @@
   let pendingProof = null;
 
   UI.registerPage("approvals", async (root) => {
-    const [candRes, rbRes, verRes, evRes] = await Promise.allSettled([
+    const [candRes, rbRes, evRes] = await Promise.allSettled([
       UI.api("/registry/candidates?limit=50"),
       UI.api("/registry/rollback-status"),
-      UI.api("/demo/versions"),
       UI.api("/registry/events?limit=25"),
     ]);
 
     const candidates = candRes.status === "fulfilled" ? candRes.value.candidates || [] : [];
     const rbStatus = rbRes.status === "fulfilled" ? rbRes.value : {};
-    const versions = verRes.status === "fulfilled" ? verRes.value.versions || [] : [];
     const events = evRes.status === "fulfilled" ? evRes.value.events || [] : [];
 
     const pending = candidates.filter((c) => c.status === "PENDING_APPROVAL");
@@ -232,47 +230,6 @@
           </div>
         </div>
       </section>
-
-      <section class="card">
-        <div class="card__head">
-          <div>
-            <h2 class="card__title">Measured Model Versions & Activation</h2>
-            <p class="card__sub">Only evaluated versions with weights on disk and passing safety gates (Cost ≤ 1.05, Peak ≤ 1.05, Discomfort = 0, EV Unserved = 0) can become Production.</p>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="data">
-            <thead><tr><th>Model ID</th><th>Tag / Seed</th><th class="num">Cost Ratio</th><th class="num">Peak Ratio</th><th class="num">Discomfort</th><th class="num">EV Unserved</th><th>Gate</th><th>Action</th></tr></thead>
-            <tbody>
-              ${versions
-                .map((v) => {
-                  const k = v.kpis || {};
-                  const disc = (k.discomfort_cold || 0) + (k.discomfort_hot || 0);
-                  const canActivate = !v.is_production && v.gate_decision === "PASS" && v.weights_present;
-                  return `<tr class="${v.is_production ? "is-pick" : ""}">
-                    <td class="mono"><strong>${UI.esc(v.model_id)}</strong>${v.weights_present ? "" : " <span class='badge'>no weights</span>"}</td>
-                    <td class="mono">${UI.esc(v.tag)} · s${v.seed}</td>
-                    <td class="num ${k.cost_total <= 1.05 ? "good" : "bad"}">${UI.fmt(k.cost_total, 3)}</td>
-                    <td class="num ${k.daily_peak_average <= 1.05 ? "good" : "bad"}">${UI.fmt(k.daily_peak_average, 3)}</td>
-                    <td class="num ${disc <= 0 ? "good" : "bad"}">${UI.fmt(disc, 2)}</td>
-                    <td class="num ${(k.unserved_energy || 0) <= 0 ? "good" : "bad"}">${UI.fmt(k.unserved_energy, 1)}</td>
-                    <td><span class="badge ${v.gate_decision === "PASS" ? "badge--ok" : "badge--bad"}">${UI.esc(v.gate_decision)}</span></td>
-                    <td>
-                      ${
-                        v.is_production
-                          ? `<span class="badge badge--amber">Production</span>`
-                          : canActivate
-                          ? `<button class="btn btn--ghost btn--sm app-activate-btn" data-id="${UI.esc(v.model_id)}">Activate</button>`
-                          : `<span class="card__sub">Ineligible</span>`
-                      }
-                    </td>
-                  </tr>`;
-                })
-                .join("")}
-            </tbody>
-          </table>
-        </div>
-      </section>
     `;
 
     renderCandidates();
@@ -287,11 +244,6 @@
         showAllCandidates = b.dataset.view === "all";
         UI.$("app-cand-seg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
         renderCandidates();
-
-    if (pendingProof) {
-      renderProofTable(UI.$("app-proof-slot"), pendingProof);
-      pendingProof = null;
-    }
       })
     );
 

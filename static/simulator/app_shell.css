@@ -422,9 +422,9 @@ p { margin: 0; }
 .pipeline-canvas-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 1200 / 390;
-  max-height: clamp(300px, 48vh, 435px);
-  min-height: 280px;
+  aspect-ratio: 1200 / 330;
+  max-height: clamp(255px, 42vh, 360px);
+  min-height: 245px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -474,13 +474,13 @@ p { margin: 0; }
 .pipe-node {
   position: absolute;
   left: calc(var(--nx) / 1200 * 100%);
-  top: calc(var(--ny) / 390 * 100%);
-  width: calc(var(--nw, 148) / 1200 * 100%);
-  height: calc(var(--nh, 92) / 390 * 100%);
+  top: calc(var(--ny) / 330 * 100%);
+  width: calc(var(--nw, 204) / 1200 * 100%);
+  height: calc(var(--nh, 106) / 330 * 100%);
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 9px;
-  padding: 7px 9px;
+  border-radius: 10px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;

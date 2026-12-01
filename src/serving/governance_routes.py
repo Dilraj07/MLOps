@@ -728,4 +728,32 @@ def build_governance_router() -> APIRouter:
             actor=_actor_handle(user), actor_role=_actor_role(user), limit=limit
         )
 
+    # ── 13. IBM AI Fairness 360 Bias Audit & Reweighing ────────────────────────
+    @router.get("/fairness")
+    async def fairness_audit(
+        user: Optional[AuthUser] = Depends(require_permission("view_governance")),
+    ) -> Dict[str, Any]:
+        from src.governance.fairness import run_aif360_bias_audit
+        return run_aif360_bias_audit()
+
+    @router.post("/fairness/debias")
+    async def fairness_debias(
+        user: Optional[AuthUser] = Depends(require_permission("view_governance")),
+    ) -> Dict[str, Any]:
+        from src.governance.fairness import run_aif360_bias_audit
+        report = run_aif360_bias_audit()
+        gov_service.audit.log_event(
+            category="governance",
+            action="aif360_reweighing_audit",
+            actor=_actor_handle(user),
+            actor_role=_actor_role(user),
+            outcome="debiased" if report.get("bias_removed") else "audited",
+            details={
+                "sample_count": report.get("sample_count"),
+                "spd_before": (report.get("before") or {}).get("statistical_parity_difference"),
+                "spd_after": (report.get("after") or {}).get("statistical_parity_difference"),
+            },
+        )
+        return report
+
     return router

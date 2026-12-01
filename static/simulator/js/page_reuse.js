@@ -1,11 +1,11 @@
 /*
  * Page: Model Visibility & Reusability
- * A dedicated model-intelligence workspace. Four sections:
- *   1. Model Landscape        -> /intel/landscape, /intel/model/{id}
- *   2. Model Utilization      -> /intel/utilization
- *   3. Asset Compatibility    -> /intel/assets, /intel/compatibility (live checker)
- *   4. Transfer Learning Studio -> /intel/transfer/evidence, /register, /transfers
- * Every number comes from the backend's real artifacts; nothing is fabricated here.
+ * 4 focused, decluttered sections:
+ *   1. Model Landscape     -> /intel/landscape, /intel/model/{id}
+ *   2. Utilization         -> /intel/utilization
+ *   3. Asset Compatibility -> /intel/assets, /intel/compatibility
+ *   4. Model Staging       -> /demo/versions, /registry/candidates, /registry/approve, /registry/reject, /registry/activate
+ *   5. Live Telemetry      -> /observability/summary, /serving/fingerprint, /reload
  */
 (() => {
   "use strict";
@@ -35,136 +35,110 @@
   const pctSign = (v) => (v === null || v === undefined ? "–" : `${v >= 0 ? "+" : ""}${v}%`);
   const ratioCls = (r) => (r === null || r === undefined ? "" : r < 1 ? "badge--ok" : r > 1.001 ? "badge--bad" : "badge--amber");
 
-  // ── Compatibility gauge (semicircle) ─────────────────────────────────────────
   function drawGauge(container, score, verdict) {
     if (!container) return;
-    const W = 220, H = 136, cx = 110, cy = 118, R = 88;
+    const W = 210, H = 132, cx = 105, cy = 114, R = 84;
     const svg = UI.svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "compatibility score" });
-    const pt = (v, r) => { const a = Math.PI * (1 - v); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
+    const pt = (v, r) => {
+      const a = Math.PI * (1 - v);
+      return [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+    };
     const arc = (a, b, opacity) => {
       const [x0, y0] = pt(a, R), [x1, y1] = pt(b, R);
       UI.svgEl("path", { d: `M${x0},${y0} A${R},${R} 0 0 1 ${x1},${y1}`, stroke: "var(--ink)", "stroke-width": 10, fill: "none", opacity }, svg);
     };
-    arc(0, 0.345, 0.12); arc(0.355, 0.595, 0.3); arc(0.605, 0.795, 0.55); arc(0.805, 1.0, 0.92);
+    arc(0, 0.345, 0.12);
+    arc(0.355, 0.595, 0.3);
+    arc(0.605, 0.795, 0.55);
+    arc(0.805, 1.0, 0.92);
     const s = Math.max(0, Math.min(1, score));
     const [nx, ny] = pt(s, R - 20);
     UI.svgEl("line", { x1: cx, y1: cy, x2: nx, y2: ny, stroke: "var(--ink)", "stroke-width": 3, "stroke-linecap": "round" }, svg);
     UI.svgEl("circle", { cx, cy, r: 5, fill: "var(--ink)" }, svg);
     const v = VERDICT[verdict] || { label: verdict, color: "var(--ink)" };
-    UI.svgEl("text", { x: cx, y: cy - 28, "text-anchor": "middle", "font-size": 26, "font-weight": 700, fill: "var(--ink)" }, svg).textContent = fmt(score, 2);
+    UI.svgEl("text", { x: cx, y: cy - 26, "text-anchor": "middle", "font-size": 25, "font-weight": 700, fill: "var(--ink)" }, svg).textContent = fmt(score, 2);
     UI.svgEl("text", { x: cx, y: H - 2, "text-anchor": "middle", "font-size": 11, "font-weight": 600, fill: v.color }, svg).textContent = v.label;
     container.replaceChildren(svg);
   }
 
   function dimBars(scores) {
-    return Object.entries(scores).map(([k, v]) => {
+    return Object.entries(scores || {}).map(([k, v]) => {
       const pctv = Math.round(v * 100);
       const color = v >= 0.8 ? "var(--good)" : v >= 0.5 ? "var(--amber-ink)" : "var(--bad)";
-      return `<div style="margin-bottom:10px;">
+      return `<div style="margin-bottom:9px;">
         <div style="display:flex; justify-content:space-between; font-size:0.78rem; margin-bottom:3px;">
           <span>${esc(DIM_LABEL[k] || k)}</span><span style="font-family:var(--mono); color:${color};">${fmt(v, 2)}</span>
         </div>
         <div style="height:6px; background:var(--surface-alt); border-radius:3px; overflow:hidden;">
-          <div style="height:100%; width:${pctv}%; background:${color}; transition:width .5s;"></div>
+          <div style="height:100%; width:${pctv}%; background:${color}; transition:width .4s;"></div>
         </div></div>`;
     }).join("");
   }
 
-  // Scatter: performance (x = cost savings %) vs utilization (y = value score)
-  function drawScatter(container, models) {
-    if (!container) return;
-    const W = Math.max(320, container.clientWidth || 460), H = 240;
-    const m = { l: 44, r: 16, t: 16, b: 40 };
-    const pw = W - m.l - m.r, ph = H - m.t - m.b;
-    const svg = UI.svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "performance vs utilization" });
-    const xs = models.map((d) => d.cost_savings_pct || 0);
-    const xmax = Math.max(20, Math.ceil(Math.max(...xs, 1) / 5) * 5);
-    const x = (v) => m.l + (v / xmax) * pw;
-    const y = (v) => m.t + ph - v * ph;
-    for (let k = 0; k <= 4; k++) {
-      const gy = m.t + (ph * k) / 4;
-      UI.svgEl("line", { x1: m.l, x2: m.l + pw, y1: gy, y2: gy, stroke: "var(--border)", "stroke-width": 1 }, svg);
-      UI.svgEl("text", { x: m.l - 7, y: gy + 4, "text-anchor": "end", "font-size": 10, fill: "var(--ink-mute)" }, svg).textContent = (1 - k / 4).toFixed(2);
-    }
-    UI.svgEl("text", { x: m.l + pw / 2, y: H - 6, "text-anchor": "middle", "font-size": 10, fill: "var(--ink-mute)" }, svg).textContent = "Cost savings vs baseline (%)";
-    UI.svgEl("text", { x: 6, y: 10, "font-size": 10, fill: "var(--ink-mute)" }, svg).textContent = "value score";
-    models.forEach((d) => {
-      const cx = x(d.cost_savings_pct || 0), cy = y(d.value_score);
-      const col = d.is_production ? "var(--amber)" : "var(--c-rl, var(--ink))";
-      UI.svgEl("circle", { cx, cy, r: d.is_production ? 7 : 5, fill: col, opacity: 0.85 }, svg);
-    });
-    container.replaceChildren(svg);
-  }
-
-  // ── Section 1: Model Landscape ───────────────────────────────────────────────
+  // ── 1. Model Landscape (4 KPIs + 1 unified table + auto-loaded Profile) ──
   function renderLandscape(root, data) {
     const prod = data.production || {};
-    const best = data.ranking[0];
+    const best = (data.ranking || [])[0];
     const families = new Set();
-    data.models.forEach((m) => (m.training_assets || []).forEach((f) => families.add(f)));
+    (data.models || []).forEach((m) => (m.training_assets || []).forEach((f) => families.add(f)));
+    const rankById = Object.fromEntries((data.ranking || []).map((r) => [r.model_id, r]));
+
     const kpis = `
-      <section class="kpi-grid kpi-grid--6" style="margin-bottom:16px;">
-        <div class="kpi-card is-highlight"><div class="kpi-card__label">Models owned</div><div class="kpi-card__value">${data.models.length}</div><div class="kpi-card__meta">${data.ranking.length} gate-passing</div></div>
+      <section class="kpi-grid" style="margin-bottom:16px;">
+        <div class="kpi-card is-highlight"><div class="kpi-card__label">Models owned</div><div class="kpi-card__value">${data.models.length}</div><div class="kpi-card__meta">${(data.ranking || []).length} gate-passing</div></div>
         <div class="kpi-card"><div class="kpi-card__label">Production</div><div class="kpi-card__value" style="font-size:1rem;">${esc(prod.model_id || "none")}</div><div class="kpi-card__meta">${esc(prod.algorithm || "SAC")}</div></div>
-        <div class="kpi-card"><div class="kpi-card__label">Best cost ratio</div><div class="kpi-card__value">${best ? fmt(best.cost_total, 3) : "–"}</div><div class="kpi-card__meta">lower is better (NoControl=1.0)</div></div>
+        <div class="kpi-card"><div class="kpi-card__label">Best cost ratio</div><div class="kpi-card__value">${best ? fmt(best.cost_total, 3) : "–"}</div><div class="kpi-card__meta">lower is better (NoControl = 1.0)</div></div>
         <div class="kpi-card"><div class="kpi-card__label">Asset families</div><div class="kpi-card__value">${families.size}</div><div class="kpi-card__meta">${[...families].join(", ")}</div></div>
-        <div class="kpi-card"><div class="kpi-card__label">Registry history</div><div class="kpi-card__value">${data.registry.history_entries}</div><div class="kpi-card__meta">${data.registry.staged_candidates} staged</div></div>
-        <div class="kpi-card"><div class="kpi-card__label">Serving traffic</div><div class="kpi-card__value">${data.serving_traffic_logged}</div><div class="kpi-card__meta">evaluator inferences logged</div></div>
       </section>`;
 
-    const ranking = data.ranking.map((r) => `
-      <tr>
-        <td class="num">#${r.rank}</td>
-        <td>${esc(r.model_id)} ${r.is_production ? '<span class="badge badge--amber">PROD</span>' : ""}</td>
-        <td class="num">${fmt(r.cost_total, 4)}</td>
-        <td class="num">${fmt(r.daily_peak_average, 4)}</td>
-      </tr>`).join("");
-
-    const rows = data.models.map((m) => {
+    const rows = (data.models || []).map((m) => {
       const k = m.kpis || {};
+      const rk = rankById[m.model_id];
       return `<tr class="intel-model-row" data-model="${esc(m.model_id)}" style="cursor:pointer;">
-        <td>${esc(m.model_id)}</td>
-        <td>${esc(m.version)}</td>
+        <td class="num">${rk ? `#${rk.rank}` : "–"}</td>
+        <td><strong>${esc(m.model_id)}</strong>${m.deployment_status === "Production" ? ' <span class="badge badge--amber">PROD</span>' : ""}</td>
         <td>${esc(m.algorithm)}</td>
         <td class="num">${fmt(k.cost_total, 3)}</td>
+        <td class="num">${fmt(k.daily_peak_average, 3)}</td>
         <td class="num">${m.asset_coverage}</td>
         <td><span class="badge ${m.deployment_status === "Production" ? "badge--amber" : m.gate_decision === "PASS" ? "badge--ok" : "badge--warn"}">${esc(m.deployment_status)}</span></td>
-        <td>${esc(m.last_evaluation || "–")}</td>
       </tr>`;
     }).join("");
 
     root.innerHTML = `
       ${kpis}
-      <div class="grid-2" style="align-items:start;">
-        <div class="card">
-          <div class="card__head"><div><div class="card__title">All models</div><div class="card__sub">Select a model to inspect its profile. Status, performance and last-evaluation are read from evaluation files and the registry.</div></div></div>
-          <div class="table-wrap"><table class="data">
-            <thead><tr><th>Model</th><th>Version</th><th>Algorithm</th><th class="num">Cost</th><th class="num">Assets</th><th>Status</th><th>Last eval</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table></div>
-        </div>
-        <div class="card">
-          <div class="card__head"><div><div class="card__title">Performance ranking</div><div class="card__sub">By economic cost ratio (measured, gate-passing only).</div></div></div>
-          <div class="table-wrap"><table class="score">
-            <thead><tr><th class="num">Rank</th><th>Model</th><th class="num">Cost</th><th class="num">Peak</th></tr></thead>
-            <tbody>${ranking}</tbody>
-          </table></div>
-        </div>
+      <div class="card">
+        <div class="card__head"><div><div class="card__title">All Models</div><div class="card__sub">Click any row to inspect its per-asset evaluation metrics.</div></div></div>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th class="num">Rank</th><th>Model</th><th>Algorithm</th><th class="num">Cost</th><th class="num">Peak</th><th class="num">Assets</th><th>Status</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>
       </div>
       <div class="card" id="intel-profile" style="margin-top:16px;">
-        <div class="card__head"><div><div class="card__title">Model profile</div><div class="card__sub">Select a model above to inspect its detailed per-asset performance.</div></div></div>
-        <div class="empty-box">No model selected.</div>
+        <div class="card__head"><div><div class="card__title">Model Profile</div><div class="card__sub">Loading…</div></div></div>
+        <div class="empty-box">Loading…</div>
       </div>`;
 
-    root.querySelectorAll(".intel-model-row").forEach((tr) => {
-      tr.addEventListener("click", () => loadProfile(root, tr.dataset.model));
+    const rowEls = root.querySelectorAll(".intel-model-row");
+    rowEls.forEach((tr) => {
+      tr.addEventListener("click", () => {
+        rowEls.forEach((r) => (r.style.background = ""));
+        tr.style.background = "var(--surface-alt)";
+        loadProfile(root, tr.dataset.model);
+      });
     });
+
+    const defaultId = prod.model_id || (data.models[0] && data.models[0].model_id);
+    if (defaultId) {
+      const defRow = [...rowEls].find((r) => r.dataset.model === defaultId);
+      if (defRow) defRow.style.background = "var(--surface-alt)";
+      loadProfile(root, defaultId);
+    }
   }
 
   async function loadProfile(root, modelId) {
     const panel = root.querySelector("#intel-profile");
     if (!panel) return;
-    panel.querySelector(".empty-box, .intel-profile-body")?.replaceWith(Object.assign(document.createElement("div"), { className: "empty-box", textContent: "Loading profile…" }));
     try {
       const p = await api(`/intel/model/${encodeURIComponent(modelId)}`);
       const sac = p.sac || {};
@@ -179,31 +153,22 @@
         <div class="grid-3" style="margin-bottom:12px;">
           <div class="kpi-card"><div class="kpi-card__label">Cost ratio</div><div class="kpi-card__value">${fmt(p.kpis.cost_total, 3)}</div><div class="kpi-card__meta">peak ${fmt(p.kpis.daily_peak_average, 3)}</div></div>
           <div class="kpi-card"><div class="kpi-card__label">Safety</div><div class="kpi-card__value" style="font-size:1rem;">${(p.violations || []).length === 0 ? "0 violations" : (p.violations.length + " violations")}</div><div class="kpi-card__meta">gate ${esc(p.gate_decision || "–")}</div></div>
-          <div class="kpi-card"><div class="kpi-card__label">Training</div><div class="kpi-card__value" style="font-size:1rem;">${p.steps ? p.steps.toLocaleString() : "–"} steps</div><div class="kpi-card__meta">buffer ${sac.buffer_size || "–"} · batch ${sac.batch_size || "–"} · seed ${p.seed}</div></div>
+          <div class="kpi-card"><div class="kpi-card__label">Training</div><div class="kpi-card__value" style="font-size:1rem;">${p.steps ? p.steps.toLocaleString() : "–"} steps</div><div class="kpi-card__meta">buffer ${sac.buffer_size || "–"} · seed ${p.seed}</div></div>
         </div>
-        <div class="card__sub" style="margin-bottom:6px;">Architecture: ${esc(p.architecture)} · ${esc(p.action_space)} · obs ${p.observation_dim}-dim · env ${esc(p.training_env)}</div>
         <div class="table-wrap"><table class="data">
           <thead><tr><th>Asset family</th><th class="num">Cost ratio</th><th class="num">Peak ratio</th><th class="num">Cost (policy)</th><th class="num">Cost (ref)</th></tr></thead>
           <tbody>${perAsset || '<tr><td colspan="5">No per-asset evaluation recorded.</td></tr>'}</tbody>
-        </table></div>
-        <div class="card__sub" style="margin-top:8px;">Deployment: <strong>${esc(p.deployment_status)}</strong> · Weights on disk: ${p.weights_present ? "yes" : "no (DVC/W&B-managed)"} · Inference requests logged: ${p.inference_requests}</div>`;
+        </table></div>`;
       panel.querySelector(".empty-box, .intel-profile-body")?.replaceWith(body);
-      panel.querySelector(".card__sub").textContent = `${modelId} — per-asset performance from its evaluation file.`;
+      panel.querySelector(".card__sub").textContent = `${modelId} — ${p.architecture} · obs ${p.observation_dim}-dim`;
     } catch (e) {
       toast(`Could not load profile: ${e.message}`);
     }
   }
 
-  // ── Section 2: Model Utilization ─────────────────────────────────────────────
+  // ── 2. Utilization (1 clean table + Low-use note only) ───────────────────
   function renderUtilization(root, data) {
-    const topCards = data.most_valuable.map((m, i) => `
-      <div class="kpi-card ${i === 0 ? "is-highlight" : ""}">
-        <div class="kpi-card__label">#${i + 1} ${esc(m.model_id)}</div>
-        <div class="kpi-card__value">${fmt(m.value_score, 2)}</div>
-        <div class="kpi-card__meta">${pctSign(m.cost_savings_pct)} savings · ${m.asset_coverage} assets · <span class="badge ${(TIER[m.tier] || {}).cls || ""}">${(TIER[m.tier] || {}).label || m.tier}</span></div>
-      </div>`).join("");
-
-    const rows = data.models.map((m) => `
+    const rows = (data.models || []).map((m) => `
       <tr>
         <td>${esc(m.model_id)}${m.is_production ? ' <span class="badge badge--amber">PROD</span>' : ""}</td>
         <td class="num">${fmt(m.value_score, 3)}</td>
@@ -214,281 +179,458 @@
         <td class="num">${m.inference_requests}</td>
       </tr>`).join("");
 
-    const lowRows = data.low_or_no_utilization.length
+    const lowRows = (data.low_or_no_utilization || []).length
       ? data.low_or_no_utilization.map((m) => `<li>${esc(m.model_id)} — <span class="badge ${(TIER[m.tier] || {}).cls || ""}">${(TIER[m.tier] || {}).label || m.tier}</span> (value ${fmt(m.value_score, 2)})</li>`).join("")
-      : "<li>No under-utilized models — every gate-passing model carries value.</li>";
-
-    const timeline = data.usage_over_time.slice(-10).reverse().map((t) => `
-      <tr><td>${esc(t.promoted_at_iso || "–")}</td><td>${esc(t.model_id || "–")}</td><td>${esc(t.reason || "–")}</td></tr>`).join("");
+      : "<li>All gate-passing models carry active value.</li>";
 
     root.innerHTML = `
-      <div class="card" style="margin-bottom:16px;">
-        <div class="card__head"><div><div class="card__title">Most value delivered</div><div class="card__sub">Value = measured cost savings × breadth of use × deployment. Model-level usefulness, not server metrics.</div></div></div>
-        <section class="kpi-grid kpi-grid--6">${topCards}</section>
+      <div class="card">
+        <div class="card__head"><div><div class="card__title">Model Value &amp; Usage</div><div class="card__sub">Value combines cost savings, asset coverage, and deployment status.</div></div></div>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>Model</th><th class="num">Value</th><th>Tier</th><th class="num">Cost</th><th class="num">Savings</th><th class="num">Assets</th><th class="num">Inferences</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>
       </div>
-      <div class="grid-2" style="align-items:start;">
-        <div class="card">
-          <div class="card__head"><div><div class="card__title">Model value & usage</div></div></div>
-          <div class="table-wrap"><table class="data">
-            <thead><tr><th>Model</th><th class="num">Value</th><th>Tier</th><th class="num">Cost</th><th class="num">Savings</th><th class="num">Assets</th><th class="num">Inferences</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table></div>
-        </div>
-        <div class="card">
-          <div class="card__head"><div><div class="card__title">Performance vs utilization</div><div class="card__sub">Each point is a model (gold = production).</div></div></div>
-          <div id="intel-scatter" style="height:240px;"></div>
-        </div>
-      </div>
-      <div class="grid-2" style="align-items:start; margin-top:16px;">
-        <div class="card">
-          <div class="card__head"><div><div class="card__title">Low / no utilization</div></div></div>
-          <ul style="margin:0; padding-left:18px; font-size:0.85rem; line-height:1.8;">${lowRows}</ul>
-        </div>
-        <div class="card">
-          <div class="card__head"><div><div class="card__title">Usage over time</div><div class="card__sub">Registry promotion events (most recent first). Live /predict traffic: ${data.live_traffic.evaluator_inferences_logged} logged.</div></div></div>
-          <div class="table-wrap" style="max-height:260px; overflow:auto;"><table class="data">
-            <thead><tr><th>When</th><th>Model</th><th>Reason</th></tr></thead><tbody>${timeline}</tbody>
-          </table></div>
-        </div>
+      <div class="card" style="margin-top:16px;">
+        <div class="card__head"><div><div class="card__title">Low / No Utilization</div></div></div>
+        <ul style="margin:0; padding-left:18px; font-size:0.85rem; line-height:1.8;">${lowRows}</ul>
       </div>`;
-    drawScatter(root.querySelector("#intel-scatter"), data.models);
   }
 
-  // ── Section 3: Asset Compatibility Explorer ──────────────────────────────────
+  // ── 3. Asset Compatibility (Clean dropdowns + 1 report card) ─────────────
   function renderExplorer(root, assetData) {
-    const cards = assetData.assets.map((a) => `
-      <button type="button" class="intel-asset-card" data-path="${esc(a.descriptor_path)}" data-family="${esc(a.family)}"
-        style="text-align:left; border:1px solid var(--border); border-radius:8px; padding:10px 12px; background:var(--surface); cursor:pointer; display:block; width:100%;">
-        <div style="font-weight:600; font-size:0.88rem;">${esc(a.label)}</div>
-        <div style="font-size:0.74rem; color:var(--ink-mute); margin-top:2px;">${esc(a.category)} · ${esc(a.family)}</div>
-        <div style="font-size:0.72rem; color:var(--ink-soft); margin-top:4px;">${a.in_training_set ? '<span class="badge badge--ok">in training set</span>' : '<span class="badge badge--amber">unseen</span>'}${a.exact ? "" : ' <span class="badge badge--warn">proxy</span>'}</div>
-      </button>`).join("");
-
     const modelOpts = assetData.models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+    const assetOpts = assetData.assets
+      .map((a) => `<option value="${esc(a.descriptor_path)}">${esc(a.label)} (${esc(a.family)}${a.in_training_set ? "" : " · unseen"})</option>`)
+      .join("");
 
     root.innerHTML = `
-      <div class="controls-bar" style="margin-bottom:12px;">
-        <div class="field"><label for="intel-model-sel">Reuse model</label><select id="intel-model-sel">${modelOpts}</select></div>
-        <div class="field" style="flex:1;"><label>Selected target</label><div id="intel-sel-label" style="font-family:var(--mono); font-size:0.85rem; padding-top:8px;">— pick an asset card —</div></div>
-      </div>
-      <div class="transfer-grid">
-        <div class="card" style="padding:12px;">
-          <div class="card__title" style="margin-bottom:8px;">Target assets</div>
-          <div style="display:flex; flex-direction:column; gap:8px;">${cards}</div>
-        </div>
-        <div class="card" id="intel-report">
-          <div class="card__head"><div><div class="card__title">Compatibility report</div><div class="card__sub">Select a target asset to run the live 5-dimension compatibility check.</div></div></div>
-          <div class="empty-box">No asset selected.</div>
-        </div>
+      <form class="controls-bar" style="margin-bottom:14px;" onsubmit="return false">
+        <div class="field"><label for="intel-model-sel">Source Model</label><select id="intel-model-sel">${modelOpts}</select></div>
+        <div class="field" style="flex:1;"><label for="intel-asset-sel">Target Asset</label><select id="intel-asset-sel">${assetOpts}</select></div>
+        <button class="btn btn--primary" type="button" id="intel-check-btn">Check Compatibility</button>
+      </form>
+      <div class="card" id="intel-report">
+        <div class="card__head"><div><div class="card__title">5-Dimension Compatibility Report</div><div class="card__sub">Live assessment from CompatibilityChecker</div></div></div>
+        <div class="empty-box">Running compatibility check…</div>
       </div>`;
 
-    root.querySelectorAll(".intel-asset-card").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        root.querySelectorAll(".intel-asset-card").forEach((b) => (b.style.outline = "none"));
-        btn.style.outline = "2px solid var(--amber)";
-        root.querySelector("#intel-sel-label").textContent = btn.querySelector("div").textContent;
-        await runCompatibility(root, btn.dataset.path);
-      });
-    });
+    const unseen = assetData.assets.find((a) => !a.in_training_set);
+    if (unseen) root.querySelector("#intel-asset-sel").value = unseen.descriptor_path;
+
+    const run = () => {
+      const path = root.querySelector("#intel-asset-sel").value;
+      const modelId = root.querySelector("#intel-model-sel").value;
+      STATE.selected = { descriptor_path: path, model_id: modelId };
+      runCompatibility(root, path, modelId);
+    };
+
+    root.querySelector("#intel-model-sel").addEventListener("change", run);
+    root.querySelector("#intel-asset-sel").addEventListener("change", run);
+    root.querySelector("#intel-check-btn").addEventListener("click", run);
+    run();
   }
 
-  async function runCompatibility(root, descriptorPath) {
+  async function runCompatibility(root, descriptorPath, modelId) {
     const panel = root.querySelector("#intel-report");
-    const modelId = root.querySelector("#intel-model-sel").value;
-    panel.querySelector(".empty-box, .intel-report-body")?.replaceWith(Object.assign(document.createElement("div"), { className: "empty-box", textContent: "Running live compatibility checker…" }));
     try {
       const rep = await post("/intel/compatibility", { descriptor_path: descriptorPath, model_id: modelId });
       const v = VERDICT[rep.verdict] || { label: rep.verdict, cls: "" };
-      const mods = (rep.required_modifications || []).concat(rep.warnings || []);
-      const modsHtml = mods.length ? mods.map((w) => `<li>${esc(w)}</li>`).join("") : "<li>None — no modifications required.</li>";
-      const ds = (rep.suitable_datasets || []).map((d) => `
-        <tr><td>${esc(d.scenario)}</td><td>${esc(d.dataset)}</td>
-          <td><span class="badge ${d.fit === "direct" ? "badge--ok" : "badge--amber"}">${esc(d.fit)}</span></td>
-          <td style="font-size:0.78rem;">${esc(d.why)}</td></tr>`).join("");
       const st = rep.transfer_strategy || {};
+      const mods = (rep.required_modifications || []).concat(rep.warnings || []);
+
       const body = document.createElement("div");
       body.className = "intel-report-body";
       body.innerHTML = `
         <div class="grid-2" style="align-items:center;">
-          <div style="text-align:center;"><div id="intel-gauge"></div>
+          <div style="text-align:center;">
+            <div id="intel-gauge"></div>
             <div style="margin-top:6px;"><span class="badge ${v.cls}">${esc(rep.verdict_label || v.label)}</span></div>
-            <div class="card__sub" style="margin-top:6px;">Nearest trained asset: <strong>${esc(rep.nearest_train_asset)}</strong><br/>Predicted transfer gap: ${fmt(rep.predicted_transfer_gap, 3)} · confidence ${fmt(rep.confidence_score, 2)}</div>
+            <div class="card__sub" style="margin-top:6px;">Nearest trained asset: <strong>${esc(rep.nearest_train_asset)}</strong><br/>Predicted transfer gap: ${fmt(rep.predicted_transfer_gap, 3)}</div>
           </div>
           <div>${dimBars(rep.dimension_scores)}</div>
         </div>
-        <div class="grid-2" style="margin-top:14px; align-items:start;">
-          <div><div class="card__title" style="font-size:0.9rem; margin-bottom:6px;">Required modifications</div>
-            <ul style="margin:0; padding-left:18px; font-size:0.83rem; line-height:1.7;">${modsHtml}</ul></div>
-          <div><div class="card__title" style="font-size:0.9rem; margin-bottom:6px;">Transfer strategy — ${esc(st.name || "")}</div>
-            <p class="card__sub" style="margin:0 0 6px;">${esc(st.summary || "")}</p>
-            <div style="font-size:0.78rem; font-family:var(--mono); color:var(--ink-soft);">reuse actor: ${st.reuse_actor} · reuse critic: ${st.reuse_critic} · frozen: ${esc(st.frozen_layers || "")} · trainable: ${esc(st.trainable || "")} · ≤${st.max_env_steps} steps</div></div>
-        </div>
-        <div style="margin-top:14px;"><div class="card__title" style="font-size:0.9rem; margin-bottom:6px;">Suitable datasets for this asset</div>
-          <div class="table-wrap"><table class="data">
-            <thead><tr><th>Scenario</th><th>Dataset</th><th>Fit</th><th>Why</th></tr></thead><tbody>${ds || '<tr><td colspan="4">No matching dataset.</td></tr>'}</tbody>
-          </table></div></div>
-        <div class="card__sub" style="margin-top:8px;">Live assessment from the real CompatibilityChecker (${esc(rep.provenance)}). Overall ${fmt(rep.overall_score, 3)}.</div>`;
+        <div class="card__sub" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+          <strong>Strategy (${esc(st.name || "–")}):</strong> ${esc(st.summary || "")}
+          ${mods.length ? `<br/><strong>Notes:</strong> ${esc(mods.slice(0, 2).join(" · "))}` : ""}
+        </div>`;
       panel.querySelector(".empty-box, .intel-report-body")?.replaceWith(body);
       drawGauge(body.querySelector("#intel-gauge"), rep.overall_score, rep.verdict);
-      // hand off to the Transfer Studio
       STATE.selected = { descriptor_path: descriptorPath, model_id: modelId, report: rep };
     } catch (e) {
       toast(`Compatibility check failed: ${e.message}`);
     }
   }
 
-  // ── Section 4: Transfer Learning Studio ──────────────────────────────────────
-  function renderStudio(root, assetData) {
-    const assetOpts = assetData.assets.map((a) => `<option value="${esc(a.descriptor_path)}">${esc(a.label)} (${esc(a.family)})</option>`).join("");
-    const modelOpts = assetData.models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
-    const sel = STATE.selected || {};
+  // ── 4. Model Staging & Production Comparison (Model-level only) ──────────
+  async function renderStaging(root, refreshFn) {
+    const canApprove = UI.can("approve_models");
+    const canViewCand = UI.can("view_audit") || canApprove;
+    const [verRes, candRes] = await Promise.allSettled([
+      api("/demo/versions"),
+      canViewCand ? api("/registry/candidates?limit=50") : Promise.resolve({ candidates: [] }),
+    ]);
+
+    const verData = verRes.status === "fulfilled" ? verRes.value : { versions: [], production: null };
+    const versions = verData.versions || [];
+    const prod = verData.production || {};
+    const prodId = prod.model_id || "";
+    const prodVer = versions.find((v) => v.model_id === prodId) || prod;
+    const candidates = candRes.status === "fulfilled" ? candRes.value.candidates || [] : [];
+    const pendingCands = candidates.filter((c) => c.status === "PENDING_APPROVAL");
+
+    // Build selectable pool of non-production models (pending candidates first, then measured versions)
+    const pool = [
+      ...pendingCands.map((c) => ({
+        kind: "candidate",
+        model_id: c.model_id,
+        label: `${c.model_id} [PENDING · ${c.gate_decision}]`,
+        kpis: c.kpis || {},
+        gate_decision: c.gate_decision,
+        steps: c.metadata?.steps || c.steps || null,
+        seed: c.metadata?.seed ?? c.seed ?? "–",
+        source: c.metadata?.reason || "Staged retraining candidate",
+      })),
+      ...versions
+        .filter((v) => v.model_id !== prodId)
+        .map((v) => ({
+          kind: "version",
+          model_id: v.model_id,
+          label: `${v.model_id} [${v.gate_decision || "–"} · cost ${fmt(v.kpis?.cost_total, 3)}]`,
+          kpis: v.kpis || {},
+          gate_decision: v.gate_decision,
+          steps: v.steps,
+          seed: v.seed,
+          source: `Evaluated ${v.tag || "model"} checkpoint`,
+        })),
+    ];
+
+    if (!pool.length) {
+      root.innerHTML = `<div class="card"><div class="empty-box">No staged or alternative models available to compare against <strong>${esc(prodId || "current production")}</strong>.</div></div>`;
+      return;
+    }
+
     root.innerHTML = `
-      <div class="stepper" aria-label="Transfer workflow">
-        <div class="step-pill is-active"><span class="step-pill__num">1</span><div><div class="step-pill__title">Source & target</div><div class="step-pill__desc">Model, asset, dataset</div></div></div>
-        <div class="step-pill"><span class="step-pill__num">2</span><div><div class="step-pill__title">Review compatibility</div><div class="step-pill__desc">Verdict & strategy</div></div></div>
-        <div class="step-pill"><span class="step-pill__num">3</span><div><div class="step-pill__title">Execute transfer</div><div class="step-pill__desc">Recorded empirical run</div></div></div>
-        <div class="step-pill"><span class="step-pill__num">4</span><div><div class="step-pill__title">Compare & save</div><div class="step-pill__desc">Before vs after</div></div></div>
-      </div>
-      <div class="controls-bar" style="margin:12px 0;">
-        <div class="field"><label for="st-model">Source model</label><select id="st-model">${modelOpts}</select></div>
-        <div class="field" style="flex:1;"><label for="st-asset">Target asset</label><select id="st-asset">${assetOpts}</select></div>
-        <div class="field"><label>&nbsp;</label><button class="btn btn--primary" id="st-run" type="button">Execute transfer</button></div>
-      </div>
-      <div id="st-result"><div class="empty-box">Choose a source model and target asset, then execute. Results come from recorded empirical runs (E2 zero-shot / E3 few-shot); a fresh fine-tune runs only when the training stack is present.</div></div>
-      <div class="card" style="margin-top:16px;">
-        <div class="card__head"><div><div class="card__title">Saved transferred models</div><div class="card__sub">Lineage records referencing source model + target dataset.</div></div></div>
-        <div id="st-transfers"><div class="empty-box">None yet.</div></div>
-      </div>`;
-    if (sel.descriptor_path) root.querySelector("#st-asset").value = sel.descriptor_path;
-    if (sel.model_id) root.querySelector("#st-model").value = sel.model_id;
-    root.querySelector("#st-run").addEventListener("click", () => runTransfer(root));
-    loadTransfers(root);
+      <form class="controls-bar" style="margin-bottom:14px;" onsubmit="return false">
+        <div class="field" style="flex:1;">
+          <label for="stg-cand-sel">New / Staged Model</label>
+          <select id="stg-cand-sel">
+            ${pool.map((m, i) => `<option value="${i}">${esc(m.label)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="field" style="min-width:200px;">
+          <label>Current Production</label>
+          <div class="mono" style="font-size:0.86rem; padding-top:8px;"><strong>${esc(prodId || "none")}</strong></div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; margin-left:auto;">
+          <button class="btn btn--primary" type="button" id="stg-promote-btn" ${canApprove ? "" : "disabled"}>Send to Production</button>
+          <button class="btn btn--danger" type="button" id="stg-decline-btn" ${canApprove ? "" : "disabled"}>Decline</button>
+        </div>
+      </form>
+      ${!canApprove ? `<p class="card__sub" style="margin-bottom:12px;">Approver role required to promote or decline models.</p>` : ""}
+      <div class="card" id="stg-compare-card"></div>`;
+
+    const sel = root.querySelector("#stg-cand-sel");
+    const promoteBtn = root.querySelector("#stg-promote-btn");
+    const declineBtn = root.querySelector("#stg-decline-btn");
+    const cmpCard = root.querySelector("#stg-compare-card");
+
+    const renderComparison = () => {
+      const cand = pool[Number(sel.value)] || pool[0];
+      const pk = prodVer.kpis || {};
+      const ck = cand.kpis || {};
+      const gatePass = cand.gate_decision === "PASS";
+      if (canApprove) promoteBtn.disabled = !gatePass;
+
+      const deltaHtml = (a, b, lowerBetter = true) => {
+        if (a == null || b == null) return "–";
+        const d = Number(b) - Number(a);
+        if (Math.abs(d) < 1e-4) return `<span class="mono">0.000</span>`;
+        const good = lowerBetter ? d < 0 : d > 0;
+        return `<span class="badge ${good ? "badge--ok" : "badge--bad"}">${d > 0 ? "+" : ""}${d.toFixed(3)}</span>`;
+      };
+
+      const prodDisc = (pk.discomfort_cold || 0) + (pk.discomfort_hot || 0);
+      const candDisc = (ck.discomfort_cold || 0) + (ck.discomfort_hot || 0);
+
+      cmpCard.innerHTML = `
+        <div class="card__head">
+          <div>
+            <div class="card__title">Production vs. New Model</div>
+            <div class="card__sub">${esc(cand.source)} · Safety gate requires Cost ≤ 1.05, Peak ≤ 1.05, 0 Discomfort, 0 Unserved EV</div>
+          </div>
+          <span class="badge ${gatePass ? "badge--ok" : "badge--bad"}">Gate: ${esc(cand.gate_decision || "–")}</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th class="num">Current Production (${esc(prodId || "none")})</th>
+                <th class="num">New Model (${esc(cand.model_id)})</th>
+                <th class="num">Delta</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Economic Cost Ratio</td>
+                <td class="num mono">${fmt(pk.cost_total, 4)}</td>
+                <td class="num mono">${fmt(ck.cost_total, 4)}</td>
+                <td class="num">${deltaHtml(pk.cost_total, ck.cost_total, true)}</td>
+              </tr>
+              <tr>
+                <td>Daily Peak Ratio</td>
+                <td class="num mono">${fmt(pk.daily_peak_average, 4)}</td>
+                <td class="num mono">${fmt(ck.daily_peak_average, 4)}</td>
+                <td class="num">${deltaHtml(pk.daily_peak_average, ck.daily_peak_average, true)}</td>
+              </tr>
+              <tr>
+                <td>Comfort Discomfort</td>
+                <td class="num mono">${fmt(prodDisc, 3)}</td>
+                <td class="num mono">${fmt(candDisc, 3)}</td>
+                <td class="num">${deltaHtml(prodDisc, candDisc, true)}</td>
+              </tr>
+              <tr>
+                <td>Unserved EV Energy</td>
+                <td class="num mono">${fmt(pk.unserved_energy, 3)}</td>
+                <td class="num mono">${fmt(ck.unserved_energy, 3)}</td>
+                <td class="num">${deltaHtml(pk.unserved_energy, ck.unserved_energy, true)}</td>
+              </tr>
+              <tr>
+                <td>Training Steps / Seed</td>
+                <td class="num mono">${prodVer.steps ? prodVer.steps.toLocaleString() : "–"} · s${esc(prodVer.seed ?? "–")}</td>
+                <td class="num mono">${cand.steps ? cand.steps.toLocaleString() : "–"} · s${esc(cand.seed ?? "–")}</td>
+                <td class="num">–</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>`;
+    };
+
+    sel.addEventListener("change", renderComparison);
+    renderComparison();
+
+    promoteBtn.addEventListener("click", async () => {
+      const cand = pool[Number(sel.value)] || pool[0];
+      const res = await UI.confirmModal({
+        eyebrow: "Send to Production",
+        title: `Promote ${cand.model_id} to Production?`,
+        body: `Replaces current production (${prodId || "none"}) and hot-reloads the live serving API.`,
+        requireReason: cand.kind === "version",
+        reasonPlaceholder: "Promotion reason (e.g. lower cost ratio)…",
+        okLabel: "Send to Production",
+      });
+      if (!res.confirmed) return;
+      promoteBtn.disabled = true;
+      try {
+        if (cand.kind === "candidate") {
+          await post("/registry/approve", { candidate_id: cand.model_id });
+        } else {
+          await post("/registry/activate", { model_id: cand.model_id, reason: res.reason || "Promoted from Model Staging" });
+        }
+        toast(`${cand.model_id} is now in Production!`);
+        STATE.landscape = null;
+        await UI.refreshTopStatus();
+        await refreshFn();
+      } catch (e) {
+        toast(`Promotion failed: ${e.message}`);
+        promoteBtn.disabled = false;
+      }
+    });
+
+    declineBtn.addEventListener("click", async () => {
+      const cand = pool[Number(sel.value)] || pool[0];
+      const res = await UI.confirmModal({
+        eyebrow: "Decline Model",
+        title: `Decline ${cand.model_id}?`,
+        body: cand.kind === "candidate"
+          ? "Marks this staged candidate as REJECTED and keeps current production active."
+          : `Keeps ${prodId || "current production"} active without promoting ${cand.model_id}.`,
+        requireReason: cand.kind === "candidate",
+        reasonPlaceholder: "Reason for declining…",
+        okLabel: "Decline",
+        danger: true,
+      });
+      if (!res.confirmed) return;
+      declineBtn.disabled = true;
+      try {
+        if (cand.kind === "candidate") {
+          await post("/registry/reject", { candidate_id: cand.model_id, reason: res.reason });
+          toast(`${cand.model_id} declined and archived.`);
+          await UI.refreshTopStatus();
+          await refreshFn();
+        } else {
+          toast(`Declined ${cand.model_id}. Production remains ${prodId || "unchanged"}.`);
+          declineBtn.disabled = false;
+        }
+      } catch (e) {
+        toast(`Decline failed: ${e.message}`);
+        declineBtn.disabled = false;
+      }
+    });
   }
 
-  async function runTransfer(root) {
-    const descriptorPath = root.querySelector("#st-asset").value;
-    const modelId = root.querySelector("#st-model").value;
-    const panel = root.querySelector("#st-result");
-    panel.innerHTML = '<div class="empty-box">Assembling transfer evidence…</div>';
-    try {
-      const ev = await post("/intel/transfer/evidence", { descriptor_path: descriptorPath });
-      const cmp = ev.comparison;
-      const live = ev.live_training || {};
-      const curve = ev.few_shot_curve || [];
+  // ── 5. Live Telemetry (Slimmed-down Observability) ───────────────────────
+  function drawLatencyTrend(container, series) {
+    if (!container) return;
+    if (!series || !series.length) {
+      container.innerHTML = `<div class="empty-box">No live /predict latency samples recorded yet.</div>`;
+      return;
+    }
+    UI.drawChart(container, {
+      hours: series.map((_, i) => i + 1),
+      leftLabel: "ms",
+      yRange: UI.niceRange(series.map((s) => s.latency_ms), 0.15, true),
+      series: [{ values: series.map((s) => s.latency_ms), color: "var(--amber-ink)", dots: true, width: 2.2 }],
+      refs: [{ y: 50, color: "var(--warn)", label: "SLA 50 ms" }],
+      aria: "Recent inference latency trend",
+    });
+  }
 
-      const compRows = cmp ? `
-        <tr><td>Cost ratio (vs baseline)</td>
-          <td class="num"><span class="badge ${ratioCls(cmp.original_zero_shot.cost_ratio)}">${fmt(cmp.original_zero_shot.cost_ratio, 3)}</span></td>
-          <td class="num"><span class="badge ${ratioCls(cmp.fine_tuned.cost_ratio)}">${fmt(cmp.fine_tuned.cost_ratio, 3)}</span></td></tr>
-        <tr><td>Transfer gap</td><td class="num">${fmt(cmp.original_zero_shot.transfer_gap, 3)}</td><td class="num">${fmt(cmp.fine_tuned.gap_closure_ratio, 3)} closed</td></tr>
-        <tr><td>Unserved energy (kWh)</td><td class="num">${fmt(cmp.original_zero_shot.unserved_energy_kwh, 1)}</td><td class="num">—</td></tr>
-        <tr><td>Training steps required</td><td class="num">0 (zero-shot)</td><td class="num">${cmp.fine_tuned.step_budget}</td></tr>
-        <tr><td>Verdict</td><td><span class="badge ${(VERDICT[cmp.original_zero_shot.verdict] || {}).cls || ""}">${esc(cmp.original_zero_shot.verdict || "–")}</span></td><td>${cmp.fine_tuned.h2_satisfied ? '<span class="badge badge--ok">H2 met</span>' : "–"}</td></tr>`
-        : '<tr><td colspan="3">No recorded transfer run for this asset family.</td></tr>';
+  async function renderTelemetry(root, refreshFn) {
+    const [obsRes, fpRes] = await Promise.allSettled([
+      api("/observability/summary"),
+      api("/serving/fingerprint"),
+    ]);
+    if (obsRes.status !== "fulfilled") {
+      root.innerHTML = `<div class="empty-box">Could not load telemetry: ${esc(obsRes.reason?.message || "API error")}</div>`;
+      return;
+    }
+    const obs = obsRes.value;
+    const fp = fpRes.status === "fulfilled" ? fpRes.value : {};
+    const health = obs.health || {};
+    const active = health.active_model || {};
+    const m = obs.metrics || {};
+    const lat = m.latency || {};
+    const executions = obs.recent_executions || [];
+    let filterMode = "all";
 
-      const improve = cmp ? cmp.improvement : {};
-      panel.innerHTML = `
-        <div class="grid-2" style="align-items:start;">
-          <div class="card">
-            <div class="card__head"><div><div class="card__title">Original vs transferred (recorded)</div><div class="card__sub">Zero-shot → few-shot. Source: ${esc((ev.sources || []).join(", "))}</div></div></div>
-            <div class="table-wrap"><table class="data">
-              <thead><tr><th>Evaluation</th><th class="num">Original (zero-shot)</th><th class="num">Fine-tuned</th></tr></thead>
-              <tbody>${compRows}</tbody>
-            </table></div>
-            <div class="card__sub" style="margin-top:8px;">Gap closed: <strong>${improve && improve.gap_closed_pct != null ? improve.gap_closed_pct + "%" : "–"}</strong> · additional training needed: <strong>${improve && improve.additional_training_required ? "yes" : "no"}</strong> · final suitability: <span class="badge ${(VERDICT[ev.final_suitability] || {}).cls || ""}">${esc(ev.final_suitability || "–")}</span></div>
-          </div>
-          <div class="card">
-            <div class="card__head"><div><div class="card__title">Few-shot adaptation curve</div><div class="card__sub">Gap closure vs environment-step budget (recorded E3).</div></div></div>
-            <div id="st-curve" style="height:220px;"></div>
-            <div id="st-curve-legend" class="legend" style="margin-top:6px;"></div>
+    root.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+        <span class="mono" style="font-size:0.78rem; color:var(--ink-mute);">
+          Active: <strong>${esc(active.model_id || "none")}</strong> (${esc(active.algorithm || "SAC")} · ${active.observation_dim || 51}-dim${fp.sha256 ? ` · sha256:${esc(fp.sha256.slice(0, 10))}` : ""})
+        </span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn--ghost btn--sm" type="button" id="obs-refresh-btn">Refresh</button>
+          ${UI.can("manage_serving") ? `<button class="btn btn--primary btn--sm" type="button" id="obs-reload-btn">Hot-Reload Model</button>` : ""}
+        </div>
+      </div>
+
+      <section class="kpi-grid" style="margin-bottom:16px;">
+        <div class="kpi-card">
+          <span class="kpi-card__label">Model Status</span>
+          <span class="kpi-card__value">${health.model_loaded ? "ONLINE" : "UNLOADED"}</span>
+          <span class="kpi-card__meta">Uptime ${Math.round(health.uptime_seconds || 0)} s</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-card__label">Total Inferences</span>
+          <span class="kpi-card__value">${m.total_inferences ?? 0}</span>
+          <span class="kpi-card__meta">${m.projected_count ?? 0} projected</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-card__label">Safe Rate</span>
+          <span class="kpi-card__value">${fmt(m.safe_rate_pct ?? 100, 1)}%</span>
+          <span class="kpi-card__meta">${m.fallback_count || 0} fallbacks</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-card__label">Latency P50 / P95</span>
+          <span class="kpi-card__value">${fmt(lat.p50_ms, 1)} / ${fmt(lat.p95_ms, 1)} ms</span>
+          <span class="kpi-card__meta">P99: ${fmt(lat.p99_ms, 1)} ms</span>
+        </div>
+      </section>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card__head"><div><h2 class="card__title">Recent Inference Latency</h2><p class="card__sub">Last ${obs.latency_series?.length || 0} live /predict executions (ms)</p></div></div>
+        <div class="chart chart--sm" id="obs-latency-chart"></div>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <div><h2 class="card__title">Execution History</h2><p class="card__sub">Live <code>/predict</code> requests &amp; safety filter outcomes</p></div>
+          <div class="segmented" id="obs-exec-filter">
+            <button type="button" data-f="all" class="on">All</button>
+            <button type="button" data-f="safe">Safe</button>
+            <button type="button" data-f="projected">Projected</button>
+            <button type="button" data-f="fallback">Fallback</button>
           </div>
         </div>
-        <div class="card" style="margin-top:14px;">
-          <div class="card__head"><div><div class="card__title">Execution mode</div></div>
-            <span class="badge ${live.available ? "badge--ok" : "badge--amber"}">${live.available ? "live fine-tune ready" : "recorded empirical runs"}</span></div>
-          <p class="card__sub" style="margin:0;">${esc(live.reason || "")} (weights present: ${live.production_weights_present ? "yes" : "no"} · sb3: ${live.stable_baselines3_installed ? "yes" : "no"} · citylearn: ${live.citylearn_installed ? "yes" : "no"})</p>
-          <div style="margin-top:10px;"><button class="btn btn--primary" id="st-save" type="button">Save as new version</button></div>
-        </div>`;
+        <div class="table-wrap" style="max-height:320px; overflow:auto;">
+          <table class="data">
+            <thead><tr><th>Time</th><th>Asset</th><th>Action</th><th>Safety</th><th class="num">Latency</th><th>Explanation</th></tr></thead>
+            <tbody id="obs-exec-body"></tbody>
+          </table>
+        </div>
+      </div>`;
 
-      if (curve.length) {
-        UI.drawChart(root.querySelector("#st-curve"), {
-          hours: curve.map((c) => c.step_budget),
-          series: [
-            { values: curve.map((c) => c.gap_closure_ratio), color: "var(--c-rl, #2563eb)", type: "line", dots: true, axis: "left" },
-            { values: curve.map((c) => c.cost_ratio), color: "var(--amber-ink, #b45309)", type: "line", dots: true, axis: "right" },
-          ],
-          yRange: [0, 1], leftLabel: "gap closed", rightLabel: "cost ratio",
-          yFmt: (d) => d.toFixed(2), y2Fmt: (d) => d.toFixed(2), includeZero: true,
-        });
-        UI.legend(root.querySelector("#st-curve-legend"), [
-          { label: "Gap closure", color: "var(--c-rl, #2563eb)" },
-          { label: "Cost ratio", color: "var(--amber-ink, #b45309)", dash: true },
-        ]);
-      }
-
-      const strategy = (STATE.selected && STATE.selected.report && STATE.selected.report.transfer_strategy && STATE.selected.report.transfer_strategy.name)
-        || (cmp && cmp.original_zero_shot.verdict) || "few_shot_adaptation";
-      root.querySelector("#st-save").addEventListener("click", () => saveTransfer(root, modelId, descriptorPath, strategy, cmp ? cmp.fine_tuned.step_budget : 0));
-    } catch (e) {
-      panel.innerHTML = `<div class="empty-box">Transfer evidence failed: ${esc(e.message)}</div>`;
-    }
-  }
-
-  async function saveTransfer(root, modelId, descriptorPath, strategy, steps) {
-    const res = await UI.confirmModal({
-      eyebrow: "Save transferred model",
-      title: "Register this transfer as a new version?",
-      body: `A lineage record for ${modelId} → ${descriptorPath.split("/").pop()} will be saved, referencing its source model and target dataset.`,
-      okLabel: "Save version",
-    });
-    if (!res.confirmed) return;
-    try {
-      const rec = await post("/intel/transfer/register", {
-        source_model_id: modelId, descriptor_path: descriptorPath, strategy: String(strategy), fine_tune_steps: steps || 0,
+    const renderExecRows = () => {
+      const filtered = executions.filter((ex) => {
+        if (filterMode === "safe") return ex.is_safe && !ex.was_projected;
+        if (filterMode === "projected") return ex.was_projected;
+        if (filterMode === "fallback") return ex.is_safe === false;
+        return true;
       });
-      toast(`Saved ${rec.model_id}`);
-      loadTransfers(root);
-    } catch (e) {
-      toast(`Save failed: ${e.message}`);
-    }
+      const tbody = root.querySelector("#obs-exec-body");
+      if (!tbody) return;
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--ink-mute);">No executions matching "${esc(filterMode)}".</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.slice(0, 25).map((ex) => `<tr>
+        <td class="mono">${esc(ex.timestamp_iso || UI.relTime(ex.timestamp))}</td>
+        <td>${esc(String(ex.asset_family || "unknown").replace(/_/g, " "))}</td>
+        <td class="mono">${esc((ex.action || []).map((v) => Number(v).toFixed(3)).join(", "))}</td>
+        <td><span class="badge ${ex.is_safe === false ? "badge--bad" : ex.was_projected ? "badge--warn" : "badge--ok"}">${ex.is_safe === false ? "Fallback" : ex.was_projected ? "Projected" : "Safe"}</span></td>
+        <td class="num">${fmt(ex.latency_ms, 2)} ms</td>
+        <td>${esc(ex.explanation || "")}</td>
+      </tr>`).join("");
+    };
+
+    drawLatencyTrend(root.querySelector("#obs-latency-chart"), obs.latency_series || []);
+    renderExecRows();
+
+    root.querySelector("#obs-exec-filter")?.querySelectorAll("button").forEach((b) =>
+      b.addEventListener("click", () => {
+        filterMode = b.dataset.f;
+        root.querySelector("#obs-exec-filter").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        renderExecRows();
+      })
+    );
+    root.querySelector("#obs-refresh-btn")?.addEventListener("click", refreshFn);
+    root.querySelector("#obs-reload-btn")?.addEventListener("click", async () => {
+      const btn = root.querySelector("#obs-reload-btn");
+      btn.disabled = true;
+      btn.textContent = "Reloading…";
+      try {
+        const res = await post("/reload", {});
+        toast(`Reloaded active model: ${res.active_model?.model_id || "ok"}`);
+        await UI.refreshTopStatus();
+        await refreshFn();
+      } catch (e) {
+        toast(`Reload failed: ${e.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Hot-Reload Model";
+      }
+    });
   }
 
-  async function loadTransfers(root) {
-    const el = root.querySelector("#st-transfers");
-    if (!el) return;
-    try {
-      const { transfers } = await api("/intel/transfers");
-      if (!transfers.length) { el.innerHTML = '<div class="empty-box">None yet.</div>'; return; }
-      el.innerHTML = `<div class="table-wrap"><table class="data">
-        <thead><tr><th>New version</th><th>Source model</th><th>Target</th><th>Strategy</th><th>Verdict</th><th>Provenance</th></tr></thead>
-        <tbody>${transfers.map((t) => `<tr>
-          <td>${esc(t.model_id)}</td><td>${esc(t.source_model_id)}</td>
-          <td>${esc((t.target_asset || {}).asset_id || "")}</td><td>${esc(t.transfer_strategy)}</td>
-          <td><span class="badge ${(VERDICT[t.compatibility_verdict] || {}).cls || ""}">${esc(t.compatibility_verdict)}</span></td>
-          <td style="font-size:0.76rem;">${esc(t.provenance)}</td></tr>`).join("")}</tbody>
-      </table></div>`;
-    } catch (e) {
-      el.innerHTML = `<div class="empty-box">Could not load: ${esc(e.message)}</div>`;
-    }
-  }
+  const STATE = { tab: "landscape", landscape: null, utilization: null, assets: null, selected: null, lastStrategy: null, lastSteps: 0 };
 
-  // ── Page shell & tab routing ─────────────────────────────────────────────────
-  const STATE = { tab: "landscape", landscape: null, utilization: null, assets: null, selected: null };
-
-  UI.registerPage("reuse", async (root) => {
+  async function renderMergedModelsPage(root, initialTab = "landscape") {
     root.innerHTML = `
       <div class="page-header">
         <div>
-          <p class="page-header__eyebrow">Model Intelligence Workspace</p>
-          <h1 class="page-header__title">Model Visibility &amp; Reusability</h1>
-          <p class="page-header__sub">What intelligence the platform owns, how it is used, which assets can reuse it, and the empirical evidence that transfer works. All figures are read from evaluation files, the registry and recorded experiments, or computed live by the compatibility engine.</p>
+          <p class="page-header__eyebrow">Model Intelligence &amp; Operations</p>
+          <h1 class="page-header__title">Models &amp; Observability</h1>
+          <p class="page-header__sub">Owned models, utilization, compatibility, transfer evidence, and live serving telemetry.</p>
         </div>
       </div>
       <div class="subtabs" role="tablist">
-        <button class="subtab is-active" type="button" data-tab="landscape">1 · Model Landscape</button>
+        <button class="subtab" type="button" data-tab="landscape">1 · Model Landscape</button>
         <button class="subtab" type="button" data-tab="utilization">2 · Utilization</button>
         <button class="subtab" type="button" data-tab="explorer">3 · Asset Compatibility</button>
-        <button class="subtab" type="button" data-tab="studio">4 · Transfer Studio</button>
+        <button class="subtab" type="button" data-tab="studio">4 · Model Staging</button>
+        <button class="subtab" type="button" data-tab="telemetry">5 · Live Telemetry</button>
       </div>
       <div id="intel-body"><div class="empty-box">Loading…</div></div>`;
 
@@ -508,8 +650,9 @@
           STATE.assets = STATE.assets || (await api("/intel/assets"));
           renderExplorer(body, STATE.assets);
         } else if (tab === "studio") {
-          STATE.assets = STATE.assets || (await api("/intel/assets"));
-          renderStudio(body, STATE.assets);
+          await renderStaging(body, () => show("studio"));
+        } else if (tab === "telemetry") {
+          await renderTelemetry(body, () => show("telemetry"));
         }
       } catch (e) {
         body.innerHTML = `<div class="empty-box">Failed to load: ${esc(e.message)}</div>`;
@@ -517,6 +660,9 @@
     };
 
     root.querySelectorAll(".subtab").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
-    await show("landscape");
-  });
+    await show(initialTab);
+  }
+
+  UI.registerPage("reuse", (root) => renderMergedModelsPage(root, "landscape"));
+  UI.registerPage("observability", (root) => renderMergedModelsPage(root, "telemetry"));
 })();

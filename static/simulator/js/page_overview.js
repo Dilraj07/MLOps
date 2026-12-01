@@ -6,7 +6,7 @@
   "use strict";
   const UI = window.EnergyUI;
 
-  const REPO_URL = "https://github.com/Dilraj07/MLPOS";
+  const REPO_URL = "https://github.com/Dilraj07/MLOps";
   const localUrl = (port, path) => {
     const u = new URL(window.location.href);
     u.port = String(port);
@@ -35,51 +35,37 @@
     grafana: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#1F242D"/><path fill="#F46800" d="M12 4.5a7.5 7.5 0 017.3 5.8l-1.9.4A5.6 5.6 0 0012 6.4V4.5z"/><path fill="#FF9830" d="M19.3 10.3a7.5 7.5 0 01-4.8 8.8l-.6-1.8a5.6 5.6 0 003.5-6.6l1.9-.4z"/><path fill="#F46800" d="M14.5 19.1a7.5 7.5 0 01-9.7-5.6l1.9-.3a5.6 5.6 0 007.2 4.1l.6 1.8z"/><circle cx="12" cy="12" r="3" fill="#FF9830"/></svg>`,
   };
 
-  // 1200x390 single-screen MLOps architecture with tool logos & direct dashboard links
+  // 1200x330 9-node MLOps architecture: 5 core delivery stages + 4 supporting pillars
   const PIPELINE_NODES = [
-    // Row 1: Data -> EDA -> Train & Test -> Safety Gate -> Human Review -> CI/CD -> Docker
-    { id: "data", x: 16, y: 18, w: 146, h: 94, icon: "dvc", accent: "#945DD6", tag: "01 DATA", title: "Energy Data", tools: "DVC · CityLearn 3.0", source: "Ingest datasets", ready: "Data pinned", pending: "Missing", urlKey: "dvcFile" },
-    { id: "eda", x: 180, y: 18, w: 148, h: 94, icon: "analysis", accent: "#0F766E", tag: "02 ANALYSIS", title: "EDA & Features", tools: "Pandas · SciPy · sklearn", source: "Features and forecast", ready: "Report & forecast", pending: "Run EDA", urlKey: "edaFile" },
-    { id: "train", x: 346, y: 18, w: 152, h: 94, icon: "pytorch", accent: "#EE4C2C", tag: "03 TRAIN & TEST", title: "Train & Test", tools: "SB3 SAC · 5 Seeds · Pytest", source: "Train generalist", ready: "Seeds evaluated", pending: "No results", nav: "observability" },
-    { id: "gate", x: 516, y: 18, w: 148, h: 94, icon: "shield", accent: "#D97706", tag: "04 GATE", title: "Safety Gate", tools: "Cost ≤ 1.05 · 0 Viol.", source: "Evaluate and gate", ready: "Gate active", pending: "Unchecked", isGate: true, permNav: "approve_models", nav: "approvals", fallbackNav: "observability" },
-    { id: "approval", x: 682, y: 18, w: 148, h: 94, icon: "github", accent: "#181717", tag: "05 GOVERN", title: "Human Review", tools: "GitHub RBAC · Audit", manual: true, isGate: true, permNav: "approve_models", nav: "approvals", fallbackNav: "audit" },
-    { id: "cicd", x: 848, y: 18, w: 156, h: 94, icon: "actions", accent: "#2088FF", tag: "06 CI/CD", title: "GitHub Actions", tools: "Ruff · Pytest · W&B Pull", fixed: true, ready: "Workflows green", urlKey: "actions" },
-    { id: "docker", x: 1022, y: 18, w: 162, h: 94, icon: "docker", accent: "#2496ED", tag: "07 CONTAINER", title: "Docker · GHCR", tools: "Dockerfile · Compose", fixed: true, ready: "Image published", urlKey: "docker" },
+    // Row 1: Core delivery spine (Data & EDA -> Train & Eval -> Safety Gate -> CI/CD & Docker -> FastAPI Serve)
+    { id: "data", x: 24, y: 24, w: 204, h: 108, icon: "dvc", accent: "#945DD6", tag: "01 DATA & EDA", title: "Data & Features", tools: "DVC · CityLearn · EDA", source: "Ingest datasets", ready: "Data & EDA ready", pending: "Missing", urlKey: "dvcFile" },
+    { id: "train", x: 260, y: 24, w: 204, h: 108, icon: "pytorch", accent: "#EE4C2C", tag: "02 TRAIN & EVAL", title: "Train & Evaluate", tools: "SB3 SAC · 5 Seeds · Pytest", source: "Train generalist", ready: "Seeds evaluated", pending: "No results", nav: "reuse" },
+    { id: "gate", x: 496, y: 24, w: 204, h: 108, icon: "shield", accent: "#D97706", tag: "03 SAFETY GATE", title: "Gate & Approval", tools: "Cost ≤ 1.05 · Human RBAC", source: "Evaluate and gate", ready: "Gate passed", pending: "Unchecked", isApprovalGate: true, permNav: "approve_models", nav: "approvals", fallbackNav: "observability" },
+    { id: "cicd", x: 732, y: 24, w: 204, h: 108, icon: "actions", accent: "#2088FF", tag: "04 CI/CD & IMAGE", title: "CI/CD & Docker", tools: "GitHub Actions · GHCR", fixed: true, ready: "Image published", urlKey: "actions" },
+    { id: "api", x: 968, y: 24, w: 208, h: 108, icon: "fastapi", accent: "#009688", tag: "05 SERVE API", title: "FastAPI Serve", tools: "/predict · Safety Clamp", service: "API", nav: "use" },
 
-    // Row 2: W&B Tracking -> W&B Artifacts/Registry -> FastAPI Serve
-    { id: "wandb_runs", x: 346, y: 148, w: 158, h: 92, icon: "wandb", accent: "#FFBE00", tag: "W&B TRACK", title: "Weights & Biases", tools: "Experiment Runs", source: "Train generalist", ready: "Runs synced", pending: "No runs", urlKey: "wandb_runs" },
-    { id: "wandb_reg", x: 522, y: 148, w: 168, h: 92, icon: "wandb", accent: "#FFBE00", tag: "W&B REGISTRY", title: "W&B Artifacts", tools: "Model Registry · :prod", source: "Register", ready: "Prod artifact", pending: "Unregistered", urlKey: "wandb_artifacts" },
-    { id: "api", x: 1022, y: 148, w: 162, h: 92, icon: "fastapi", accent: "#009688", tag: "08 SERVE", title: "FastAPI Serve", tools: "/predict · /metrics", service: "API", urlKey: "api_docs" },
-
-    // Row 3: Prefect Cloud <- Drift Monitor <- FastAPI, and Docker/FastAPI -> Prometheus -> Grafana
-    { id: "prefect", x: 346, y: 276, w: 176, h: 92, icon: "prefect", accent: "#024DFD", tag: "CLOUD ORCH", title: "Prefect Cloud", tools: "Onboarding · Runs", source: "Orchestrate", ready: "Flows active", pending: "Offline", urlKey: "prefect_runs" },
-    { id: "drift", x: 544, y: 276, w: 168, h: 92, icon: "drift", accent: "#B45309", tag: "DRIFT LAB", title: "Evidently Drift", tools: "KS · PSI · Domain AUC", source: "Detect drift", ready: "Monitor active", pending: "No run yet", nav: "drift" },
-    { id: "prometheus", x: 848, y: 276, w: 156, h: 92, icon: "prometheus", accent: "#E6522C", tag: "METRICS", title: "Prometheus", tools: "Scrapes :8000/metrics", service: "Prometheus", urlKey: "prometheus" },
-    { id: "grafana", x: 1022, y: 276, w: 162, h: 92, icon: "grafana", accent: "#F46800", tag: "DASHBOARDS", title: "Grafana", tools: "Ops & Drift Charts", service: "Grafana", urlKey: "grafana" },
+    // Row 2: Supporting cloud tracking, orchestration, drift & live telemetry aligned under Row 1
+    { id: "prefect", x: 260, y: 192, w: 204, h: 106, icon: "prefect", accent: "#024DFD", tag: "ORCHESTRATION", title: "Prefect Cloud", tools: "Onboarding · Retrain", source: "Orchestrate", ready: "Flows active", pending: "Offline", urlKey: "prefect_runs" },
+    { id: "wandb", x: 496, y: 192, w: 204, h: 106, icon: "wandb", accent: "#FFBE00", tag: "TRACK & REGISTRY", title: "W&B Artifacts", tools: "Runs · Model Registry", source: "Register", ready: "Prod artifact", pending: "Unregistered", urlKey: "wandb_runs" },
+    { id: "drift", x: 732, y: 192, w: 204, h: 106, icon: "drift", accent: "#B45309", tag: "DRIFT MONITOR", title: "Evidently Drift", tools: "KS · PSI · Domain AUC", source: "Detect drift", ready: "Monitor active", pending: "No run yet", nav: "drift" },
+    { id: "telemetry", x: 968, y: 192, w: 208, h: 106, icon: "grafana", accent: "#F46800", tag: "LIVE TELEMETRY", title: "Prometheus & Grafana", tools: ":8000/metrics · Charts", service: "Prometheus", urlKey: "grafana" },
   ];
 
   const PIPELINE_EDGES = [
-    // Main horizontal spine
-    { d: "M162 65 H180" },
-    { d: "M328 65 H346" },
-    { d: "M498 65 H516" },
-    { d: "M664 65 H682" },
-    { d: "M830 65 H848" },
-    { d: "M1004 65 H1022" },
-    // Docker -> FastAPI Serve
-    { d: "M1103 112 V148" },
-    // Train -> W&B Runs -> W&B Artifacts -> CI/CD (and Human Review -> W&B Artifacts)
-    { d: "M422 112 V148", kind: "cloud" },
-    { d: "M504 194 H522", kind: "cloud" },
-    { d: "M756 112 V194 H690", kind: "cloud" },
-    { d: "M690 176 H926 V112", kind: "cloud" },
-    // FastAPI -> Prometheus -> Grafana
-    { d: "M1022 214 H926 V276", kind: "telemetry" },
-    { d: "M1004 322 H1022", kind: "telemetry" },
-    // FastAPI -> Drift Monitor -> Prefect Cloud -> Train (closed-loop retrain)
-    { d: "M1103 240 V258 H628 V276", kind: "feedback" },
-    { d: "M544 322 H522", kind: "feedback" },
-    { d: "M346 322 H334 V104 H346", kind: "feedback" },
+    // Main horizontal spine (Row 1)
+    { d: "M228 78 H260" },
+    { d: "M464 78 H496" },
+    { d: "M700 78 H732" },
+    { d: "M936 78 H968" },
+    // Train & Gate <-> W&B Runs & Registry
+    { d: "M424 132 V162 H558 V192", kind: "cloud" },
+    { d: "M638 192 V132", kind: "cloud" },
+    // FastAPI Serve -> Live Telemetry (Prometheus & Grafana)
+    { d: "M1088 132 V192", kind: "telemetry" },
+    // Closed-loop Drift -> Prefect -> Train retrain feedback
+    { d: "M1024 132 V162 H834 V192", kind: "feedback" },
+    { d: "M732 245 H716 V314 H362 V298", kind: "feedback" },
+    { d: "M362 192 V132", kind: "feedback" },
   ];
 
   function resolveExternalUrl(urlKey, urls) {
@@ -99,7 +85,12 @@
     return map[urlKey] || repo;
   }
 
-  function resolveNodeState(node, stepsByName) {
+  function resolveNodeState(node, stepsByName, ctx = {}) {
+    if (node.isApprovalGate) {
+      if (ctx.pendingCount > 0) return { label: `${ctx.pendingCount} pending review`, ready: false, isWarnGate: true };
+      if (ctx.hasProd) return { label: "Approved & active", ready: true };
+      return { label: "Awaiting approval", ready: false, isWarnGate: true };
+    }
     if (node.service) {
       const up = UI.state.services.get(node.service);
       return up === undefined ? { label: "Checking…", ready: false } : { label: up ? "Online" : "Offline", ready: up };
@@ -111,7 +102,7 @@
     return { label: st.live ? node.ready : node.pending, ready: Boolean(st.live), metric: st.metric };
   }
 
-  function renderPipelineCanvas(phases, urls) {
+  function renderPipelineCanvas(phases, urls, ctx = {}) {
     const stepsByName = Object.fromEntries((phases || []).flatMap((ph) => (ph.steps || []).map((s) => [s.name, s])));
     const pathsHtml = PIPELINE_EDGES.map((e) => {
       const cls = e.kind ? `flow-edge flow-edge--${e.kind}` : "flow-edge";
@@ -120,11 +111,11 @@
     }).join("");
 
     const nodesHtml = PIPELINE_NODES.map((n, idx) => {
-      const st = resolveNodeState(n, stepsByName);
+      const st = resolveNodeState(n, stepsByName, ctx);
       const cls = [
         "pipe-node",
         st.ready ? "is-ready" : "is-warn",
-        n.isGate ? "is-gate" : "",
+        st.isWarnGate ? "is-gate" : "",
         n.urlKey ? "is-external" : "",
       ]
         .filter(Boolean)
@@ -159,7 +150,7 @@
 
     return `
       <div class="pipeline-canvas-wrap" aria-label="End-to-end MLOps pipeline diagram">
-        <svg class="pipeline-svg" viewBox="0 0 1200 390" preserveAspectRatio="none" aria-hidden="true">
+        <svg class="pipeline-svg" viewBox="0 0 1200 330" preserveAspectRatio="none" aria-hidden="true">
           <defs>
             <marker id="pipe-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z"></path>
@@ -322,7 +313,6 @@
           <p class="page-header__sub">${UI.esc(hdr.sub)}</p>
         </div>
         <div class="page-header__actions">
-          <button class="btn btn--ghost" type="button" id="ov-obs-btn">Observability</button>
           <button class="btn btn--primary" type="button" id="ov-cta-btn">${UI.esc(hdr.ctaLabel)}</button>
         </div>
       </div>
@@ -333,60 +323,34 @@
         <div class="card__head" style="margin-bottom:8px;">
           <div>
             <h2 class="card__title">ML Pipeline Architecture</h2>
-            <p class="card__sub">Single-view live status from data ingestion and safety gating to serving and closed-loop drift feedback.</p>
+            <p class="card__sub">End-to-end flow from dataset versioning and safety gating to live serving and closed-loop drift monitoring.</p>
           </div>
           <span class="badge badge--ok">Production: ${UI.esc(prod.model_id || activeModel.model_id || "none")}</span>
         </div>
-        ${renderPipelineCanvas(phases, pipeUrls)}
+        ${renderPipelineCanvas(phases, pipeUrls, { pendingCount, hasProd: Boolean(prod.model_id || activeModel.model_id) })}
         <div class="pipeline-legend">
-          <span><i class="leg-dot leg-dot--ok"></i>Active / Verified</span>
-          <span><i class="leg-dot leg-dot--warn"></i>Human Gate / Pending</span>
-          <span><i class="leg-line leg-line--cloud"></i>W&B Cloud Sync</span>
-          <span><i class="leg-line leg-line--telemetry"></i>Docker → Prometheus → Grafana</span>
-          <span><i class="leg-line"></i>Drift → Prefect Retrain Loop</span>
-          <span style="margin-left:auto;">Click any card to open its live dashboard (↗) or view (→)</span>
+          <span><i class="leg-dot leg-dot--ok"></i>Active</span>
+          <span><i class="leg-dot leg-dot--warn"></i>Pending</span>
+          <span><i class="leg-line leg-line--cloud"></i>W&B Sync</span>
+          <span><i class="leg-line leg-line--telemetry"></i>Metrics</span>
+          <span><i class="leg-line"></i>Drift Retrain Loop</span>
         </div>
       </section>
 
-      <section class="grid-asymmetric">
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Recent Model Activity</h2>
-              <p class="card__sub">Latest verified inferences & safety filter outcomes</p>
-            </div>
-            <button class="btn btn--ghost btn--sm" type="button" id="ov-more-obs">View All</button>
+      <section class="card">
+        <div class="card__head">
+          <div>
+            <h2 class="card__title">Recent Model Activity</h2>
+            <p class="card__sub">Latest verified inferences & safety filter outcomes</p>
           </div>
-          ${recentHtml}
+          <button class="btn btn--ghost btn--sm" type="button" id="ov-more-obs">View All</button>
         </div>
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Next Authorized Actions</h2>
-              <p class="card__sub">Workflows available for your <code>${UI.esc(role)}</code> role</p>
-            </div>
-          </div>
-          <div class="stack-16" style="gap:8px;">
-            <button class="btn btn--ghost" style="justify-content:space-between;" data-go="use">
-              <span>Run 24h Asset Replay, Transfer or /predict</span><span>→</span>
-            </button>
-            <button class="btn btn--ghost" style="justify-content:space-between;" data-go="observability">
-              <span>Inspect Latency, Health & Execution Feed</span><span>→</span>
-            </button>
-            <button class="btn btn--ghost" style="justify-content:space-between;" data-go="drift">
-              <span>Check Live Drift Buffer & Drift Lab</span><span>→</span>
-            </button>
-            ${UI.can("view_audit") ? `<button class="btn btn--ghost" style="justify-content:space-between;" data-go="audit"><span>Review Audit Trail & Resource Access</span><span>→</span></button>` : ""}
-            ${UI.can("approve_models") ? `<button class="btn btn--primary" style="justify-content:space-between;" data-go="approvals"><span>Approvals (${pendingCount} pending) & Rollback</span><span>→</span></button>` : ""}
-          </div>
-        </div>
+        ${recentHtml}
       </section>
     `;
 
     UI.$("ov-cta-btn")?.addEventListener("click", () => UI.navigate(hdr.ctaNav));
-    UI.$("ov-obs-btn")?.addEventListener("click", () => UI.navigate("observability"));
     UI.$("ov-more-obs")?.addEventListener("click", () => UI.navigate("observability"));
-    root.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => UI.navigate(b.dataset.go)));
     root.querySelectorAll("[data-pipe-nav]").forEach((a) =>
       a.addEventListener("click", (ev) => {
         ev.preventDefault();
