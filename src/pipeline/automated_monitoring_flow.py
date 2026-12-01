@@ -57,13 +57,14 @@ except ImportError:
     wandb = None
 
 from src.monitor.detectors import compute_ks_test, compute_psi  # noqa: E402
+from src.pipeline.telemetry import PipelineExecutionTracker, init_wandb_run  # noqa: E402
 
 API_BASE_URL = os.getenv("SERVE_URL", "http://localhost:8000")
 INCIDENTS_LOG = os.getenv("INCIDENTS_LOG_FILE", "logs/drift_incidents.jsonl")
 SERVING_LOG = os.getenv("SERVING_LOG_FILE", "logs/serving.log")
 
 
-@task(name="check-serving-health", retries=2, retry_delay_seconds=3)
+@task(name="serving_health_check", retries=2, retry_delay_seconds=3)
 def check_serving_health() -> Dict[str, Any]:
     """Verify serving API liveness and active production model metadata."""
     logger = get_run_logger()
@@ -79,7 +80,7 @@ def check_serving_health() -> Dict[str, Any]:
         return {"healthy": False, "error": str(e), "active_model": None}
 
 
-@task(name="audit-telemetry-drift")
+@task(name="telemetry_drift_audit")
 def audit_telemetry_drift(window_size: int = 100) -> Dict[str, Any]:
     """
     Extract recent sensor telemetry from persistent audit log,
@@ -147,7 +148,7 @@ def audit_telemetry_drift(window_size: int = 100) -> Dict[str, Any]:
     return drift_report
 
 
-@task(name="log-monitoring-to-wandb")
+@task(name="wandb_telemetry_sync")
 def log_monitoring_to_wandb(
     health_status: Dict[str, Any],
     drift_report: Dict[str, Any],
@@ -163,20 +164,24 @@ def log_monitoring_to_wandb(
         return None
 
     try:
-        run = wandb.init(
+        run = init_wandb_run(
+            wandb,
             entity=entity,
             project=project,
-            name=f"automated_monitor_{int(time.time())}",
+            name=f"monitor-hourly-{int(time.time())}",
             job_type="automated-monitoring",
+            group="production-monitoring",
             tags=["automated-monitoring", "prefect-scheduled", "production"],
-            reinit=True,
+            config={
+                "active_model_id": health_status.get("active_model", "unknown"),
+                "n_samples": drift_report.get("n_samples", 0),
+            },
         )
         wandb.log({
-            "serving_healthy": 1.0 if health_status.get("healthy") else 0.0,
-            "drift_detected": 1.0 if drift_report.get("drift_detected") else 0.0,
-            "temperature_psi": drift_report.get("temperature_psi", 0.0),
-            "temperature_ks_pvalue": drift_report.get("temperature_ks_pvalue", 1.0),
-            "active_model_id": health_status.get("active_model", "unknown"),
+            "Serving/API Healthy": 1.0 if health_status.get("healthy") else 0.0,
+            "Drift/Drift Detected": 1.0 if drift_report.get("drift_detected") else 0.0,
+            "Drift/Temperature PSI": float(drift_report.get("temperature_psi", 0.0)),
+            "Drift/KS Test p-Value": float(drift_report.get("temperature_ks_pvalue", 1.0)),
         })
         run_url = run.get_url() if hasattr(run, "get_url") else None
         wandb.finish()
@@ -187,7 +192,7 @@ def log_monitoring_to_wandb(
         return None
 
 
-@task(name="dispatch-remediation-if-drifted")
+@task(name="drift_remediation_dispatch")
 def dispatch_remediation_if_drifted(drift_report: Dict[str, Any]) -> Dict[str, Any]:
     """If drift was detected, call serving API drift alert webhook to trigger closed-loop retraining."""
     logger = get_run_logger()
@@ -218,7 +223,7 @@ def dispatch_remediation_if_drifted(drift_report: Dict[str, Any]) -> Dict[str, A
         return {"remediation_dispatched": False, "error": str(e)}
 
 
-@flow(name="automated-energy-controller-monitoring", log_prints=True)
+@flow(name="automated_monitoring_pipeline", log_prints=True)
 def run_automated_monitoring(window_size: int = 100) -> Dict[str, Any]:
     """
     Main scheduled monitoring entrypoint:
@@ -227,10 +232,47 @@ def run_automated_monitoring(window_size: int = 100) -> Dict[str, Any]:
     logger = get_run_logger()
     logger.info(">>> Starting automated monitoring & health audit cycle...")
 
-    health = check_serving_health()
-    drift = audit_telemetry_drift(window_size=window_size)
-    wandb_url = log_monitoring_to_wandb(health, drift)
-    remediation = dispatch_remediation_if_drifted(drift)
+    tracker = PipelineExecutionTracker(
+        pipeline_name="automated_monitoring_pipeline",
+        responsibility="Verify serving API health, audit telemetry drift (PSI/KS), sync to W&B, and dispatch remediation.",
+    )
+
+    health = tracker.run_stage(
+        "serving_health_check",
+        check_serving_health,
+        remediation_hint="Ensure FastAPI serving container is running and /ready responds on SERVE_URL.",
+        summary_fn=lambda h: f"Healthy={h.get('healthy')}, Model={h.get('active_model')}",
+    )
+    tracker.model_version = str(health.get("active_model") or "unknown")
+
+    drift = tracker.run_stage(
+        "telemetry_drift_audit",
+        audit_telemetry_drift,
+        window_size=window_size,
+        remediation_hint="Verify logs/serving.log is readable and contains valid JSON telemetry lines.",
+        summary_fn=lambda d: f"PSI={d.get('temperature_psi', 0.0):.4f}, Drift={d.get('drift_detected', False)} ({d.get('n_samples', 0)} samples)",
+    )
+
+    wandb_url = tracker.run_stage(
+        "wandb_telemetry_sync",
+        log_monitoring_to_wandb,
+        health,
+        drift,
+        remediation_hint="Check WANDB_API_KEY, WANDB_ENTITY, and WANDB_PROJECT environment variables.",
+        summary_fn=lambda u: f"Synced to {u}" if u else "Skipped (no W&B credentials)",
+    )
+    if wandb_url:
+        tracker.wandb_run_url = wandb_url
+
+    remediation = tracker.run_stage(
+        "drift_remediation_dispatch",
+        dispatch_remediation_if_drifted,
+        drift,
+        remediation_hint="Verify /alerts/drift webhook on FastAPI serving API is reachable.",
+        summary_fn=lambda r: f"Dispatched={r.get('remediation_dispatched', False)}",
+    )
+
+    tracker.publish_prefect_artifacts(final_status="COMPLETED")
 
     summary = {
         "status": "COMPLETED",
@@ -240,6 +282,7 @@ def run_automated_monitoring(window_size: int = 100) -> Dict[str, Any]:
         "drift_detected": drift.get("drift_detected", False),
         "temperature_psi": drift.get("temperature_psi", 0.0),
         "wandb_run_url": wandb_url,
+        "prefect_flow_run_id": tracker.prefect_ctx.get("prefect_flow_run_id"),
         "remediation_dispatched": remediation.get("remediation_dispatched", False),
     }
 

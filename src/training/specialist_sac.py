@@ -15,6 +15,7 @@ from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.callbacks import CallbackList
 
 from src.assets.schema import AssetDescriptor
+from src.pipeline.telemetry import init_wandb_run, log_wandb_artifact, log_wandb_evaluation_kpis
 from src.rle.common import district_kpis, make_env
 from src.training.callbacks import (
     CheckpointCallback,
@@ -51,12 +52,20 @@ class SpecialistTrainer:
         wrapped_train = StableBaselines3Wrapper(NormalizedObservationWrapper(train_env))
 
         if wandb is not None:
-            wandb.init(project="energy-rl-controller", name=run_name,
-                       job_type="specialist-training",
-                       tags=["specialist", self.algorithm.lower(), scenario_name],
-                       config={**self.config, "scenario": scenario_name,
-                               "asset_id": descriptor.asset_id},
-                       reinit=True)
+            init_wandb_run(
+                wandb,
+                name=run_name,
+                job_type="specialist-training",
+                group=f"specialist-{scenario_name}",
+                tags=["specialist", self.algorithm.lower(), scenario_name],
+                config={
+                    **self.config,
+                    "model_type": f"Specialist {self.algorithm}",
+                    "scenario": scenario_name,
+                    "asset_id": descriptor.asset_id,
+                    "asset_family": descriptor.family,
+                },
+            )
 
         AlgClass = SAC if self.algorithm == "SAC" else PPO
         model_kwargs = {"policy": "MlpPolicy", "env": wrapped_train,
@@ -99,12 +108,28 @@ class SpecialistTrainer:
         model_path = os.path.join(self.save_dir, f"specialist_{self.algorithm.lower()}_{scenario_name}.zip")
         model.save(model_path)
 
-        if wandb is not None:
-            wandb.log(kpis)
-            artifact = wandb.Artifact(name=f"specialist-{scenario_name}", type="model",
-                                       metadata={"kpis": kpis})
-            artifact.add_file(model_path)
-            wandb.log_artifact(artifact)
+        if wandb is not None and wandb.run is not None:
+            wandb.log({"Training/Duration (s)": round(training_time, 2)})
+            log_wandb_evaluation_kpis(
+                wandb,
+                kpis,
+                evaluation_mode="specialist",
+                asset_id=descriptor.asset_id,
+            )
+            log_wandb_artifact(
+                wandb,
+                name=f"model-release-specialist-{scenario_name.replace('_', '-')}",
+                artifact_type="model",
+                file_paths=[model_path],
+                description=f"Specialist {self.algorithm} policy for {scenario_name} ({descriptor.asset_id}).",
+                metadata={
+                    "kpis": kpis,
+                    "scenario": scenario_name,
+                    "asset_id": descriptor.asset_id,
+                    "artifact_category": "Model Release",
+                },
+                aliases=["latest"],
+            )
             wandb.finish()
 
         return {"model_path": model_path, "kpis": kpis, "training_time_s": round(training_time, 1),

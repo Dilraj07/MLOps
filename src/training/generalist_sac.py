@@ -21,6 +21,7 @@ from src.assets.schema import AssetDescriptor
 from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
 from src.envs.domain_randomization import DomainRandomizationWrapper
 from src.envs.multi_asset_env import MultiAssetEnv
+from src.pipeline.telemetry import init_wandb_run, log_wandb_artifact
 from src.rle.common import make_env
 from src.training.callbacks import (
     CheckpointCallback,
@@ -89,13 +90,18 @@ class GeneralistTrainer:
             env = DomainRandomizationWrapper(env, obs_noise_std=0.02, seed=self.seed)
 
         if wandb is not None:
-            wandb.init(
-                project="energy-rl-controller", name=run_name,
+            init_wandb_run(
+                wandb,
+                name=run_name,
                 job_type="generalist-training",
+                group="generalist-training",
                 tags=["generalist", self.algorithm.lower()],
-                config={**self.config, "n_train_assets": len(train_pairs),
-                        "holdout_families": holdout_families},
-                reinit=True,
+                config={
+                    **self.config,
+                    "model_type": f"Generalist {self.algorithm}",
+                    "n_train_assets": len(train_pairs),
+                    "holdout_families": holdout_families,
+                },
             )
 
         AlgClass = SAC if self.algorithm == "SAC" else PPO
@@ -130,13 +136,22 @@ class GeneralistTrainer:
         model_path = os.path.join(self.save_dir, f"generalist_{self.algorithm.lower()}.zip")
         model.save(model_path)
 
-        if wandb is not None:
-            artifact = wandb.Artifact(name=f"generalist-{self.algorithm.lower()}",
-                                       type="model",
-                                       metadata={"timesteps": self.total_timesteps,
-                                                  "training_time_s": training_time})
-            artifact.add_file(model_path)
-            wandb.log_artifact(artifact)
+        if wandb is not None and wandb.run is not None:
+            wandb.log({"Training/Duration (s)": round(training_time, 2)})
+            log_wandb_artifact(
+                wandb,
+                name=f"model-release-generalist-{self.algorithm.lower()}",
+                artifact_type="model",
+                file_paths=[model_path],
+                description=f"Trained Generalist {self.algorithm} policy across {len(train_pairs)} asset families.",
+                metadata={
+                    "timesteps": self.total_timesteps,
+                    "training_time_s": round(training_time, 2),
+                    "algorithm": self.algorithm,
+                    "artifact_category": "Model Release",
+                },
+                aliases=["latest"],
+            )
             wandb.finish()
 
         return {"model_path": model_path, "training_time_s": round(training_time, 1),

@@ -10,6 +10,7 @@ from stable_baselines3 import PPO, SAC
 
 from src.assets.schema import AssetDescriptor
 from src.envs.asset_conditioned_wrapper import AssetConditionedWrapper
+from src.pipeline.telemetry import log_wandb_evaluation_kpis
 from src.rle.common import district_kpis, make_env
 
 try:
@@ -76,7 +77,13 @@ class FewShotFinetuner:
         model.save(ft_path)
 
         if wandb is not None and wandb.run is not None:
-            wandb.log({"fewshot_" + k: v for k, v in kpis.items()})
+            log_wandb_evaluation_kpis(
+                wandb,
+                kpis,
+                evaluation_mode=f"few_shot_{budget_steps}steps",
+                asset_id=descriptor.asset_id,
+            )
+            wandb.log({"Training/Few-Shot Duration (s)": round(ft_time, 2)})
 
         return {
             "model_path": ft_path,
