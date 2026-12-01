@@ -165,3 +165,14 @@ input[type="range"] { accent-color: var(--amber-ink); }
 .pill--Production, .badge.seen, .status-tag.is-live { background: var(--amber); color: var(--ink); border-color: var(--amber); }
 .risk { border-radius: 8px; }
 .risk__level { color: var(--amber); }
+
+/* Drift lab */
+.signals--4 { grid-template-columns: repeat(4, 1fr); }
+.signal__val { font-size: 1.15rem; overflow-wrap: anywhere; }
+.signal__rule { font-size: 0.68rem; color: var(--ink-mute); margin: 6px 0 0; }
+.verdict__word { color: var(--ink); }
+.injected { padding: var(--s4) 0; max-width: var(--measure); }
+.injected ul { margin: var(--s2) 0 var(--s3); padding-left: 1.1em; }
+.injected p { margin: var(--s2) 0; }
+#drift-result .split { margin-top: var(--s6); }
+@media (max-width: 1100px) { .signals--4 { grid-template-columns: 1fr 1fr; } }

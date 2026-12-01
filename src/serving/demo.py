@@ -581,7 +581,10 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
     prod = vers["production"] or {}
     model_id = (active_model or {}).get("model_id")
     prefect_ok = importlib.util.find_spec("prefect") is not None
-    evidently_ok = importlib.util.find_spec("evidently") is not None
+    from src.monitor import drift_lab
+    drift_runs = drift_lab.history(limit=1)
+    drift_txt = (f"last run: {drift_runs[0]['mode'].replace('_', ' ')} → {drift_runs[0]['status']}"
+                 if drift_runs else "built · no run yet")
 
     cost_txt = (f"{latest_tag}: cost {float(np.mean(costs)):.3f} ± {float(np.std(costs, ddof=1)):.3f} over {len(costs)} seeds"
                 if len(costs) > 1 else "no evaluated seeds")
@@ -614,8 +617,8 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
                      "scrapes the API on :8000", False),
                 step("Orchestrate", "Prefect", "Asset onboarding and the hourly monitoring flow.",
                      "Prefect installed" if prefect_ok else "Prefect not installed", prefect_ok),
-                step("Detect drift", "PSI · KS · Evidently", "Fixed reference, drift you can induce, and a recommended action.",
-                     "not built yet" + ("" if evidently_ok else " · Evidently missing"), False, "#drift"),
+                step("Detect drift", "KS · PSI · domain classifier", "Fixed reference, drift you can induce, and a recommended action.",
+                     drift_txt, bool(drift_runs), "#drift"),
                 step("Govern and audit", "Policies · hash-chained log", "Risk tier, human decisions, tamper-evident trail.",
                      "policies drafted · audit not built yet", False, "#governance"),
             ]},

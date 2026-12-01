@@ -27,6 +27,13 @@ class TransferDemoRequest(BaseModel):
     scenario_id: str = "training_day"
 
 
+class DriftRunRequest(BaseModel):
+    """Drift lab run: which drift to inject, how much of the window, and the window seed."""
+    mode: str = "none"
+    severity: float = Field(0.6, ge=0.0, le=1.0)
+    seed: int = Field(42, ge=0, le=100000)
+
+
 class ProjectionRequest(BaseModel):
     """Safety projection probe: a raw controller output at a given state of charge."""
     descriptor_path: str = "configs/descriptors/residential_battery_10kwh.yaml"
@@ -102,6 +109,34 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         result = demo.transfer_demo(desc, in_training, policy, req.scenario_id)
         result["model"] = _model_block(policy)
         return result
+
+    @router.get("/drift/catalogue")
+    async def drift_catalogue() -> Dict[str, Any]:
+        """Drift modes (with what each injects), monitored features and window sizes."""
+        from src.monitor import drift_lab
+        return drift_lab.catalogue()
+
+    @router.post("/drift/run")
+    def drift_run(req: DriftRunRequest) -> Dict[str, Any]:
+        """Inject a drift into a fresh monitoring window and detect it against the reference."""
+        from src.monitor import drift_lab
+        if req.mode not in drift_lab.MODES:
+            raise HTTPException(status_code=404, detail=f"Unknown drift mode '{req.mode}'")
+        report = drift_lab.run(req.mode, req.severity, req.seed, policy_fn=_policy())
+        report["model"] = _model_block(_policy())
+        return report
+
+    @router.get("/drift/latest")
+    async def drift_latest() -> Dict[str, Any]:
+        """The most recent drift lab report from this server, or an empty marker."""
+        from src.monitor import drift_lab
+        return drift_lab.latest() or {"status": None}
+
+    @router.get("/drift/history")
+    async def drift_history(limit: int = 50) -> Dict[str, Any]:
+        """Summaries of past drift lab runs, newest first."""
+        from src.monitor import drift_lab
+        return {"runs": drift_lab.history(limit)}
 
     @router.get("/pipeline")
     async def pipeline() -> Dict[str, Any]:

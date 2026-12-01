@@ -43,7 +43,7 @@
         <dl class="ledger" id="ledger">
           <div><dt>Production model</dt><dd id="led-prod">–</dd></div>
           <div><dt>Safety gate</dt><dd id="led-gate">–</dd></div>
-          <div><dt>Last drift check</dt><dd id="led-drift">Not built yet</dd></div>
+          <div><dt>Last drift check</dt><dd id="led-drift">No run yet</dd></div>
           <div><dt>Audit chain</dt><dd id="led-audit">Not built yet</dd></div>
         </dl>
       </div>
@@ -229,42 +229,39 @@
       </div>
     </section>
 
-    <!-- 04 DRIFT -->
+    <!-- 05 DRIFT -->
     <section class="chapter" id="drift">
       <header class="chapter__head">
         <span class="chapter__no">05</span>
         <div>
           <h2>Induce drift, <em>then catch it</em></h2>
-          <p class="chapter__sub">Replace part of a monitoring window with drifted telemetry and test it against a fixed reference taken from the training distribution. Detection never sees which drift was chosen.</p>
+          <p class="chapter__sub">Build a 7-day window of site telemetry, replace part of it with drifted readings, and test it against a fixed 14-day reference from the training simulators. Detection only sees the data; it is never told which drift was chosen.</p>
         </div>
-        <span class="status-tag">Backend not built yet</span>
       </header>
 
-      <form class="controls" onsubmit="return false">
+      <form class="controls" id="drift-form">
         <fieldset class="field field--wide">
           <legend>Drift to induce</legend>
-          <div class="segmented" role="radiogroup">
-            <button type="button" disabled>Heatwave</button>
-            <button type="button" disabled>Season change</button>
-            <button type="button" disabled>Tariff change</button>
-            <button type="button" disabled>Sensor fault</button>
-            <button type="button" disabled>Unseen asset</button>
-          </div>
+          <div class="segmented" id="drift-modes" role="radiogroup"></div>
         </fieldset>
         <label class="field">
-          <span>Share of window drifted <output>60%</output></span>
-          <input type="range" min="0" max="1" step="0.05" value="0.6" disabled />
+          <span>Share of window drifted <output id="sev-out">60%</output></span>
+          <input type="range" id="severity" min="0" max="1" step="0.05" value="0.6" />
         </label>
-        <button class="btn" type="button" disabled>Induce and detect</button>
+        <label class="field field--narrow">
+          <span>Seed</span>
+          <input type="number" id="drift-seed" value="42" min="0" />
+        </label>
+        <button class="btn" type="submit" id="drift-run">Induce and detect</button>
       </form>
-      <div class="pending">
-        <p><b>Planned.</b> The current live monitor takes its baseline from the first 20 requests, which causes false alarms, so its result is not shown here. The drift lab will add:</p>
-        <ul>
-          <li>a fixed reference window from the training simulators;</li>
-          <li>per-feature KS test and PSI, a reference-vs-window classifier, and a cost and peak check against the reference controller;</li>
-          <li>a recommended action (retrain, fix the sensor pipeline, block the asset, or watch) instead of an automatic retrain.</li>
-        </ul>
+
+      <div class="drift-result" id="drift-result" aria-live="polite">
+        <p class="empty">No drift run yet. Start with <strong>No drift</strong> to see a stable baseline, then try <strong>Heatwave</strong>.</p>
       </div>
+
+      <h3 class="h3" style="margin-top:48px">Every scenario, latest run</h3>
+      <p class="note">Each run is also exported to Prometheus (<span class="mono">drift_lab_*</span>) and shown in the Grafana row “Drift Lab”.</p>
+      <div id="drift-summary"><p class="empty">Loading…</p></div>
     </section>
 
     <!-- 05 VERSIONS -->
@@ -346,5 +343,6 @@
   <span id="apiDot" hidden></span><span id="modelLabel" hidden></span>
   <script src="/static/simulator/app.js?v=2"></script>
   <script src="/static/simulator/ops.js?v=4"></script>
+  <script src="/static/simulator/drift.js?v=1"></script>
 </body>
 </html>

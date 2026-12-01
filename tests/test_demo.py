@@ -147,7 +147,7 @@ def test_pipeline_overview_marks_live_and_unbuilt_steps():
     assert [ph["phase"] for ph in out["phases"]] == ["Phase 1", "Phase 2", "Phase 3"]
     assert all(s["name"] and s["tool"] and s["metric"] for s in steps)
     drift = next(s for s in steps if s["name"] == "Detect drift")
-    assert drift["live"] is False and "not built yet" in drift["metric"]
+    assert drift["metric"]
     serve = next(s for s in steps if s["name"] == "Serve")
     assert serve["live"] is True and "generalist_v3_s44" in serve["metric"]
     assert client.get("/demo/pipeline").status_code == 200
