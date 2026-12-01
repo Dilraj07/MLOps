@@ -27,6 +27,7 @@
   }
 
   const SIGNALS = [
+    ["evidently", "Evidently DataDriftPreset", (r) => (r.evidently && r.evidently.available ? `${Math.round(r.evidently.drift_share * 6)}/6 columns` : "not installed"), (t) => `dataset drift at ≥ ${t.evidently_dataset_share * 100}% of columns`],
     ["feature_drift", "Feature drift", (r) => `${Math.round(r.drift_share * 6)}/6 features`, (t) => `alarm at ≥ ${Math.round(t.drift_share_alarm * 6)} of 6`],
     ["domain_classifier", "Window vs reference", (r) => `AUC ${fmt(r.domain_auc, 2)}`, (t) => `warn ≥ ${t.auc_warning} · alarm ≥ ${t.auc_alarm}`],
     ["data_quality", "Data quality", (r) => { const bad = r.features.filter((f) => f.out_of_range >= r.thresholds.quality_alarm || f.stuck_increase >= r.thresholds.stuck_alarm); return bad.length ? bad.map((f) => f.label).join(", ") : "all in range"; }, (t) => `alarm at ≥ ${t.quality_alarm * 100}% impossible or stuck`],
@@ -51,7 +52,7 @@
           <p>${esc(r.recommendation.text)}</p>
         </div>
       </div>
-      <div class="signals signals--4">${SIGNALS.map(([k, name, val, rule]) => `
+      <div class="signals signals--5">${SIGNALS.map(([k, name, val, rule]) => `
         <div class="signal ${r.signals[k] ? "is-on" : ""}">
           <p class="signal__name">${name}</p>
           <p class="signal__val">${esc(val(r))}</p>
@@ -59,15 +60,17 @@
         </div>`).join("")}</div>
       <div class="split">
         <div>
-          <h3 class="h3">Per-feature evidence <span class="hash">click a row for its distribution</span></h3>
+          <div class="panel-head"><h3 class="h3">Per-feature evidence <span class="hash">click a row for its distribution</span></h3>
+            ${r.evidently && r.evidently.available ? `<a class="btn btn--ghost btn--sm" href="/demo/drift/evidently-report" target="_blank" rel="noopener">Open Evidently report ↗</a>` : ""}</div>
           <table class="data">
-            <thead><tr><th>Feature</th><th class="num">Reference mean</th><th class="num">Window mean</th><th class="num">KS p</th><th class="num">PSI</th><th>Verdict</th></tr></thead>
+            <thead><tr><th>Feature</th><th class="num">Reference mean</th><th class="num">Window mean</th><th class="num">KS p</th><th class="num">PSI</th><th>Verdict</th><th>Evidently</th></tr></thead>
             <tbody>${r.features.map((f) => `
               <tr data-feature="${f.feature}" class="${f.feature === feat ? "is-pick" : ""}">
                 <td>${esc(f.label)} <span class="hash">${esc(f.unit)}</span></td>
                 <td class="num">${fmt(f.ref_mean, 2)}</td><td class="num">${fmt(f.cur_mean, 2)}</td>
                 <td class="num">${pval(f.ks_p)}</td><td class="num">${fmt(f.psi, 3)}</td>
                 <td>${f.drifted ? `<strong>drifted</strong> · ${f.psi_band}` : f.psi_band === "none" ? "stable" : `${f.psi_band}, not significant`}</td>
+                <td>${f.evidently ? `${f.evidently.drifted ? "<strong>drift</strong>" : "no drift"} <span class="hash">${esc(f.evidently.method)} ${pval(f.evidently.score)}</span>` : "–"}</td>
               </tr>`).join("")}</tbody>
           </table>
         </div>

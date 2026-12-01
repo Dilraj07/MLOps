@@ -164,15 +164,23 @@
           <header class="phase__head"><span class="phase__tag">${esc(ph.phase)}</span><h3>${esc(ph.title)}</h3></header>
           <ol class="phase__steps">${ph.steps.map((s) => {
             n += 1;
-            const inner = `
+            const links = (s.links || []).map((l) => `<a class="proof__link" href="${esc(l.url)}" ${l.url.startsWith("#") ? "" : 'target="_blank" rel="noopener"'}>${esc(l.label)} ↗</a>`).join("");
+            const missing = (s.missing_links || []).map((l) => `<span class="proof__missing" title="Set the URL in an environment variable">${esc(l)}: URL not set</span>`).join("");
+            const files = (s.files || []).map((f) => f.url
+              ? `<li><a class="mono" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.path)}</a>${f.exists ? "" : " <em>(missing)</em>"}</li>`
+              : `<li class="mono">${esc(f.path)}</li>`).join("");
+            return `<li class="step"><div>
               <span class="step__no">${String(n).padStart(2, "0")}</span>
               <span class="step__body">
                 <span class="step__name">${esc(s.name)}</span>
                 <span class="step__tool">${esc(s.tool)}</span>
                 <span class="step__what">${esc(s.what)}</span>
                 <span class="flag ${s.live ? "flag--on" : ""} step__metric">${esc(s.metric)}</span>
-              </span>`;
-            return `<li class="step">${s.href ? `<a href="${s.href}">${inner}</a>` : `<div>${inner}</div>`}</li>`;
+                <details class="proof"><summary>Proof and code</summary>
+                  <div class="proof__links">${links}${missing}</div>
+                  <ul class="proof__files">${files}</ul>
+                </details>
+              </span></div></li>`;
           }).join("")}</ol>
         </section>`).join("");
     } catch (e) {

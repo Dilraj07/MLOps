@@ -70,3 +70,18 @@ def test_drift_routes_and_prometheus_metrics():
     metrics = client.get("/metrics").text
     assert "drift_lab_status 2.0" in metrics
     assert 'drift_lab_injected{mode="sensor_fault"} 1.0' in metrics
+
+
+def test_evidently_agrees_with_our_feature_flags(tmp_path):
+    """Evidently's DataDriftPreset runs on the same windows and flags the same columns."""
+    pytest.importorskip("evidently")
+    html = tmp_path / "ev.html"
+    ref = dl.reference()
+    window = dl.inject(dl.generate(dl.WINDOW_DAYS, seed=43), "heatwave", 0.6, 42)
+    report = dl.detect(ref, window, seed=42, evidently_html=str(html))
+    ev = report["evidently"]
+    assert ev["available"] and html.exists()
+    ours = {f["feature"] for f in report["features"] if f["drifted"]}
+    theirs = {c["feature"] for c in ev["columns"] if c["drifted"]}
+    assert ours == theirs
+    assert report["signals"]["evidently"] == ev["dataset_drift"]

@@ -102,3 +102,6 @@ Thumbs.db
 # Local environment and secrets
 .env
 .env.local
+
+# Generated drift reports (Evidently HTML)
+reports/drift/

@@ -151,3 +151,13 @@ def test_pipeline_overview_marks_live_and_unbuilt_steps():
     serve = next(s for s in steps if s["name"] == "Serve")
     assert serve["live"] is True and "generalist_v3_s44" in serve["metric"]
     assert client.get("/demo/pipeline").status_code == 200
+
+
+def test_pipeline_steps_point_to_existing_code():
+    """Every proof file listed for a pipeline step exists in the repository."""
+    out = demo.pipeline_overview({"model_id": "x"})
+    for ph in out["phases"]:
+        for st in ph["steps"]:
+            assert st["files"], st["name"]
+            missing = [f["path"] for f in st["files"] if not f["exists"]]
+            assert not missing, f"{st['name']}: {missing}"

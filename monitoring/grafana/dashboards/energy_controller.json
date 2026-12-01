@@ -653,7 +653,7 @@
     {
       "id": 23,
       "type": "timeseries",
-      "title": "Drift share and domain-classifier AUC",
+      "title": "Drift share (ours vs Evidently) and classifier AUC",
       "description": "Share of 6 features flagged (alarm ≥ 0.33); AUC of a classifier telling reference from window (warning ≥ 0.60, alarm ≥ 0.70).",
       "datasource": {
         "type": "prometheus",
@@ -712,6 +712,15 @@
           "expr": "drift_lab_severity",
           "legendFormat": "injected severity",
           "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "expr": "drift_lab_evidently_drift_share",
+          "legendFormat": "Evidently drifted share",
+          "refId": "D"
         }
       ]
     },

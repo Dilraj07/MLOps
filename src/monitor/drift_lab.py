@@ -34,6 +34,8 @@ from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.preprocessing import StandardScaler
 
 HISTORY_FILE = os.getenv("DRIFT_LAB_HISTORY", "logs/drift_lab.jsonl")
+EVIDENTLY_REPORT = os.getenv("DRIFT_LAB_EVIDENTLY_REPORT", "reports/drift/evidently_latest.html")
+EVIDENTLY_DATASET_SHARE = 0.5   # Evidently's default: dataset drift when ≥ 50% of columns drift
 REFERENCE_DAYS = 14
 WINDOW_DAYS = 7
 
@@ -116,6 +118,7 @@ STATUS_CODE = {"stable": 0, "warning": 1, "drift": 2}
 G_STATUS = Gauge("drift_lab_status", "Drift lab verdict of the latest run (0 stable, 1 warning, 2 drift)")
 G_SHARE = Gauge("drift_lab_drift_share", "Share of telemetry features flagged as drifted in the latest run")
 G_AUC = Gauge("drift_lab_domain_auc", "Reference-vs-window classifier ROC-AUC in the latest run")
+G_EVID = Gauge("drift_lab_evidently_drift_share", "Share of columns Evidently's DataDriftPreset flags as drifted (latest run)")
 G_SEVERITY = Gauge("drift_lab_severity", "Share of the monitoring window replaced by drifted rows (injected)")
 G_PSI = Gauge("drift_lab_feature_psi", "Population Stability Index per feature (latest run)", ["feature"])
 G_KS = Gauge("drift_lab_feature_ks_stat", "Two-sample KS statistic per feature (latest run)", ["feature"])
@@ -254,8 +257,49 @@ def _policy_cost_ratio(data: np.ndarray, policy_fn: Callable[[np.ndarray], float
     return res["controllers"]["rl_policy"]["summary"]["cost_ratio"]
 
 
+def evidently_check(ref: np.ndarray, cur: np.ndarray, html_path: Optional[str] = None) -> Dict[str, Any]:
+    """Run Evidently's DataDriftPreset on the same two windows (independent second opinion).
+
+    Evidently picks the statistical test per column itself (K-S p-value for these sizes) and
+    flags dataset drift when at least half of the columns drift.
+
+    Returns:
+        ``{"available": False, "error": ...}`` if Evidently is not installed, otherwise the
+        drifted share, dataset verdict, per-column method/score/threshold and the HTML path.
+    """
+    try:
+        import pandas as pd
+        from evidently import DataDefinition, Dataset, Report
+        from evidently.presets import DataDriftPreset
+    except Exception as exc:  # pragma: no cover - depends on the environment
+        return {"available": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    n = len(NAMES)
+    definition = DataDefinition(numerical_columns=NAMES)
+    ref_ds = Dataset.from_pandas(pd.DataFrame(ref[:, :n], columns=NAMES), data_definition=definition)
+    cur_ds = Dataset.from_pandas(pd.DataFrame(cur[:, :n], columns=NAMES), data_definition=definition)
+    snapshot = Report([DataDriftPreset(drift_share=EVIDENTLY_DATASET_SHARE)]).run(cur_ds, ref_ds)
+    columns, share = [], None
+    for m in snapshot.dict()["metrics"]:
+        cfg = m.get("config", {})
+        if cfg.get("type", "").endswith("DriftedColumnsCount"):
+            share = float(m["value"]["share"])
+        elif cfg.get("type", "").endswith("ValueDrift"):
+            method, score, thr = cfg.get("method", ""), float(m["value"]), float(cfg.get("threshold", 0.05))
+            drifted = score < thr if "p_value" in method else score >= thr
+            columns.append({"feature": cfg.get("column"), "method": method, "score": score,
+                            "threshold": thr, "drifted": bool(drifted)})
+    if html_path:
+        os.makedirs(os.path.dirname(os.path.abspath(html_path)), exist_ok=True)
+        snapshot.save_html(html_path)
+    share = share if share is not None else (sum(c["drifted"] for c in columns) / max(1, len(columns)))
+    return {"available": True, "drift_share": round(share, 4), "dataset_drift": share >= EVIDENTLY_DATASET_SHARE,
+            "columns": columns, "report_path": html_path, "preset": "DataDriftPreset"}
+
+
 def detect(ref: np.ndarray, cur: np.ndarray, seed: int = 0,
-           policy_fn: Optional[Callable[[np.ndarray], float]] = None) -> Dict[str, Any]:
+           policy_fn: Optional[Callable[[np.ndarray], float]] = None,
+           evidently_html: Optional[str] = None) -> Dict[str, Any]:
     """Compare a monitoring window with the reference. Receives data only, never the mode."""
     n = len(NAMES)
     alpha = KS_ALPHA / n
@@ -291,7 +335,13 @@ def detect(ref: np.ndarray, cur: np.ndarray, seed: int = 0,
             policy = {"reference_cost_ratio": round(base, 4), "window_cost_ratio": round(now, 4),
                       "change": round(now - base, 4), "alarm": bool(now - base > POLICY_ALARM)}
 
+    evidently = evidently_check(ref, cur, evidently_html)
+    ev_by = {c["feature"]: c for c in evidently.get("columns", [])}
+    for f in features:
+        f["evidently"] = ev_by.get(f["feature"])
+
     signals = {
+        "evidently": bool(evidently.get("dataset_drift")),
         "feature_drift": share >= DRIFT_SHARE_ALARM,
         "domain_classifier": auc >= AUC_ALARM,
         "data_quality": quality,
@@ -305,10 +355,11 @@ def detect(ref: np.ndarray, cur: np.ndarray, seed: int = 0,
         status = "stable"
     return {
         "status": status, "signals": signals, "drift_share": round(share, 4), "domain_auc": round(auc, 4),
-        "features": features, "policy": policy,
+        "features": features, "policy": policy, "evidently": evidently,
         "thresholds": {"ks_alpha_per_feature": alpha, "psi_moderate": PSI_MODERATE, "psi_major": PSI_MAJOR,
                        "drift_share_alarm": DRIFT_SHARE_ALARM, "auc_warning": AUC_WARNING, "auc_alarm": AUC_ALARM,
-                       "quality_alarm": QUALITY_ALARM, "stuck_alarm": STUCK_ALARM, "policy_alarm": POLICY_ALARM},
+                       "quality_alarm": QUALITY_ALARM, "stuck_alarm": STUCK_ALARM, "policy_alarm": POLICY_ALARM,
+                       "evidently_dataset_share": EVIDENTLY_DATASET_SHARE},
         "recommendation": recommend(status, features, signals, policy),
     }
 
@@ -361,7 +412,7 @@ def run(mode: str, severity: float = 0.6, seed: int = 42,
     with _LOCK:
         ref = reference()
         window = inject(generate(WINDOW_DAYS, seed=seed + 1), mode, severity, seed)
-        result = detect(ref, window, seed=seed, policy_fn=policy_fn)
+        result = detect(ref, window, seed=seed, policy_fn=policy_fn, evidently_html=EVIDENTLY_REPORT)
         report = {
             "timestamp": time.time(),
             "injected": {"mode": mode, "severity": severity, "seed": seed, **MODES[mode]},
@@ -384,6 +435,8 @@ def _export_metrics(report: Dict[str, Any]) -> None:
     G_STATUS.set(STATUS_CODE[report["status"]])
     G_SHARE.set(report["drift_share"])
     G_AUC.set(report["domain_auc"])
+    if report["evidently"].get("available"):
+        G_EVID.set(report["evidently"]["drift_share"])
     G_SEVERITY.set(report["injected"]["severity"])
     for f in report["features"]:
         G_PSI.labels(feature=f["feature"]).set(f["psi"])
@@ -405,6 +458,7 @@ def _summary(report: Dict[str, Any]) -> Dict[str, Any]:
         "drifted": [f["feature"] for f in report["features"] if f["drifted"]],
         "action": report["recommendation"]["action"],
         "policy_change": (report["policy"] or {}).get("change"),
+        "evidently_share": report["evidently"].get("drift_share"),
     }
 
 

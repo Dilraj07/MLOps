@@ -132,6 +132,18 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         from src.monitor import drift_lab
         return drift_lab.latest() or {"status": None}
 
+    @router.get("/drift/evidently-report")
+    async def drift_evidently_report():
+        """The Evidently HTML report of the latest drift lab run."""
+        import os
+
+        from fastapi.responses import FileResponse
+
+        from src.monitor import drift_lab
+        if not os.path.isfile(drift_lab.EVIDENTLY_REPORT):
+            raise HTTPException(status_code=404, detail="No Evidently report yet. Run the drift lab first.")
+        return FileResponse(drift_lab.EVIDENTLY_REPORT, media_type="text/html")
+
     @router.get("/drift/history")
     async def drift_history(limit: int = 50) -> Dict[str, Any]:
         """Summaries of past drift lab runs, newest first."""

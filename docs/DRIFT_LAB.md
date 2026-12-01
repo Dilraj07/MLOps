@@ -55,7 +55,11 @@ Derived features are recomputed with the same physics after the change (a heatwa
 | **4. Data quality** | Values outside physical ranges; solar stuck at 0 in daylight | Alarm at ≥ 5% impossible values or ≥ 25% more stuck daytime readings |
 | **5. Policy impact** | The Production policy (`generalist_v3_s44`) runs the 10 kWh battery on the average day of each window; cost vs no control is compared | Alarm if the window's cost ratio is worse than the reference's by > 0.05 |
 
-**Verdict:** **Drift** if any alarm fires (2, 3, 4 or 5); **Warning** if some feature drifted or AUC ≥ 0.60 without an alarm; otherwise **Stable**.
+| **6. Evidently** (independent library) | Evidently's `DataDriftPreset` runs on the same two windows and picks its own test per column (K-S p-value for numeric columns, chi-square for the few-valued price) | Dataset drift when ≥ 50% of columns drift (Evidently's default) |
+
+Evidently is a second, independent opinion from a standard open-source tool. In every mode it flags **exactly the same columns** as our KS + PSI check; this is also asserted by a test (`tests/test_drift_lab.py::test_evidently_agrees_with_our_feature_flags`). Its full HTML report for the latest run opens from the dashboard ("Open Evidently report") or at `/demo/drift/evidently-report`, and is saved to `reports/drift/evidently_latest.html`.
+
+**Verdict:** **Drift** if any alarm fires (2–6); **Warning** if some feature drifted or AUC ≥ 0.60 without an alarm; otherwise **Stable**.
 
 ## 6. What it recommends, and why not always "retrain"
 
@@ -94,7 +98,8 @@ Things worth explaining:
 | Dashboard `/sim#drift` | Pick a mode, severity and seed → verdict, recommended action, the four signals, per-feature table (click a row for its histogram vs reference), and "What was injected" (ground truth) |
 | Dashboard summary table | Latest run of every mode side by side |
 | Grafana, row "Drift Lab" | Verdict (stable/warning/drift), injected mode, PSI per feature over time, drift share and AUC, policy cost reference vs window, flagged features |
-| Prometheus metrics | `drift_lab_status`, `drift_lab_drift_share`, `drift_lab_domain_auc`, `drift_lab_severity`, `drift_lab_feature_psi{feature}`, `drift_lab_feature_ks_stat{feature}`, `drift_lab_feature_drifted{feature}`, `drift_lab_policy_cost_ratio{window}`, `drift_lab_injected{mode}`, `drift_lab_runs_total{mode,status}` (labels are bounded: 6 features, 6 modes, 3 statuses) |
+| Evidently HTML report | `/demo/drift/evidently-report` (latest run), saved at `reports/drift/evidently_latest.html` |
+| Prometheus metrics | `drift_lab_status`, `drift_lab_evidently_drift_share`, `drift_lab_drift_share`, `drift_lab_domain_auc`, `drift_lab_severity`, `drift_lab_feature_psi{feature}`, `drift_lab_feature_ks_stat{feature}`, `drift_lab_feature_drifted{feature}`, `drift_lab_policy_cost_ratio{window}`, `drift_lab_injected{mode}`, `drift_lab_runs_total{mode,status}` (labels are bounded: 6 features, 6 modes, 3 statuses) |
 | History file | `logs/drift_lab.jsonl` (one line per run) |
 
 ## 9. Suggested demo script

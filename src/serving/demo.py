@@ -588,8 +588,7 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
 
     cost_txt = (f"{latest_tag}: cost {float(np.mean(costs)):.3f} ± {float(np.std(costs, ddof=1)):.3f} over {len(costs)} seeds"
                 if len(costs) > 1 else "no evaluated seeds")
-    return {
-        "phases": [
+    phases = [
             {"phase": "Phase 1", "title": "Data and baselines", "steps": [
                 step("Ingest datasets", "DVC · CityLearn 3.0.2", "Building, weather, price and EV data pinned to the CityLearn v3.0.2 release.",
                      f"{len(datasets)} datasets in data/raw", True),
@@ -609,8 +608,8 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
                      f"Production: {prod.get('model_id', 'none')}", bool(prod), "#versions"),
                 step("Serve", "FastAPI · /predict", "Safety clamp and fail-closed fallback on every request.",
                      f"serving {model_id}" if model_id else "model not loaded", bool(model_id), "#transfer"),
-                step("Package and ship", "Docker · GitHub Actions · GHCR", "Tests, container smoke test, then publish on main.",
-                     "image does not yet include the Production weights", False),
+                step("Package and ship", "Docker · GitHub Actions · GHCR", "CI tests and smoke-tests; CD pulls the Production weights from W&B, verifies the container, publishes to GHCR.",
+                     "CD publishes controller-api:production", False),
             ]},
             {"phase": "Phase 3", "title": "Operate and govern", "steps": [
                 step("Monitor", "Prometheus · Grafana", "Latency, fallbacks, safety projections and feeder load scraped from /metrics.",
@@ -622,8 +621,84 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
                 step("Govern and audit", "Policies · hash-chained log", "Risk tier, human decisions, tamper-evident trail.",
                      "policies drafted · audit not built yet", False, "#governance"),
             ]},
-        ],
+        ]
+    _attach_proof(phases)
+    return {"phases": phases, "repo_url": _repo_url()}
+
+
+def _repo_url() -> Optional[str]:
+    """GitHub URL of this repository (from the ``origin`` remote), if available."""
+    import subprocess
+
+    try:
+        url = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True,
+                             timeout=5, check=True).stdout.strip()
+    except Exception:
+        return None
+    if url.startswith("git@github.com:"):
+        url = "https://github.com/" + url.split(":", 1)[1]
+    return url[:-4] if url.endswith(".git") else url
+
+
+#: Code files and live evidence for each pipeline step. Links that need an account
+#: (W&B, Prefect Cloud) come from environment variables so no workspace id is hardcoded.
+def _proof_table() -> Dict[str, Dict[str, Any]]:
+    try:  # local .env (gitignored) is optional
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+    wandb_ui = os.getenv("WANDB_UI_URL", "")
+    prefect_ui = os.getenv("PREFECT_UI_URL", "")
+    repo = _repo_url() or ""
+    grafana = "http://127.0.0.1:3000/d/energy-rl-controller"
+    prom = "http://127.0.0.1:9090"
+    return {
+        "Ingest datasets": {"files": ["scripts/fetch_data.py", "dvc.yaml", "dvc.lock", ".dvc/config"],
+                            "links": [("dvc.yaml stages", f"{repo}/blob/main/dvc.yaml")]},
+        "Validate data": {"files": ["src/data/validator.py", "reports/data_validation.json", "tests/test_data_validation.py"],
+                          "links": [("Validation report", f"{repo}/blob/main/reports/data_validation.json")]},
+        "Features and forecast": {"files": ["src/rle/build_features.py", "src/rle/forecast.py", "reports/forecast_metrics.csv"],
+                                  "links": [("Forecast metrics", f"{repo}/blob/main/reports/forecast_metrics.csv")]},
+        "Baselines": {"files": ["src/rle/agents.py", "src/rle/run_baselines.py", "reports/baseline_kpis.csv"],
+                      "links": [("Baseline KPIs", f"{repo}/blob/main/reports/baseline_kpis.csv")]},
+        "Train generalist": {"files": ["src/training/train_generalist_runner.py", "scripts/train_generalist_seeds.py",
+                                       "src/envs/custom_assets.py", "models/generalist_v3_s44_eval.json"],
+                             "links": [("Seed results (API)", "/demo/versions"), ("W&B artifacts", f"{wandb_ui}/artifacts" if wandb_ui else "")]},
+        "Evaluate and gate": {"files": ["src/training/train_generalist_runner.py", "src/registry/gate.py",
+                                        "tests/test_kpi_evaluator.py"],
+                              "links": [("Gate checks", "#versions")]},
+        "Register": {"files": ["models/registry_state.json", "src/registry/gate.py"],
+                     "links": [("Active model (API)", "/metadata"), ("W&B model registry", wandb_ui)]},
+        "Serve": {"files": ["src/serving/api.py", "src/serving/demo_routes.py"],
+                  "links": [("API docs", "/docs"), ("Health", "/health")]},
+        "Package and ship": {"files": ["Dockerfile", ".github/workflows/ci.yml", ".github/workflows/cd.yml"],
+                             "links": [("GitHub Actions runs", f"{repo}/actions"), ("CD workflow", f"{repo}/blob/main/.github/workflows/cd.yml")]},
+        "Monitor": {"files": ["src/serving/api.py", "monitoring/prometheus_local.yml",
+                              "monitoring/grafana/dashboards/energy_controller.json"],
+                    "links": [("Raw metrics", "/metrics"), ("Prometheus targets", f"{prom}/targets"), ("Grafana dashboard", grafana)]},
+        "Orchestrate": {"files": ["src/pipeline/flows.py", "src/pipeline/automated_monitoring_flow.py",
+                                  "scripts/deploy_prefect_onboarding.py", "scripts/deploy_prefect_monitoring.py"],
+                        "links": [("Prefect workspace", prefect_ui)]},
+        "Detect drift": {"files": ["src/monitor/drift_lab.py", "docs/DRIFT_LAB.md", "tests/test_drift_lab.py"],
+                         "links": [("Drift lab", "#drift"), ("Evidently report", "/demo/drift/evidently-report"),
+                                   ("Grafana drift row", grafana)]},
+        "Govern and audit": {"files": ["src/registry/gate.py", "AGENTS.md", "PROJECT_STATUS_REVIEW.md"],
+                             "links": [("Governance", "#governance")]},
     }
+
+
+def _attach_proof(phases: List[Dict[str, Any]]) -> None:
+    """Add ``files`` (with existence and GitHub link) and ``links`` to every step."""
+    repo = _repo_url()
+    table = _proof_table()
+    for ph in phases:
+        for st in ph["steps"]:
+            info = table.get(st["name"], {"files": [], "links": []})
+            st["files"] = [{"path": f, "exists": os.path.exists(f),
+                            "url": f"{repo}/blob/main/{f}" if repo else None} for f in info["files"]]
+            st["links"] = [{"label": label, "url": url} for label, url in info["links"] if url]
+            st["missing_links"] = [label for label, url in info["links"] if not url]
 
 
 # ── Safety projection probe (Idea B chaos panel) ───────────────────────────────
