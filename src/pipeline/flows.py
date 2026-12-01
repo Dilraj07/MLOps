@@ -22,16 +22,18 @@ except ImportError:
     # Graceful fallback when prefect is not installed in the environment
     def flow(*dargs, **dkwargs):
         def decorator(fn):
+            fn.fn = fn  # mirror Prefect's `.fn` so callers can run the undecorated function
             return fn
         if dargs and callable(dargs[0]):
-            return dargs[0]
+            return decorator(dargs[0])
         return decorator
 
     def task(*dargs, **dkwargs):
         def decorator(fn):
+            fn.fn = fn  # mirror Prefect's `.fn` so callers can run the undecorated function
             return fn
         if dargs and callable(dargs[0]):
-            return dargs[0]
+            return decorator(dargs[0])
         return decorator
 
     def get_run_logger():
