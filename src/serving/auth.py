@@ -25,6 +25,12 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from src.governance.rbac import (
+    ROLE_PERMISSIONS,
+    get_permissions_for_role,
+    has_permission,
+    resolve_user_role,
+)
 from src.serving.audit_store import audit_store
 from src.serving.logger import logger
 
@@ -46,31 +52,24 @@ GITHUB_USER_ORGS_URL = "https://api.github.com/user/orgs"
 
 ROLE_HIERARCHY: Dict[str, int] = {
     "viewer": 1,
+    "data_scientist": 1,
+    "ml_engineer": 2,
+    "ml_platform_engineer": 2,
+    "model_owner": 2,
+    "model_reviewer": 2,
     "auditor": 2,
     "operator": 2,  # Legacy alias retained for existing automation/tests
+    "governance_officer": 3,
+    "security_admin": 3,
+    "deployment_approver": 3,
     "approver": 3,
+    "platform_admin": 4,
 }
 
 
 def role_permissions(role: Optional[str]) -> Dict[str, bool]:
     """Return fine-grained capability flags for an authenticated RBAC role."""
-    level = ROLE_HIERARCHY.get((role or "").lower(), 0)
-    is_viewer = level >= 1
-    is_auditor = level >= 2
-    is_approver = level >= 3
-    return {
-        "use_model": is_viewer,
-        "view_observability": is_viewer,
-        "view_drift": is_viewer,
-        "run_drift_lab": is_auditor,
-        "view_audit": is_auditor,
-        "view_access_logs": is_auditor,
-        "export_reports": is_auditor,
-        "approve_models": is_approver,
-        "reject_models": is_approver,
-        "rollback_models": is_approver,
-        "manage_serving": is_approver,
-    }
+    return get_permissions_for_role(role)
 
 # Process-local fallback secret used ONLY when AUTH_JWT_SECRET is unset outside strict prod.
 _EPHEMERAL_SECRET = secrets.token_urlsafe(32)
@@ -395,12 +394,14 @@ def try_get_authenticated_user(request: Request) -> Optional[AuthUser]:
         return None
     if from_cookie:
         _enforce_same_origin_for_cookie_mutation(request)
+    login = str(claims.get("login", ""))
+    effective_role = resolve_user_role(f"@{login}" if login else "", str(claims.get("role", "viewer")))
     return AuthUser(
         sub=str(claims.get("sub", "")),
-        login=str(claims.get("login", "")),
+        login=login,
         name=str(claims.get("name", "")),
         avatar_url=str(claims.get("avatar_url", "")),
-        role=str(claims.get("role", "viewer")),
+        role=effective_role,
         jti=str(claims.get("jti", "")),
     )
 
@@ -417,12 +418,14 @@ def get_current_user(request: Request) -> AuthUser:
         raise HTTPException(status_code=401, detail=f"Invalid or expired session: {exc}") from exc
     if from_cookie:
         _enforce_same_origin_for_cookie_mutation(request)
+    login = str(claims.get("login", ""))
+    effective_role = resolve_user_role(f"@{login}" if login else "", str(claims.get("role", "viewer")))
     return AuthUser(
         sub=str(claims.get("sub", "")),
-        login=str(claims.get("login", "")),
+        login=login,
         name=str(claims.get("name", "")),
         avatar_url=str(claims.get("avatar_url", "")),
-        role=str(claims.get("role", "viewer")),
+        role=effective_role,
         jti=str(claims.get("jti", "")),
     )
 
@@ -503,6 +506,52 @@ def require_role_or_api_key(min_role: str) -> Callable[[Request], Optional[AuthU
         if configured_key and request.headers.get("X-API-Key") == configured_key:
             return None
         return role_dep(request)
+
+    return _dependency
+
+
+def require_permission(
+    permission: str,
+    resource_type: Optional[str] = None,
+    resource_id_param: Optional[str] = None,
+) -> Callable[[Request], Optional[AuthUser]]:
+    """FastAPI dependency enforcing a fine-grained governance permission (with resource-level overrides)."""
+
+    def _dependency(request: Request) -> Optional[AuthUser]:
+        settings = get_auth_settings()
+        token, _ = _extract_bearer_or_cookie(request)
+        if not settings.auth_required and not token:
+            return None
+
+        if settings.auth_required and not settings.github_configured and not token:
+            raise HTTPException(
+                status_code=503,
+                detail="Authentication is required, but GitHub OAuth credentials are not configured.",
+            )
+
+        user = get_current_user(request)
+        res_id = request.path_params.get(resource_id_param) if resource_id_param else None
+        if not has_permission(
+            user.role,
+            permission,
+            user_handle=user.handle,
+            resource_type=resource_type,
+            resource_id=res_id,
+        ):
+            audit_store.record_audit_event(
+                category="auth",
+                action="permission_denied",
+                actor=user.handle,
+                role=user.role,
+                outcome="forbidden",
+                target=request.url.path,
+                details={"required_permission": permission, "resource_id": res_id},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail=f"Forbidden: permission '{permission}' required (signed in as @{user.login}, role '{user.role}').",
+            )
+        return user
 
     return _dependency
 

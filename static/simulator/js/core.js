@@ -277,6 +277,7 @@
     {
       label: "Governance & Control",
       items: [
+        { id: "governance", label: "Governance", path: "/app/governance", perm: "view_governance", icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>' },
         { id: "audit", label: "Audit & Access", path: "/app/audit", perm: "view_audit", icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13z"/>' },
         { id: "approvals", label: "Approvals & Rollback", path: "/app/approvals", perm: "approve_models", icon: '<path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/>', badgeId: "nav-pending-badge" },
       ],
@@ -291,6 +292,7 @@
     drift: { group: "Operations & Monitoring", title: "Drift Monitoring" },
     audit: { group: "Governance & Control", title: "Audit & Access Monitoring" },
     approvals: { group: "Governance & Control", title: "Approvals & Rollback" },
+    governance: { group: "Governance & Control", title: "MLOps Governance" },
   };
 
   const PAGES = {};
@@ -313,6 +315,19 @@
         reject_models: true,
         rollback_models: true,
         manage_serving: true,
+        view_governance: true,
+        train_models: true,
+        register_models: true,
+        manage_model_cards: true,
+        review_models: true,
+        assess_risk: true,
+        manage_policies: true,
+        manage_raci: true,
+        manage_incidents: true,
+        deploy_models: true,
+        manage_users: true,
+        manage_permissions: true,
+        verify_audit: true,
       },
     },
     services: new Map(),

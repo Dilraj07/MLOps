@@ -91,6 +91,21 @@ class AuditAndAccessStore:
         with self._lock:
             self._audit_mem.append(record)
             self._append_jsonl(_audit_log_file(), record)
+        try:
+            from src.governance.audit import record_audit_event as _gov_record_audit
+            _gov_record_audit(
+                category=category,
+                action=action,
+                actor=actor or "anonymous",
+                actor_role=role or "none",
+                resource_type=category,
+                resource_id=target or "",
+                model_id=target if category in {"registry", "governance", "model"} else None,
+                outcome=outcome,
+                details=details or {},
+            )
+        except Exception:
+            pass
         return record
 
     def record_access_event(

@@ -37,6 +37,7 @@ from src.serving.auth import (
     try_get_authenticated_user,
 )
 from src.serving.demo_routes import build_demo_router
+from src.serving.governance_routes import build_governance_router
 from src.serving.logger import LOG_FILE, logger
 from src.serving.model_intelligence_routes import build_model_intelligence_router
 from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
@@ -65,6 +66,19 @@ def record_drift_incident(record: Dict[str, Any]):
         os.makedirs(os.path.dirname(os.path.abspath(INCIDENTS_LOG_FILE)), exist_ok=True)
         with open(INCIDENTS_LOG_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
+        try:
+            from src.governance.service import create_incident
+            create_incident(
+                incident_type="drift",
+                severity=str(record.get("severity", "high")),
+                title=f"Drift detected on {record.get('dataset_name', 'telemetry')}",
+                description=f"Drifted features: {', '.join(record.get('drifted_features', [])) or 'unspecified'}",
+                model_id=str(_active_model_info.get("model_id") or "") or None,
+                actor=str(record.get("source", "monitor")),
+                actor_role="system",
+            )
+        except Exception:
+            pass
     except Exception as e:
         logger.warning(f"Could not persist drift incident to {INCIDENTS_LOG_FILE}: {e}")
 
@@ -357,6 +371,11 @@ async def lifespan(app: FastAPI):
     """Lifespan context manager replacing deprecated @app.on_event handlers."""
     global _startup_time
     _startup_time = time.time()
+    try:
+        from src.governance.service import bootstrap_governance
+        bootstrap_governance()
+    except Exception as e:
+        logger.warning(f"Governance bootstrap warning: {e}")
     try:
         load_model()
         logger.info(
@@ -1745,6 +1764,19 @@ PAGE_MIN_ROLE: Dict[str, str] = {
     "drift": "viewer",
     "audit": "auditor",
     "approvals": "approver",
+    "governance": "viewer",
+    "gov_overview": "viewer",
+    "gov_models": "viewer",
+    "gov_audit": "auditor",
+    "gov_lineage": "viewer",
+    "gov_rbac": "viewer",
+    "gov_raci": "viewer",
+    "gov_policies": "viewer",
+    "gov_approvals": "viewer",
+    "gov_risks": "viewer",
+    "gov_cards": "viewer",
+    "gov_violations": "viewer",
+    "gov_incidents": "viewer",
 }
 
 
@@ -1788,6 +1820,7 @@ def _demo_get_model():
 app.include_router(build_auth_router())
 app.include_router(build_demo_router(_demo_get_model, lambda: _active_model_info))
 app.include_router(build_model_intelligence_router())
+app.include_router(build_governance_router())
 
 
 STATIC_DIR = os.getenv("STATIC_DIR", "static")
