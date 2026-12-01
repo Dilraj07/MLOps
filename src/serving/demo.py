@@ -464,6 +464,74 @@ def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Opt
     }
 
 
+# ── Versions (dashboard chapter 05) ────────────────────────────────────────────
+
+GATE_KPIS = ("cost_total", "daily_peak_average", "discomfort_cold", "discomfort_hot", "unserved_energy")
+
+
+def list_versions(models_dir: str = "models",
+                  registry_file: Optional[str] = None) -> Dict[str, Any]:
+    """Read every ``generalist_<tag>_s<seed>_eval.json`` and the registry's Production entry.
+
+    Only measured values are returned; nothing is recomputed or estimated.
+
+    Args:
+        models_dir: Folder holding the evaluation JSON files.
+        registry_file: Registry JSON path (defaults to ``REGISTRY_FILE`` or models/registry_state.json).
+
+    Returns:
+        Dict with ``versions`` (newest tag first, then seed), ``production`` and ``registry`` counts.
+    """
+    import glob
+    import json
+    import re
+
+    registry_file = registry_file or os.environ.get("REGISTRY_FILE", "models/registry_state.json")
+    production: Optional[Dict[str, Any]] = None
+    history_len, candidates_len = 0, 0
+    if os.path.exists(registry_file):
+        with open(registry_file, encoding="utf-8") as fh:
+            state = json.load(fh)
+        production = state.get("production")
+        history_len = len(state.get("history", []))
+        candidates_len = len(state.get("candidates", []))
+    prod_id = (production or {}).get("model_id")
+
+    rows: List[Dict[str, Any]] = []
+    for path in glob.glob(os.path.join(models_dir, "generalist_*_s*_eval.json")):
+        m = re.search(r"generalist_(\w+?)_s(\d+)_eval\.json$", os.path.basename(path))
+        if not m:
+            continue
+        with open(path, encoding="utf-8") as fh:
+            ev = json.load(fh)
+        model_id = f"generalist_{m.group(1)}_s{m.group(2)}"
+        per_asset = {}
+        for fam, v in (ev.get("kpis", {}).get("per_asset") or {}).items():
+            per_asset[fam] = {
+                "cost_ratio": round(v["cost_policy"] / v["cost_reference"], 4) if v.get("cost_reference") else None,
+                "peak_ratio": round(v["peak_policy_kw"] / v["peak_reference_kw"], 4) if v.get("peak_reference_kw") else None,
+            }
+        rows.append({
+            "model_id": model_id,
+            "tag": m.group(1),
+            "seed": int(m.group(2)),
+            "steps": ev.get("steps"),
+            "sac": ev.get("sac") or {"buffer_size": 10000, "batch_size": 64, "learning_starts": 100},
+            "gate_decision": ev.get("gate_decision"),
+            "violations": ev.get("violations", []),
+            "kpis": {k: ev.get("kpis", {}).get(k) for k in GATE_KPIS},
+            "per_asset": per_asset,
+            "weights_present": os.path.exists(os.path.join(models_dir, f"{model_id}.zip")),
+            "is_production": model_id == prod_id,
+        })
+    rows.sort(key=lambda r: (r["tag"], -r["seed"]), reverse=True)
+    return {
+        "versions": rows,
+        "production": production,
+        "registry": {"history_entries": history_len, "staged_candidates": candidates_len},
+    }
+
+
 # ── Safety projection probe (Idea B chaos panel) ───────────────────────────────
 
 def project_storage_action(descriptor: AssetDescriptor, soc: float, requested_action: float) -> Dict[str, Any]:

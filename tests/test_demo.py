@@ -112,3 +112,29 @@ def test_demo_routes(monkeypatch):
 
     # Presentation traffic must not enter the live drift-monitor buffer.
     assert api._live_drift_monitor.get_status()["total_inferences_recorded"] == drift_before
+
+
+def test_versions_lists_measured_evals_and_production(tmp_path):
+    """/demo/versions reports only what the eval files and registry contain."""
+    import json
+
+    (tmp_path / "generalist_v3_s44_eval.json").write_text(json.dumps({
+        "seed": 44, "steps": 200000, "gate_decision": "PASS", "violations": [],
+        "kpis": {"cost_total": 0.834, "daily_peak_average": 1.03, "discomfort_cold": 0.0,
+                 "discomfort_hot": 0.0, "unserved_energy": 0.0,
+                 "per_asset": {"electrical_storage": {"cost_policy": 9.0, "cost_reference": 10.0,
+                                                      "peak_policy_kw": 4.0, "peak_reference_kw": 4.0}}},
+    }), encoding="utf-8")
+    reg = tmp_path / "reg.json"
+    reg.write_text(json.dumps({"production": {"model_id": "generalist_v3_s44"}, "history": [{}], "candidates": []}),
+                   encoding="utf-8")
+
+    out = demo.list_versions(models_dir=str(tmp_path), registry_file=str(reg))
+    assert len(out["versions"]) == 1
+    v = out["versions"][0]
+    assert v["is_production"] is True and v["tag"] == "v3" and v["seed"] == 44
+    assert v["kpis"]["cost_total"] == 0.834
+    assert v["per_asset"]["electrical_storage"]["cost_ratio"] == 0.9
+    assert v["weights_present"] is False
+    assert out["registry"] == {"history_entries": 1, "staged_candidates": 0}
+    assert client.get("/demo/versions").status_code == 200

@@ -103,6 +103,11 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         result["model"] = _model_block(policy)
         return result
 
+    @router.get("/versions")
+    async def versions() -> Dict[str, Any]:
+        """List trained generalist seeds with their measured KPIs, plus the registry's Production entry."""
+        return demo.list_versions()
+
     @router.post("/safety/project")
     async def project(req: ProjectionRequest) -> Dict[str, Any]:
         """Show how the output bound and SOC feasibility projection handle a raw action."""

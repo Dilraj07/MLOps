@@ -480,14 +480,15 @@
       const a = Math.PI * (1 - v);
       return [cx + r * Math.cos(a), cy - r * Math.sin(a)];
     };
-    const arc = (a, b, color) => {
+    const arc = (a, b, opacity) => {
       const [x0, y0] = pt(a, R), [x1, y1] = pt(b, R);
-      el("path", { d: `M${x0},${y0} A${R},${R} 0 0 1 ${x1},${y1}`, stroke: color, "stroke-width": 14, fill: "none", opacity: 0.85 }, svg);
+      el("path", { d: `M${x0},${y0} A${R},${R} 0 0 1 ${x1},${y1}`, stroke: "var(--ink)", "stroke-width": 10, fill: "none", opacity }, svg);
     };
-    arc(0, 0.4, "var(--bad)");
-    arc(0.4, 0.55, "var(--warn)");
-    arc(0.55, 0.75, "var(--accent)");
-    arc(0.75, 1, "var(--good)");
+    // Verdict bands: rejected < 0.40 < few-shot < 0.55 < adapter < 0.75 < direct
+    arc(0, 0.395, 0.12);
+    arc(0.405, 0.545, 0.3);
+    arc(0.555, 0.745, 0.55);
+    arc(0.755, 1, 0.95);
     const [nx, ny] = pt(Math.max(0, Math.min(1, score)), R - 22);
     el("line", { x1: cx, y1: cy, x2: nx, y2: ny, stroke: "var(--text)", "stroke-width": 3, "stroke-linecap": "round" }, svg);
     el("circle", { cx, cy, r: 5, fill: "var(--text)" }, svg);
@@ -552,7 +553,7 @@
 
   $("projectBtn").addEventListener("click", () => withBusy($("projectBtn"), async () => {
     const r = await post("/demo/safety/project", { soc: Number($("pSoc").value) / 100, requested_action: Number($("pAct").value) });
-    const stage = (name, val, hit) => `<div class="stage ${hit ? "hit" : ""}"><span>${name}</span><span class="s-val">${val}</span></div>`;
+    const stage = (name, val, hit) => `<div class="stage-row ${hit ? "hit" : ""}"><span>${name}</span><span class="s-val">${val}</span></div>`;
     $("pipeline").innerHTML =
       stage("Raw controller output", `${r.raw_action >= 0 ? "+" : ""}${fmt(r.raw_action, 2)}`, false) +
       stage(r.output_bound_engaged ? "Output bound [-1, 1]: clamped" : "Output bound [-1, 1]: ok", `${fmt(r.bounded_action, 2)} = ${fmt(r.requested_kw, 2)} kW`, r.output_bound_engaged) +
@@ -687,6 +688,8 @@
     try {
       await loadScenarios();
       await runReplay();
+      await loadAssets();
+      await loadFeeder();
     } catch (e) {
       toast(`Could not reach the serving API: ${e.message}`);
     }
