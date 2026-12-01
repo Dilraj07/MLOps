@@ -1,5 +1,5 @@
 /*
- * EnergyRL ControlOps Core: Router, Auth/RBAC State, API Client, SVG Chart Engine, Modals.
+ * EnergyRL Core: Router, Auth/RBAC State, API Client, SVG Chart Engine, Modals.
  */
 (() => {
   "use strict";
