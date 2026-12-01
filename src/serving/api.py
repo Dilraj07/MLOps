@@ -454,7 +454,7 @@ async def combined_logging_and_security_middleware(request: Request, call_next):
         ]
         # The app pages and static assets carry no sensitive data; /demo/* and API endpoints stay protected.
         is_public_asset = (
-            request.url.path in {"/", "/sim", "/app"}
+            request.url.path in {"/", "/sim", "/app", "/present"}
             or request.url.path.startswith("/app/")
             or request.url.path.startswith("/static/")
         )
@@ -1883,6 +1883,15 @@ async def app_overview_page(request: Request) -> Response:
 async def app_subpage(page_name: str, request: Request) -> Response:
     """Serve a named application page with direct-URL RBAC enforcement."""
     return _serve_app_page(request, page_name.strip().lower())
+
+
+@app.get("/present")
+async def present_page() -> FileResponse:
+    """Serve the dedicated presentation simulator combining Ideas A, B, and C."""
+    present_file = os.path.join(STATIC_DIR, "present", "index.html")
+    if not os.path.isfile(present_file):
+        raise HTTPException(status_code=404, detail=f"Presentation page not found at {present_file}")
+    return FileResponse(present_file, media_type="text/html")
 
 
 @app.get("/sim")

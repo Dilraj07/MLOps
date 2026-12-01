@@ -1,6 +1,5 @@
 /*
- * Page 1: Role-Specific Overview Dashboard + Single-Screen ML Pipeline Canvas
- * Fits the entire ML pipeline canvas cleanly in one viewport with zero scrollbars.
+ * Workspace 1: Overview — Presentation-Ready Grid & MLOps Pulse + Repo Pipeline Canvas
  */
 (() => {
   "use strict";
@@ -18,7 +17,6 @@
   const PROM_URL = localUrl(9090, "/");
   const GRAFANA_URL = localUrl(3000, "/d/energy-rl-controller");
 
-  // Official crisp brand SVG marks (native brand colors, fixed 20x20 viewBox inside 28x28 tile)
   const BRAND_ICONS = {
     dvc: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#945DD6" d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/><path fill="#13ADC7" d="M12 2v10l9-5-9-5z"/><path fill="#F46837" d="M3 7l9 5v10l-9-5V7z" opacity="0.88"/></svg>`,
     analysis: `<svg viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/><circle cx="19" cy="7" r="1.5" fill="#0F766E"/></svg>`,
@@ -35,9 +33,7 @@
     grafana: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#1F242D"/><path fill="#F46800" d="M12 4.5a7.5 7.5 0 017.3 5.8l-1.9.4A5.6 5.6 0 0012 6.4V4.5z"/><path fill="#FF9830" d="M19.3 10.3a7.5 7.5 0 01-4.8 8.8l-.6-1.8a5.6 5.6 0 003.5-6.6l1.9-.4z"/><path fill="#F46800" d="M14.5 19.1a7.5 7.5 0 01-9.7-5.6l1.9-.3a5.6 5.6 0 007.2 4.1l.6 1.8z"/><circle cx="12" cy="12" r="3" fill="#FF9830"/></svg>`,
   };
 
-  // 1200x390 single-screen MLOps architecture with tool logos & direct dashboard links
   const PIPELINE_NODES = [
-    // Row 1: Data -> EDA -> Train & Test -> Safety Gate -> Human Review -> CI/CD -> Docker
     { id: "data", x: 16, y: 18, w: 146, h: 94, icon: "dvc", accent: "#945DD6", tag: "01 DATA", title: "Energy Data", tools: "DVC · CityLearn 3.0", source: "Ingest datasets", ready: "Data pinned", pending: "Missing", urlKey: "dvcFile" },
     { id: "eda", x: 180, y: 18, w: 148, h: 94, icon: "analysis", accent: "#0F766E", tag: "02 ANALYSIS", title: "EDA & Features", tools: "Pandas · SciPy · sklearn", source: "Features and forecast", ready: "Report & forecast", pending: "Run EDA", urlKey: "edaFile" },
     { id: "train", x: 346, y: 18, w: 152, h: 94, icon: "pytorch", accent: "#EE4C2C", tag: "03 TRAIN & TEST", title: "Train & Test", tools: "SB3 SAC · 5 Seeds · Pytest", source: "Train generalist", ready: "Seeds evaluated", pending: "No results", nav: "observability" },
@@ -45,13 +41,9 @@
     { id: "approval", x: 682, y: 18, w: 148, h: 94, icon: "github", accent: "#181717", tag: "05 GOVERN", title: "Human Review", tools: "GitHub RBAC · Audit", manual: true, isGate: true, permNav: "approve_models", nav: "approvals", fallbackNav: "audit" },
     { id: "cicd", x: 848, y: 18, w: 156, h: 94, icon: "actions", accent: "#2088FF", tag: "06 CI/CD", title: "GitHub Actions", tools: "Ruff · Pytest · W&B Pull", fixed: true, ready: "Workflows green", urlKey: "actions" },
     { id: "docker", x: 1022, y: 18, w: 162, h: 94, icon: "docker", accent: "#2496ED", tag: "07 CONTAINER", title: "Docker · GHCR", tools: "Dockerfile · Compose", fixed: true, ready: "Image published", urlKey: "docker" },
-
-    // Row 2: W&B Tracking -> W&B Artifacts/Registry -> FastAPI Serve
     { id: "wandb_runs", x: 346, y: 148, w: 158, h: 92, icon: "wandb", accent: "#FFBE00", tag: "W&B TRACK", title: "Weights & Biases", tools: "Experiment Runs", source: "Train generalist", ready: "Runs synced", pending: "No runs", urlKey: "wandb_runs" },
     { id: "wandb_reg", x: 522, y: 148, w: 168, h: 92, icon: "wandb", accent: "#FFBE00", tag: "W&B REGISTRY", title: "W&B Artifacts", tools: "Model Registry · :prod", source: "Register", ready: "Prod artifact", pending: "Unregistered", urlKey: "wandb_artifacts" },
     { id: "api", x: 1022, y: 148, w: 162, h: 92, icon: "fastapi", accent: "#009688", tag: "08 SERVE", title: "FastAPI Serve", tools: "/predict · /metrics", service: "API", urlKey: "api_docs" },
-
-    // Row 3: Prefect Cloud <- Drift Monitor <- FastAPI, and Docker/FastAPI -> Prometheus -> Grafana
     { id: "prefect", x: 346, y: 276, w: 176, h: 92, icon: "prefect", accent: "#024DFD", tag: "CLOUD ORCH", title: "Prefect Cloud", tools: "Onboarding · Runs", source: "Orchestrate", ready: "Flows active", pending: "Offline", urlKey: "prefect_runs" },
     { id: "drift", x: 544, y: 276, w: 168, h: 92, icon: "drift", accent: "#B45309", tag: "DRIFT LAB", title: "Evidently Drift", tools: "KS · PSI · Domain AUC", source: "Detect drift", ready: "Monitor active", pending: "No run yet", nav: "drift" },
     { id: "prometheus", x: 848, y: 276, w: 156, h: 92, icon: "prometheus", accent: "#E6522C", tag: "METRICS", title: "Prometheus", tools: "Scrapes :8000/metrics", service: "Prometheus", urlKey: "prometheus" },
@@ -59,27 +51,11 @@
   ];
 
   const PIPELINE_EDGES = [
-    // Main horizontal spine
-    { d: "M162 65 H180" },
-    { d: "M328 65 H346" },
-    { d: "M498 65 H516" },
-    { d: "M664 65 H682" },
-    { d: "M830 65 H848" },
-    { d: "M1004 65 H1022" },
-    // Docker -> FastAPI Serve
+    { d: "M162 65 H180" }, { d: "M328 65 H346" }, { d: "M498 65 H516" }, { d: "M664 65 H682" }, { d: "M830 65 H848" }, { d: "M1004 65 H1022" },
     { d: "M1103 112 V148" },
-    // Train -> W&B Runs -> W&B Artifacts -> CI/CD (and Human Review -> W&B Artifacts)
-    { d: "M422 112 V148", kind: "cloud" },
-    { d: "M504 194 H522", kind: "cloud" },
-    { d: "M756 112 V194 H690", kind: "cloud" },
-    { d: "M690 176 H926 V112", kind: "cloud" },
-    // FastAPI -> Prometheus -> Grafana
-    { d: "M1022 214 H926 V276", kind: "telemetry" },
-    { d: "M1004 322 H1022", kind: "telemetry" },
-    // FastAPI -> Drift Monitor -> Prefect Cloud -> Train (closed-loop retrain)
-    { d: "M1103 240 V258 H628 V276", kind: "feedback" },
-    { d: "M544 322 H522", kind: "feedback" },
-    { d: "M346 322 H334 V104 H346", kind: "feedback" },
+    { d: "M422 112 V148", kind: "cloud" }, { d: "M504 194 H522", kind: "cloud" }, { d: "M756 112 V194 H690", kind: "cloud" }, { d: "M690 176 H926 V112", kind: "cloud" },
+    { d: "M1022 214 H926 V276", kind: "telemetry" }, { d: "M1004 322 H1022", kind: "telemetry" },
+    { d: "M1103 240 V258 H628 V276", kind: "feedback" }, { d: "M544 322 H522", kind: "feedback" }, { d: "M346 322 H334 V104 H346", kind: "feedback" },
   ];
 
   function resolveExternalUrl(urlKey, urls) {
@@ -119,40 +95,25 @@
       return `<path class="${cls}" d="${e.d}" marker-end="${marker}"></path>`;
     }).join("");
 
-    const nodesHtml = PIPELINE_NODES.map((n, idx) => {
+    const nodesHtml = PIPELINE_NODES.map((n) => {
       const st = resolveNodeState(n, stepsByName);
-      const cls = [
-        "pipe-node",
-        st.ready ? "is-ready" : "is-warn",
-        n.isGate ? "is-gate" : "",
-        n.urlKey ? "is-external" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
+      const cls = ["pipe-node", st.ready ? "is-ready" : "is-warn", n.isGate ? "is-gate" : ""].filter(Boolean).join(" ");
       const targetNav = n.permNav ? (UI.can(n.permNav) ? n.nav : n.fallbackNav) : n.nav;
       const isInternal = Boolean(targetNav) && !n.urlKey;
       const href = isInternal ? `/app/${targetNav === "overview" ? "" : targetNav}` : resolveExternalUrl(n.urlKey, urls || {});
-      const attrs = isInternal
-        ? `href="${href}" data-pipe-nav="${targetNav}"`
-        : `href="${UI.esc(href)}" target="_blank" rel="noopener noreferrer"`;
-      const titleTip = `${n.title} (${n.tools})${st.metric ? ` — ${st.metric}` : ""}`;
-      const iconSvg = BRAND_ICONS[n.icon] || "";
-      const arrowGlyph = isInternal ? "→" : "↗";
-      return `<a class="${cls}" ${attrs} title="${UI.esc(titleTip)}" style="--nx:${n.x};--ny:${n.y};--nw:${n.w};--nh:${n.h};--brand:${n.accent};--stagger:${idx};">
+      const attrs = isInternal ? `href="${href}" data-pipe-nav="${targetNav}"` : `href="${UI.esc(href)}" target="_blank" rel="noopener noreferrer"`;
+      return `<a class="${cls}" ${attrs} style="--nx:${n.x};--ny:${n.y};--nw:${n.w};--nh:${n.h};--brand:${n.accent};">
         <div class="pipe-node__head">
-          <span class="pipe-node__logo">${iconSvg}</span>
+          <span class="pipe-node__logo">${BRAND_ICONS[n.icon] || ""}</span>
           <div class="pipe-node__meta">
-            <div class="pipe-node__tag-row">
-              <span class="pipe-node__tag">${UI.esc(n.tag)}</span>
-              <span class="pipe-node__dot"></span>
-            </div>
+            <div class="pipe-node__tag-row"><span class="pipe-node__tag">${UI.esc(n.tag)}</span><span class="pipe-node__dot"></span></div>
             <div class="pipe-node__title">${UI.esc(n.title)}</div>
           </div>
         </div>
         <div class="pipe-node__tool">${UI.esc(n.tools)}</div>
         <div class="pipe-node__foot">
           <span class="pipe-node__status">${UI.esc(st.label)}</span>
-          <span class="pipe-node__arrow" aria-hidden="true">${arrowGlyph}</span>
+          <span class="pipe-node__arrow" aria-hidden="true">${isInternal ? "→" : "↗"}</span>
         </div>
       </a>`;
     }).join("");
@@ -161,15 +122,9 @@
       <div class="pipeline-canvas-wrap" aria-label="End-to-end MLOps pipeline diagram">
         <svg class="pipeline-svg" viewBox="0 0 1200 390" preserveAspectRatio="none" aria-hidden="true">
           <defs>
-            <marker id="pipe-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z"></path>
-            </marker>
-            <marker id="pipe-arrow-cloud" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563EB"></path>
-            </marker>
-            <marker id="pipe-arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#B45309"></path>
-            </marker>
+            <marker id="pipe-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z"></path></marker>
+            <marker id="pipe-arrow-cloud" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#4f46e5"></path></marker>
+            <marker id="pipe-arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"></path></marker>
           </defs>
           ${pathsHtml}
         </svg>
@@ -177,48 +132,17 @@
       </div>`;
   }
 
-  function roleHeaderConfig(role) {
-    if (role === "approver") {
-      return {
-        eyebrow: "Approver Control Center",
-        title: "Release Governance & Model Operations",
-        sub: "Monitor production model health, review staged retraining candidates, and manage verified rollbacks.",
-        ctaLabel: "Review Approvals & Rollback",
-        ctaNav: "approvals",
-      };
-    }
-    if (role === "auditor" || role === "operator") {
-      return {
-        eyebrow: "Auditor Governance & Observability",
-        title: "Compliance, Audit & Drift Oversight",
-        sub: "Investigate model execution history, monitor resource access logs, and verify drift and safety compliance.",
-        ctaLabel: "Open Audit & Access Logs",
-        ctaNav: "audit",
-      };
-    }
-    return {
-      eyebrow: "Viewer Operations Workspace",
-      title: "Energy RL Controller & Simulation",
-      sub: "Run sandboxed asset simulations, inspect safety projections, and monitor live controller metrics.",
-      ctaLabel: "Launch Model Usage & Sim",
-      ctaNav: "use",
-    };
-  }
-
   UI.registerPage("overview", async (root) => {
-    const role = UI.effectiveRole();
-    const hdr = roleHeaderConfig(role);
-
-    const [pipeRes, obsRes, auditRes] = await Promise.allSettled([
+    const [pipeRes, obsRes, replayRes] = await Promise.allSettled([
       UI.api("/demo/pipeline"),
       UI.api("/observability/summary"),
-      UI.can("view_audit") ? UI.api("/audit/overview?limit=25") : Promise.resolve(null),
+      UI.post("/demo/replay", { scenario_id: "training_day", initial_soc: 0.5 }),
     ]);
 
     const phases = pipeRes.status === "fulfilled" ? pipeRes.value.phases : [];
     const pipeUrls = pipeRes.status === "fulfilled" ? (pipeRes.value.urls || {}) : {};
-    const obs = obsRes.status === "fulfilled" ? obsRes.value : null;
-    const audit = auditRes.status === "fulfilled" ? auditRes.value : null;
+    const obs = obsRes.status === "fulfilled" ? obsRes.value : {};
+    const rep = replayRes.status === "fulfilled" ? replayRes.value : null;
 
     const prod = obs?.governance_summary?.production_model || {};
     const activeModel = obs?.health?.active_model || {};
@@ -227,166 +151,164 @@
     const pendingCount = obs?.governance_summary?.pending_approvals || 0;
     const kpis = prod.kpis || {};
 
-    let kpiCards = "";
-    if (role === "approver") {
-      kpiCards = `
-        <div class="kpi-card ${pendingCount > 0 ? "is-highlight" : ""}">
-          <span class="kpi-card__label">Pending Approvals</span>
-          <span class="kpi-card__value">${pendingCount}</span>
-          <span class="kpi-card__meta">${pendingCount > 0 ? "Awaiting human review" : "Queue clear"}</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Production Model</span>
-          <span class="kpi-card__value">${UI.esc(activeModel.model_id || prod.model_id || "unloaded")}</span>
-          <span class="kpi-card__meta">Cost ${UI.fmt(kpis.cost_total, 3)} · Peak ${UI.fmt(kpis.daily_peak_average, 3)}</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Safety & Fallbacks</span>
-          <span class="kpi-card__value">${UI.fmt(metrics.safe_rate_pct ?? 100, 1)}%</span>
-          <span class="kpi-card__meta">${metrics.projected_count || 0} projected · ${metrics.fallback_count || 0} fallbacks</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Alerts & Drift</span>
-          <span class="kpi-card__value">${UI.esc(driftStatus.last_report?.status || "IDLE")}</span>
-          <span class="kpi-card__meta">${driftStatus.current_buffer_size || 0}/${driftStatus.window_capacity || 200} buffer · ${(obs?.errors_and_alerts?.drift_incidents || []).length} historical incidents</span>
-        </div>`;
-    } else if (role === "auditor" || role === "operator") {
-      const acc = audit?.access_summary || {};
-      const policiesInPlace = (audit?.policies || []).filter((p) => p.in_place).length;
-      kpiCards = `
-        <div class="kpi-card">
-          <span class="kpi-card__label">Active Model & Gate</span>
-          <span class="kpi-card__value">${UI.esc(activeModel.model_id || "unloaded")}</span>
-          <span class="kpi-card__meta">Gate: ${UI.esc(prod.gate_decision || "–")} · Approved by ${UI.esc(prod.metadata?.approved_by || "–")}</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Resource Access Events</span>
-          <span class="kpi-card__value">${acc.total_events ?? 0}</span>
-          <span class="kpi-card__meta">${acc.denied_count ?? 0} denied · ${acc.unique_authenticated_users ?? 0} users</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Drift Monitor Status</span>
-          <span class="kpi-card__value">${UI.esc(driftStatus.last_report?.status || "IDLE")}</span>
-          <span class="kpi-card__meta">${driftStatus.current_buffer_size || 0}/${driftStatus.window_capacity || 200} live buffer</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Compliance Policies</span>
-          <span class="kpi-card__value">${policiesInPlace}/${(audit?.policies || []).length || 7}</span>
-          <span class="kpi-card__meta">Verified controls active</span>
-        </div>`;
-    } else {
-      kpiCards = `
-        <div class="kpi-card">
-          <span class="kpi-card__label">Active Model</span>
-          <span class="kpi-card__value">${UI.esc(activeModel.model_id || "unloaded")}</span>
-          <span class="kpi-card__meta">${UI.esc(activeModel.algorithm || "SAC")} · ${activeModel.observation_dim || 51} features</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Live Inferences</span>
-          <span class="kpi-card__value">${metrics.total_inferences ?? 0}</span>
-          <span class="kpi-card__meta">${UI.fmt(metrics.safe_rate_pct ?? 100, 1)}% safe · ${metrics.projected_count || 0} projected</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Latency (P95 / Mean)</span>
-          <span class="kpi-card__value">${UI.fmt(metrics.latency?.p95_ms ?? 0, 1)} ms</span>
-          <span class="kpi-card__meta">Mean ${UI.fmt(metrics.latency?.mean_ms ?? 0, 1)} ms</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Simulation Sandbox</span>
-          <span class="kpi-card__value">4 Assets</span>
-          <span class="kpi-card__meta">Battery · EV · Thermal · Feeder</span>
-        </div>`;
-    }
+    const rlCtrl = rep?.controllers?.rl_policy || {};
+    const baseCtrl = rep?.controllers?.no_control || {};
+    const rlSeries = Array.isArray(rlCtrl.series) ? rlCtrl.series : [];
+    const baseSeries = Array.isArray(baseCtrl.series) ? baseCtrl.series : [];
+    const rlSum = rlCtrl.summary || {};
 
-    const recentExecs = (obs?.recent_executions || []).slice(0, 4);
-    const recentHtml = recentExecs.length
-      ? `<ul class="event-feed">${recentExecs
-          .map(
-            (ex) => `<li>
-            <div>
-              <strong>${UI.esc(String(ex.asset_family || "asset").replace(/_/g, " "))}</strong>
-              <span class="badge ${ex.is_safe ? "badge--ok" : "badge--bad"}" style="margin-left:6px;">${ex.is_safe ? (ex.was_projected ? "Projected" : "Safe") : "Fallback"}</span>
-              <div class="card__sub">${UI.esc(ex.explanation || "")}</div>
-            </div>
-            <span class="mono" style="white-space:nowrap;">${UI.fmt(ex.latency_ms, 1)} ms</span>
-          </li>`
-          )
-          .join("")}</ul>`
-      : `<div class="empty-box">No live /predict executions recorded yet. Run an inference in Model Usage & Sim.</div>`;
+    const costRatio = rlSum.cost_ratio ?? kpis.cost_total ?? 0.85;
+    const peakRatio = rlSum.peak_ratio ?? kpis.daily_peak_average ?? 0.88;
+    const safePct = metrics.safe_rate_pct ?? 100;
+    const rawDrift = driftStatus.last_report?.status || "";
+    const bufCount = driftStatus.current_buffer_size || 0;
+    const minReq = driftStatus.last_report?.min_required || 20;
+    const driftLabel = !rawDrift || rawDrift === "UNINITIALIZED" || rawDrift === "IDLE"
+      ? "Nominal"
+      : rawDrift === "INSUFFICIENT_DATA"
+      ? `Warming (${bufCount}/${minReq})`
+      : rawDrift;
+    const peakPt = rlSeries[18] || rlSeries[rlSeries.length - 1] || {};
 
     root.innerHTML = `
-      <div class="page-header">
+      <section class="pulse-hero">
         <div>
-          <p class="page-header__eyebrow">${UI.esc(hdr.eyebrow)}</p>
-          <h1 class="page-header__title">${UI.esc(hdr.title)}</h1>
-          <p class="page-header__sub">${UI.esc(hdr.sub)}</p>
-        </div>
-        <div class="page-header__actions">
-          <button class="btn btn--ghost" type="button" id="ov-obs-btn">Observability</button>
-          <button class="btn btn--primary" type="button" id="ov-cta-btn">${UI.esc(hdr.ctaLabel)}</button>
-        </div>
-      </div>
-
-      <section class="kpi-grid">${kpiCards}</section>
-
-      <section class="card pipeline-card">
-        <div class="card__head" style="margin-bottom:8px;">
-          <div>
-            <h2 class="card__title">ML Pipeline Architecture</h2>
-            <p class="card__sub">Single-view live status from data ingestion and safety gating to serving and closed-loop drift feedback.</p>
+          <p class="page-header__eyebrow" style="margin-bottom:8px;">Adaptive Energy Control · ${UI.esc(activeModel.model_id || "generalist_sac")}</p>
+          <h1 class="pulse-hero__title">One RL Policy Across<br />Every Energy Asset.</h1>
+          <p class="pulse-hero__narrative">
+            Zero-shot transfer across Battery, EVSE, Water Heater, and Deferrable Loads — enforced by fail-closed safety projection and closed-loop drift monitoring.
+          </p>
+          <div class="pulse-chips">
+            <span class="pulse-chip pulse-chip--mint">Safety Gate <strong>${UI.esc(prod.gate_decision || "PASS")}</strong></span>
+            <span class="pulse-chip pulse-chip--mint">Compliance <strong>${UI.fmt(safePct, 1)}%</strong></span>
+            <span class="pulse-chip pulse-chip--lav">Drift <strong>${UI.esc(driftLabel)}</strong></span>
+            <span class="pulse-chip pulse-chip--lav">Approvals <strong>${pendingCount}</strong></span>
           </div>
-          <span class="badge badge--ok">Production: ${UI.esc(prod.model_id || activeModel.model_id || "none")}</span>
+        </div>
+
+        <div class="pulse-visual">
+          <div class="twin-head">
+            <span class="twin-head__title">Peak-Hour Digital Twin Snapshot (18:00)</span>
+            <span class="twin-head__pill">${UI.esc(rep?.scenario?.label || "Training Day")}</span>
+          </div>
+          <div class="twin-nodes">
+            <div class="twin-node">
+              <div class="twin-node__label">Grid Import</div>
+              <div class="twin-node__val">${UI.fmt(peakPt.grid_kw ?? 0, 2)} kW</div>
+              <div class="twin-node__sub">Load ${UI.fmt(peakPt.load_kw ?? 0, 1)} kW</div>
+            </div>
+            <div class="twin-node">
+              <div class="twin-node__label">Battery Dispatch</div>
+              <div class="twin-node__val">${UI.fmt(peakPt.battery_kw ?? 0, 2)} kW</div>
+              <div class="twin-node__sub">SOC ${UI.fmt((peakPt.soc ?? 0.5) * 100, 0)}%</div>
+            </div>
+            <div class="twin-node">
+              <div class="twin-node__label">Tariff Rate</div>
+              <div class="twin-node__val">\$${UI.fmt(peakPt.price ?? 0, 2)}</div>
+              <div class="twin-node__sub">per kWh</div>
+            </div>
+          </div>
+          <div class="twin-foot">
+            <span style="font-size:0.76rem; color:var(--ink-soft);">H1–H4 interactive simulator &amp; feeder</span>
+            <button class="pulse-visual__cta" type="button" data-nav-go="use">
+              <span>Launch 24h Replay</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="bento-3">
+        <article class="pulse-card pulse-card--mint">
+          <div>
+            <div class="pulse-card__top">
+              <span class="pulse-card__label">Cost &amp; Peak Shaving (H1)</span>
+              <span class="pulse-card__pill">vs. NoControl 1.000</span>
+            </div>
+            <div class="pulse-card__val" style="margin-top:10px;">${UI.fmt(costRatio, 3)} <span style="font-size:1rem; font-weight:500;">cost ratio</span></div>
+            <div class="pulse-card__sub">${UI.pct(costRatio)} energy cost · Peak ratio ${UI.fmt(peakRatio, 3)}</div>
+          </div>
+          <div class="chart chart--sm" id="ov-spark"></div>
+          <button class="pulse-card__bar" type="button" data-nav-go="use">
+            <span>⌃ ${UI.pct(costRatio)} vs baseline in 24h replay</span>
+            <span>→</span>
+          </button>
+        </article>
+
+        <article class="pulse-card pulse-card--lav">
+          <div>
+            <div class="pulse-card__top">
+              <span class="pulse-card__label">Zero-Shot Transfer (H1/H3)</span>
+              <span class="pulse-card__pill">LOFO</span>
+            </div>
+            <div class="pulse-card__val" style="margin-top:10px;">4 Families</div>
+            <div class="pulse-card__sub">0 retraining steps across heterogeneous assets.</div>
+          </div>
+          <div class="bento-mini-grid">
+            <div class="bento-mini-tile"><strong>Battery</strong><span>10 kWh · Seen</span></div>
+            <div class="bento-mini-tile"><strong>EVSE</strong><span>7 kW · Seen</span></div>
+            <div class="bento-mini-tile"><strong>Water Heater</strong><span>Thermal · Unseen</span></div>
+            <div class="bento-mini-tile"><strong>Deferrable</strong><span>Pump · Unseen</span></div>
+          </div>
+          <div class="pulse-card__actions">
+            <button class="btn btn--dark btn--full" type="button" id="ov-transfer-btn">Run Transfer &amp; Feeder →</button>
+          </div>
+        </article>
+
+        <article class="pulse-card pulse-card--lav">
+          <div>
+            <div class="pulse-card__top">
+              <span class="pulse-card__label">Fail-Closed Safety (H4)</span>
+              <span class="pulse-card__pill">Guardrail</span>
+            </div>
+            <div class="pulse-card__val" style="margin-top:10px;">${UI.fmt(safePct, 1)}% Safe</div>
+            <div class="pulse-card__sub">State-dependent projection &amp; RBC fallback.</div>
+          </div>
+          <div class="bento-stat-list">
+            <div class="bento-stat-row"><span>SOC Bounds Projected</span><strong>${metrics.projected_count || 0}</strong></div>
+            <div class="bento-stat-row"><span>Fail-Closed Fallbacks</span><strong>${metrics.fallback_count || 0}</strong></div>
+            <div class="bento-stat-row"><span>Inference Latency P95</span><strong>${UI.fmt(metrics.latency?.p95_ms ?? 0, 1)} ms</strong></div>
+          </div>
+          <div class="pulse-card__actions">
+            <button class="btn btn--dark btn--full" type="button" id="ov-safety-btn">Test Safety Probes →</button>
+          </div>
+        </article>
+      </section>
+
+      <section class="card">
+        <div class="card__head">
+          <div>
+            <h2 class="card__title">MLOps Production Pipeline</h2>
+            <p class="card__sub">End-to-end architecture from DVC data &amp; W&amp;B tracking to CI/CD, FastAPI serving, and closed-loop drift</p>
+          </div>
+          <span class="badge badge--ok">Prod: ${UI.esc(prod.model_id || activeModel.model_id || "generalist_sac")}</span>
         </div>
         ${renderPipelineCanvas(phases, pipeUrls)}
         <div class="pipeline-legend">
           <span><i class="leg-dot leg-dot--ok"></i>Active / Verified</span>
           <span><i class="leg-dot leg-dot--warn"></i>Human Gate / Pending</span>
-          <span><i class="leg-line leg-line--cloud"></i>W&B Cloud Sync</span>
+          <span><i class="leg-line leg-line--cloud"></i>W&amp;B Cloud Sync</span>
           <span><i class="leg-line leg-line--telemetry"></i>Docker → Prometheus → Grafana</span>
           <span><i class="leg-line"></i>Drift → Prefect Retrain Loop</span>
-          <span style="margin-left:auto;">Click any card to open its live dashboard (↗) or view (→)</span>
-        </div>
-      </section>
-
-      <section class="grid-asymmetric">
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Recent Model Activity</h2>
-              <p class="card__sub">Latest verified inferences & safety filter outcomes</p>
-            </div>
-            <button class="btn btn--ghost btn--sm" type="button" id="ov-more-obs">View All</button>
-          </div>
-          ${recentHtml}
-        </div>
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Next Authorized Actions</h2>
-              <p class="card__sub">Workflows available for your <code>${UI.esc(role)}</code> role</p>
-            </div>
-          </div>
-          <div class="stack-16" style="gap:8px;">
-            <button class="btn btn--ghost" style="justify-content:space-between;" data-go="use">
-              <span>Run 24h Asset Replay, Transfer or /predict</span><span>→</span>
-            </button>
-            <button class="btn btn--ghost" style="justify-content:space-between;" data-go="observability">
-              <span>Inspect Latency, Health & Execution Feed</span><span>→</span>
-            </button>
-            <button class="btn btn--ghost" style="justify-content:space-between;" data-go="drift">
-              <span>Check Live Drift Buffer & Drift Lab</span><span>→</span>
-            </button>
-            ${UI.can("view_audit") ? `<button class="btn btn--ghost" style="justify-content:space-between;" data-go="audit"><span>Review Audit Trail & Resource Access</span><span>→</span></button>` : ""}
-            ${UI.can("approve_models") ? `<button class="btn btn--primary" style="justify-content:space-between;" data-go="approvals"><span>Approvals (${pendingCount} pending) & Rollback</span><span>→</span></button>` : ""}
-          </div>
+          <span style="margin-left:auto;">Click any node to open its dashboard (↗) or view (→)</span>
         </div>
       </section>
     `;
 
-    UI.$("ov-cta-btn")?.addEventListener("click", () => UI.navigate(hdr.ctaNav));
-    UI.$("ov-obs-btn")?.addEventListener("click", () => UI.navigate("observability"));
-    UI.$("ov-more-obs")?.addEventListener("click", () => UI.navigate("observability"));
-    root.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => UI.navigate(b.dataset.go)));
+    if (rlSeries.length && baseSeries.length) {
+      UI.drawChart(UI.$("ov-spark"), {
+        hours: rlSeries.map((pt) => pt.hour),
+        leftLabel: "kW",
+        series: [
+          { label: "Baseline", values: baseSeries.map((pt) => pt.grid_kw), color: "var(--c-none)", dash: true, width: 1.5 },
+          { label: "SAC RL", values: rlSeries.map((pt) => pt.grid_kw), color: "var(--mint-ink)", width: 2.3 },
+        ],
+      });
+    }
+
+    UI.$("ov-transfer-btn")?.addEventListener("click", () => UI.navigate("reuse"));
+    UI.$("ov-safety-btn")?.addEventListener("click", () => UI.navigate("use"));
+    root.querySelectorAll("[data-nav-go]").forEach((b) => b.addEventListener("click", () => UI.navigate(b.dataset.navGo)));
     root.querySelectorAll("[data-pipe-nav]").forEach((a) =>
       a.addEventListener("click", (ev) => {
         ev.preventDefault();

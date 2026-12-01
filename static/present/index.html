@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EnergyRL · Presentation Studio</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23111111' d='M13 2L4 14h7l-1 8 9-12h-7l1-8z'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/static/present/present.css?v=9" />
+</head>
+
+<body>
+  <header class="nav">
+    <div class="nav__inner">
+      <div class="nav__brand">
+        <span class="nav__logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+          </svg>
+        </span>
+        <span class="nav__name">EnergyRL</span>
+        <span class="nav__tag">Presentation Studio</span>
+      </div>
+
+      <nav class="nav__tabs" role="tablist" aria-label="Presentation chapters">
+        <button class="nav__tab is-active" type="button" data-view="a">1 · Digital Twin</button>
+        <button class="nav__tab" type="button" data-view="b">2 · Plug &amp; Play + Safety</button>
+        <button class="nav__tab" type="button" data-view="c">3 · District Feeder</button>
+        <button class="nav__tab" type="button" data-view="all">All</button>
+      </nav>
+
+      <div class="nav__right">
+        <span class="status-pill" id="pres-model-pill"><span class="status-dot"></span><span id="pres-model-label">Loading model…</span></span>
+        <a class="link-btn" href="/app">Full App</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <!-- CHAPTER 1 (MAJOR): 24-Hour Smart Building Digital Twin Replay -->
+    <section class="chapter" id="view-a" aria-labelledby="sec-a-title">
+      <div class="chapter__head">
+        <div>
+          <span class="kicker">Idea A · Cost &amp; Peak Shaving</span>
+          <h1 id="sec-a-title">24-Hour Smart Building Digital Twin Replay</h1>
+          <p class="lead">Step through a full 24h tariff day and compare Baseline, Basic Rule, and our Generalist SAC policy.</p>
+        </div>
+
+        <div class="bar">
+          <select id="a-scen" aria-label="Weather or tariff scenario"></select>
+          <label class="range-pill">
+            <span>SOC <strong id="a-soc-val">50%</strong></span>
+            <input id="a-soc" type="range" min="10" max="95" step="5" value="50" />
+          </label>
+          <div class="seg" id="a-focus">
+            <button type="button" data-c="no_control">Baseline</button>
+            <button type="button" data-c="tou_rbc">Rule</button>
+            <button type="button" data-c="rl_policy" class="on">SAC RL</button>
+          </div>
+          <button class="btn btn--primary" type="button" id="a-play">Play 24h</button>
+          <button class="btn btn--ghost" type="button" id="a-reset">Reset</button>
+          <span class="clock" id="a-clock">23:00</span>
+        </div>
+      </div>
+
+      <div class="hero-kpis" id="a-scorecard"></div>
+
+      <div class="split-2">
+        <article class="card">
+          <header class="card__head">
+            <h3>Tariff vs. Battery Dispatch</h3>
+            <div class="legend" id="a-leg-act"></div>
+          </header>
+          <div class="chart" id="a-ch-act"></div>
+        </article>
+        <article class="card">
+          <header class="card__head">
+            <h3>Peak Shaving (Grid Import)</h3>
+            <div class="legend" id="a-leg-grid"></div>
+          </header>
+          <div class="chart" id="a-ch-grid"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- CHAPTER 2 (MAJOR): Zero-Shot Plug-and-Play + Chaos Safety -->
+    <section class="chapter" id="view-b" hidden aria-labelledby="sec-b-title">
+      <div class="chapter__head">
+        <div>
+          <span class="kicker">Idea B · Zero-Shot Transfer (H1) &amp; Safety (H4)</span>
+          <h2 id="sec-b-title">Plug-and-Play Asset Switcher &amp; Chaos Safety Probes</h2>
+          <p class="lead">Trained on <strong>10 kWh Battery · 50 kW Chiller · 7 kW EV</strong>. Swap to an unseen asset with 0 retraining steps, or inject live faults.</p>
+        </div>
+
+        <div class="bar">
+          <select id="b-asset" aria-label="Target asset"></select>
+          <div class="seg" id="b-policy-mode">
+            <button type="button" data-m="on" class="on">Plug &amp; Play Policy</button>
+            <button type="button" data-m="off">Usual (No Policy)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="split-asym">
+        <article class="card">
+          <header class="card__head">
+            <div>
+              <h3 id="b-title">Unseen Asset Transfer</h3>
+              <p class="muted" id="b-note"></p>
+            </div>
+            <span class="pill-badge pill-badge--good" id="b-badge">0 Retraining Steps</span>
+          </header>
+
+          <div class="compat-box">
+            <div class="gauge" id="b-gauge"></div>
+            <div class="dims" id="b-dims"></div>
+          </div>
+
+          <div class="mini-kpis" id="b-stats"></div>
+
+          <div class="subchart">
+            <div class="card__head">
+              <h4 id="b-ch-title">Zero-Shot 24h Transfer</h4>
+              <div class="legend" id="b-ch-leg"></div>
+            </div>
+            <div class="chart chart--sm" id="b-chart"></div>
+          </div>
+        </article>
+
+        <article class="card chaos-card">
+          <header class="card__head">
+            <div>
+              <h3>Fail-Closed Safety Stress-Test</h3>
+              <p class="muted">Inject live faults against FastAPI to verify hardware protection.</p>
+            </div>
+            <span class="pill-badge pill-badge--ok">H4 Guardrail</span>
+          </header>
+
+          <div class="chaos-actions">
+            <button class="btn btn--danger" type="button" id="chaos-nan">⚡ Corrupt Sensor Feed (NaN / &gt;300s Stale)</button>
+            <button class="btn btn--warn" type="button" id="chaos-clamp">🛡️ Force Extreme Action (SOC 95% + Max Charge)</button>
+          </div>
+
+          <div class="chaos-result" id="chaos-banner">
+            Standing by — click a fault button to verify fail-closed fallback or action clamping.
+          </div>
+
+          <details class="payload-box">
+            <summary>Inspect raw API response</summary>
+            <pre id="chaos-json">{ "status": "standing_by" }</pre>
+          </details>
+        </article>
+      </div>
+    </section>
+
+    <!-- CHAPTER 3 (MINOR): Neighborhood Microgrid Feeder -->
+    <section class="chapter" id="view-c" hidden aria-labelledby="sec-c-title">
+      <div class="chapter__head">
+        <div>
+          <span class="kicker">Idea C · District Coordination</span>
+          <h2 id="sec-c-title">Neighborhood Microgrid Feeder (55 kW Limit)</h2>
+          <p class="lead">Live <code>POST /demo/district</code> coordinating 4 buildings so transformer load stays within 55 kW.</p>
+        </div>
+
+        <div class="bar">
+          <label class="range-pill">
+            <span>Hour <strong id="c-hr-val">18:00</strong></span>
+            <input id="c-hr" type="range" min="0" max="23" step="1" value="18" />
+          </label>
+          <div class="seg" id="c-coord">
+            <button type="button" data-c="off">OFF (Uncoordinated)</button>
+            <button type="button" data-c="on" class="on">ON (AI Coordinated)</button>
+          </div>
+        </div>
+      </div>
+
+      <article class="card">
+        <div class="feeder-grid" id="c-strip"></div>
+      </article>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/present/present.js?v=5"></script>
+</body>
+
+</html>

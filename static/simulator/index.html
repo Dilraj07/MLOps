@@ -4,184 +4,98 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>EnergyRL · Model Operations & Governance</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23111827' d='M13 2L4 14h7l-1 8 9-12h-7l1-8z'/></svg>" />
+  <title>EnergyRL · MLOps &amp; Grid Pulse</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23111111' d='M13 2L4 14h7l-1 8 9-12h-7l1-8z'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preconnect" href="https://fonts.cdnfonts.com" crossorigin />
-  <link href="https://fonts.cdnfonts.com/css/roobert" rel="stylesheet" />
   <link
-    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="/static/simulator/app_shell.css?v=2" />
+  <link rel="stylesheet" href="/static/simulator/app_shell.css?v=8" />
 </head>
 
 <body>
-  <!-- Auth Gate (shown when AUTH_REQUIRED=true and user is unauthenticated) -->
+  <!-- Auth Gate -->
   <section class="auth-gate" id="auth-gate" hidden>
     <div class="auth-card">
-      <div class="brand" style="padding:0 0 12px; margin:0; border-bottom:1px solid var(--border); color:var(--ink);">
-        <span class="brand__mark">
-          <svg viewBox="0 0 24 24">
-            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
-          </svg>
-        </span>
-        <span class="brand__text">
-          <span class="brand__name" style="color:var(--ink)">EnergyRL</span>
-          <span class="brand__sub" style="color:var(--ink-mute)">Role-Based MLOps Platform</span>
-        </span>
+      <div class="auth-card__brand">
+        <span class="brand__mark" aria-hidden="true">✦</span>
+        <div>
+          <div class="brand__name">EnergyRL</div>
+          <div class="brand__sub">MLOps Control Plane</div>
+        </div>
       </div>
       <div>
-        <h1 style="font-size:1.45rem;">Sign in to continue</h1>
-        <p class="card__sub" id="auth-gate-note" style="margin-top:6px;">
-          Authenticate with GitHub to access model operations, observability, and role-authorized governance workflows.
+        <h1 class="auth-card__title">Sign in to continue</h1>
+        <p class="card__sub" id="auth-gate-note">
+          Authenticate with GitHub to access model operations, observability, and governance workflows.
         </p>
       </div>
       <p id="auth-gate-error" class="badge badge--bad" hidden></p>
       <div class="auth-roles">
-        <div><strong>Viewer</strong><span>Model usage, simulation, operational metrics</span></div>
-        <div><strong>Auditor</strong><span>Observability, audit logs, access monitor, drift</span></div>
-        <div><strong>Approver</strong><span>Approvals, rejections, model rollback, serving control</span></div>
+        <div><strong>Viewer</strong><span>Simulator, transfer &amp; feeder</span></div>
+        <div><strong>Auditor</strong><span>Observability, drift &amp; audit</span></div>
+        <div><strong>Approver</strong><span>Promotion gate &amp; rollback</span></div>
       </div>
-      <a class="btn btn--primary" id="gate-signin-btn" href="/auth/github/login?next=/app" style="width:100%;">
+      <a class="btn btn--primary btn--full" id="gate-signin-btn" href="/auth/github/login?next=/app">
         Continue with GitHub
       </a>
     </div>
   </section>
 
-  <!-- Main Multi-Page Application Shell -->
-  <div class="app-shell" id="app-shell">
-    <aside class="sidebar" id="app-sidebar" aria-label="Primary Navigation">
-      <a class="brand" href="/app" data-nav="overview">
-        <span class="brand__mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
-          </svg>
-        </span>
-        <span class="brand__text">
+  <!-- Tableau Pulse-Inspired Soft Stone Outer Canvas + Crisp White Sheet -->
+  <div class="canvas-wrap" id="app-shell">
+    <div class="sheet">
+      <header class="sheet-top">
+        <a class="brand" href="/app" data-nav="overview">
+          <span class="brand__mark" aria-hidden="true">✦</span>
           <span class="brand__name">EnergyRL</span>
-          <span class="brand__sub">MLOps v2</span>
-        </span>
-      </a>
+        </a>
 
-      <nav class="nav-groups" id="nav-groups"></nav>
-
-      <div class="sidebar__foot" id="sidebar-foot">
-        <div class="role-card" id="user-card">
-          <div class="role-card__avatar" id="user-avatar">?</div>
-          <div class="role-card__meta">
-            <div class="role-card__name" id="user-name">Loading…</div>
-            <div class="role-card__role" id="user-role">Checking session</div>
-          </div>
-        </div>
-        <button class="btn btn--ghost btn--sm" type="button" id="auth-action-btn"
-          style="background:rgba(255,255,255,0.08); color:#fff; border-color:rgba(255,255,255,0.18);">
-          Sign in
-        </button>
-      </div>
-    </aside>
-
-    <div class="main-col">
-      <header class="topbar">
-        <button class="menu-btn" type="button" id="menu-toggle" aria-label="Toggle navigation">☰</button>
-        <nav class="breadcrumbs" id="breadcrumbs" aria-label="Breadcrumb"></nav>
-
-        <!-- Adaptive Notch Navigation Bar -->
-        <div class="notch-nav-wrap" id="notch-nav-wrap">
-          <div class="notch-nav" id="notch-nav">
-            <a class="notch-nav__brand" href="/app" data-nav="overview" title="EnergyRL">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
-                <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
-              </svg>
-              <span>EnergyRL</span>
-            </a>
-
-            <button class="notch-nav__trigger" type="button" id="notch-trigger" aria-expanded="false"
-              aria-controls="notch-dropdown">
-              <span class="notch-nav__trigger-icon" id="notch-active-icon" aria-hidden="true"></span>
-              <span class="notch-nav__trigger-label" id="notch-active-label">Overview</span>
-              <svg class="notch-nav__chevron" viewBox="0 0 24 24" width="14" height="14" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
-
-            <div class="notch-profile-wrap" id="notch-profile-wrap">
-              <button class="notch-nav__action" type="button" id="notch-profile-btn" aria-expanded="false"
-                aria-controls="notch-profile-menu" title="Account">
-                <span class="notch-profile-avatar" id="notch-profile-avatar">?</span>
-                <span id="notch-profile-name">Account</span>
-              </button>
-              <div class="notch-profile-menu" id="notch-profile-menu" role="menu" hidden>
-                <div class="notch-profile-menu__meta">
-                  <div class="notch-profile-menu__name" id="notch-profile-menu-name">Local Sandbox</div>
-                  <div class="notch-profile-menu__role" id="notch-profile-menu-role">Checking session</div>
-                </div>
-                <button class="notch-profile-menu__btn" type="button" id="notch-signout-btn" role="menuitem">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                    <polyline points="16 17 21 12 16 7"></polyline>
-                    <line x1="21" y1="12" x2="9" y2="12"></line>
-                  </svg>
-                  <span id="notch-signout-label">Sign out</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="notch-dropdown" id="notch-dropdown" role="menu" aria-label="Page navigation" hidden></div>
-        </div>
-
-        <div class="topbar__right">
-          <a class="pill-status" id="top-model-pill" href="/app/observability" data-nav="observability"
-            title="Active production model">
+        <div class="sheet-top__right">
+          <a class="pill-status" id="top-model-pill" href="/app/observability" data-nav="observability" title="Active production model">
             <span class="dot"></span>
-            <span id="top-model-label">Model: loading…</span>
+            <span id="top-model-label">Model: –</span>
           </a>
-          <div id="services"></div>
-          <span class="badge badge--amber" id="top-role-badge">–</span>
+          <span class="role-pill" id="top-role-badge">SANDBOX</span>
+          <button class="btn btn--ghost btn--sm" type="button" id="auth-action-btn" hidden>Sign in</button>
         </div>
       </header>
 
-      <main class="page-container" id="page-root">
+      <nav class="pulse-nav" id="nav-groups" aria-label="Primary Navigation"></nav>
+
+      <main class="sheet-main" id="page-root">
         <div class="empty-box">Loading workspace…</div>
       </main>
     </div>
   </div>
 
-  <!-- Confirmation Modal (Rollback / Reject / Activate) -->
+  <!-- Confirmation Modal -->
   <dialog class="modal" id="confirm-dialog" aria-labelledby="confirm-title">
-    <form method="dialog" id="confirm-form" class="stack-16" style="gap:12px;">
-      <div>
+    <form method="dialog" id="confirm-form" class="modal__form">
+      <div class="modal__head">
         <p class="page-header__eyebrow" id="confirm-eyebrow">Confirm Action</p>
-        <h2 id="confirm-title" style="font-size:1.25rem;">Are you sure?</h2>
-        <p class="card__sub" id="confirm-body" style="margin-top:6px; font-size:0.86rem;"></p>
+        <h2 id="confirm-title">Are you sure?</h2>
+        <p class="card__sub" id="confirm-body"></p>
       </div>
       <div class="field" id="confirm-reason-wrap">
         <label for="confirm-reason">Audit reason (recorded in registry log)</label>
-        <input id="confirm-reason" type="text" maxlength="160" placeholder="Enter reason for this decision…" />
+        <input id="confirm-reason" type="text" maxlength="160" placeholder="Enter reason…" />
       </div>
-      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+      <div class="modal__foot">
         <button class="btn btn--ghost" type="button" id="confirm-cancel">Cancel</button>
-        <button class="btn btn--primary" type="submit" id="confirm-ok">Confirm</button>
+        <button class="btn btn--dark" type="submit" id="confirm-ok">Confirm</button>
       </div>
     </form>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/static/simulator/js/core.js?v=2"></script>
-  <script src="/static/simulator/js/page_overview.js?v=2"></script>
-  <script src="/static/simulator/js/page_observability.js?v=2"></script>
-  <script src="/static/simulator/js/page_use.js?v=2"></script>
-  <script src="/static/simulator/js/page_reuse.js?v=2"></script>
-  <script src="/static/simulator/js/page_drift.js?v=2"></script>
-  <script src="/static/simulator/js/page_approvals.js?v=2"></script>
-  <script src="/static/simulator/js/page_audit.js?v=2"></script>
-  <script src="/static/simulator/js/page_governance.js?v=1"></script>
-  <script src="/static/simulator/js/page_governance_ops.js?v=1"></script>
+  <script src="/static/simulator/js/core.js?v=8"></script>
+  <script src="/static/simulator/js/page_overview.js?v=7"></script>
+  <script src="/static/simulator/js/page_use.js?v=7"></script>
+  <script src="/static/simulator/js/page_observability.js?v=6"></script>
+  <script src="/static/simulator/js/page_governance.js?v=6"></script>
 </body>
 
 </html>

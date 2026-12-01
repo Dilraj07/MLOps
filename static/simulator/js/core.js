@@ -1,14 +1,12 @@
 /*
- * EnergyRL Core: Router, Auth/RBAC State, API Client, SVG Chart Engine, Modals.
+ * EnergyRL Core: Lean Router, Auth/RBAC, API Client, SVG Chart Engine, Modals.
  */
 (() => {
   "use strict";
 
   const API_BASE = new URLSearchParams(window.location.search).get("api") || "";
-
   const $ = (id) => document.getElementById(id);
-  const esc = (s) =>
-    String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : Number(v).toFixed(d));
   const hh = (h) => String(((h % 24) + 24) % 24).padStart(2, "0") + ":00";
   const pct = (r) => {
@@ -22,7 +20,7 @@
     return Number.isNaN(d.getTime()) ? String(ts) : d.toLocaleString();
   };
 
-  function toast(msg, duration = 4500) {
+  function toast(msg, duration = 4000) {
     const el = $("toast");
     if (!el) return;
     el.textContent = msg;
@@ -56,7 +54,6 @@
 
   const post = (path, payload) => api(path, { method: "POST", body: JSON.stringify(payload) });
 
-  // ── Confirmation Modal ─────────────────────────────────────────────
   function confirmModal({ eyebrow = "Confirm Action", title, body, requireReason = false, reasonPlaceholder = "Enter reason…", okLabel = "Confirm", danger = false }) {
     return new Promise((resolve) => {
       const dlg = $("confirm-dialog");
@@ -102,7 +99,7 @@
     });
   }
 
-  // ── SVG Chart Helpers ──────────────────────────────────────────────
+  // ── SVG Chart Engine ───────────────────────────────────────────────
   const NS = "http://www.w3.org/2000/svg";
   function svgEl(tag, attrs = {}, parent) {
     const e = document.createElementNS(NS, tag);
@@ -141,13 +138,7 @@
 
     const left = opts.series.filter((s) => s.axis !== "right");
     const right = opts.series.filter((s) => s.axis === "right");
-    const lRange =
-      opts.yRange ||
-      niceRange(
-        left.flatMap((s) => s.values).concat((opts.refs || []).filter((r) => r.axis !== "right").map((r) => r.y)),
-        0.1,
-        opts.includeZero !== false
-      );
+    const lRange = opts.yRange || niceRange(left.flatMap((s) => s.values).concat((opts.refs || []).filter((r) => r.axis !== "right").map((r) => r.y)), 0.1, opts.includeZero !== false);
     const rRange = right.length ? opts.y2Range || niceRange(right.flatMap((s) => s.values), 0.15, true) : null;
     const x = (i) => m.l + (i + 0.5) * bw;
     const yL = (v) => m.t + ph - ((v - lRange[0]) / (lRange[1] - lRange[0])) * ph;
@@ -156,16 +147,14 @@
     for (let k = 0; k <= 4; k++) {
       const v = lRange[0] + ((lRange[1] - lRange[0]) * k) / 4;
       const y = yL(v);
-      svgEl("line", { x1: m.l, x2: m.l + pw, y1: y, y2: y, stroke: "var(--border)", "stroke-width": 1 }, svg);
+      svgEl("line", { x1: m.l, x2: m.l + pw, y1: y, y2: y, stroke: "var(--border)", "stroke-width": 1, "stroke-dasharray": k === 0 ? "none" : "3 3" }, svg);
       svgEl("text", { x: m.l - 7, y: y + 4, "text-anchor": "end" }, svg).textContent = (opts.yFmt || ((d) => d.toFixed(1)))(v);
       if (rRange) {
         const v2 = rRange[0] + ((rRange[1] - rRange[0]) * k) / 4;
         svgEl("text", { x: m.l + pw + 7, y: y + 4, "text-anchor": "start" }, svg).textContent = (opts.y2Fmt || ((d) => d.toFixed(2)))(v2);
       }
     }
-    if (lRange[0] < 0 && lRange[1] > 0) {
-      svgEl("line", { x1: m.l, x2: m.l + pw, y1: yL(0), y2: yL(0), stroke: "var(--ink-mute)", "stroke-width": 1 }, svg);
-    }
+    if (lRange[0] < 0 && lRange[1] > 0) svgEl("line", { x1: m.l, x2: m.l + pw, y1: yL(0), y2: yL(0), stroke: "var(--ink-mute)", "stroke-width": 1 }, svg);
     if (opts.leftLabel) svgEl("text", { x: 4, y: 11, "text-anchor": "start" }, svg).textContent = opts.leftLabel;
     if (opts.rightLabel) svgEl("text", { x: W - 4, y: 11, "text-anchor": "end" }, svg).textContent = opts.rightLabel;
     const stepLbl = Math.max(1, Math.ceil(n / 8));
@@ -173,11 +162,9 @@
       if (i % stepLbl === 0) svgEl("text", { x: x(i), y: H - 7, "text-anchor": "middle" }, svg).textContent = String(h).padStart(2, "0");
     });
 
-    (opts.bands || []).forEach((b) => {
-      svgEl("rect", { x: m.l + b.from * bw, y: m.t, width: (b.to - b.from + 1) * bw, height: ph, fill: b.color, opacity: b.opacity || 0.08 }, svg);
-    });
+    (opts.bands || []).forEach((b) => svgEl("rect", { x: m.l + b.from * bw, y: m.t, width: (b.to - b.from + 1) * bw, height: ph, fill: b.color, opacity: b.opacity || 0.08 }, svg));
     if (opts.playhead !== null && opts.playhead !== undefined && opts.playhead >= 0) {
-      svgEl("rect", { x: m.l + opts.playhead * bw, y: m.t, width: bw, height: ph, fill: "var(--amber)", opacity: 0.16 }, svg);
+      svgEl("rect", { x: m.l + opts.playhead * bw, y: m.t, width: bw, height: ph, fill: "var(--accent)", opacity: 0.14 }, svg);
     }
 
     for (const s of opts.series) {
@@ -191,19 +178,7 @@
         vals.forEach((v, i) => {
           const y0 = y(0);
           const y1 = y(v);
-          svgEl(
-            "rect",
-            {
-              x: x(i) - w / 2 + off,
-              y: Math.min(y0, y1),
-              width: w,
-              height: Math.max(1, Math.abs(y1 - y0)),
-              fill: typeof s.color === "function" ? s.color(v, i) : s.color,
-              rx: 2,
-              opacity: s.opacity || 0.9,
-            },
-            svg
-          );
+          svgEl("rect", { x: x(i) - w / 2 + off, y: Math.min(y0, y1), width: w, height: Math.max(1, Math.abs(y1 - y0)), fill: typeof s.color === "function" ? s.color(v, i) : s.color, rx: 2, opacity: s.opacity || 0.9 }, svg);
         });
       } else {
         let d = "";
@@ -216,23 +191,8 @@
             d += `${i === 0 ? "M" : "L"}${x(i)},${y(v)} `;
           }
         });
-        svgEl(
-          "path",
-          {
-            d,
-            fill: "none",
-            stroke: s.color,
-            "stroke-width": s.width || 2.2,
-            "stroke-dasharray": s.dash ? "6 4" : "none",
-            "stroke-linejoin": "round",
-            "stroke-linecap": "round",
-          },
-          svg
-        );
-        if (s.dots && vals.length) {
-          const i = vals.length - 1;
-          svgEl("circle", { cx: x(i), cy: y(vals[i]), r: 3.5, fill: s.color }, svg);
-        }
+        svgEl("path", { d, fill: "none", stroke: s.color, "stroke-width": s.width || 2.2, "stroke-dasharray": s.dash ? "6 4" : "none", "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+        if (s.dots && vals.length) svgEl("circle", { cx: x(vals.length - 1), cy: y(vals[vals.length - 1]), r: 3.5, fill: s.color }, svg);
       }
     }
 
@@ -242,7 +202,44 @@
       if (r.label) svgEl("text", { x: m.l + pw - 4, y: y - 5, "text-anchor": "end", style: `fill:${r.color}` }, svg).textContent = r.label;
     }
 
-    container.replaceChildren(svg);
+    const crosshair = svgEl("line", { x1: 0, x2: 0, y1: m.t, y2: m.t + ph, stroke: "var(--ink-mute)", "stroke-width": 1, "stroke-dasharray": "3 3", opacity: 0 }, svg);
+    const tip = document.createElement("div");
+    tip.className = "chart-tooltip";
+    tip.hidden = true;
+    container.replaceChildren(svg, tip);
+
+    const overlay = svgEl("rect", { x: m.l, y: m.t, width: pw, height: ph, fill: "transparent", style: "cursor:crosshair" }, svg);
+    overlay.addEventListener("mousemove", (ev) => {
+      const rect = svg.getBoundingClientRect();
+      const px = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * W;
+      const idx = Math.max(0, Math.min(n - 1, Math.floor((px - m.l) / bw)));
+      const cx = x(idx);
+      crosshair.setAttribute("x1", cx);
+      crosshair.setAttribute("x2", cx);
+      crosshair.setAttribute("opacity", "0.75");
+      const hLabel = opts.hours[idx];
+      const title = typeof hLabel === "number" ? hh(hLabel) : String(hLabel ?? idx);
+      const rows = opts.series
+        .filter((s) => s.values && s.values[idx] !== undefined && s.values[idx] !== null)
+        .map((s) => {
+          const val = s.values[idx];
+          const c = typeof s.color === "function" ? s.color(val, idx) : s.color;
+          const lbl = s.label || s.name || "Value";
+          const formatted = typeof val === "number" && Number.isFinite(val) ? (s.axis === "right" && opts.y2Fmt ? opts.y2Fmt(val) : opts.yFmt ? opts.yFmt(val) : val.toFixed(2)) : String(val);
+          return `<div class="chart-tooltip__row"><span class="chart-tooltip__dot" style="background:${c}"></span><span>${esc(lbl)}</span><strong>${esc(formatted)}</strong></div>`;
+        })
+        .join("");
+      if (!rows) { tip.hidden = true; return; }
+      tip.innerHTML = `<div class="chart-tooltip__head">${esc(title)}</div>${rows}`;
+      tip.hidden = false;
+      const pctX = (cx / W) * 100;
+      tip.style.left = pctX > 65 ? "auto" : `calc(${pctX}% + 10px)`;
+      tip.style.right = pctX > 65 ? `calc(${100 - pctX}% + 10px)` : "auto";
+    });
+    overlay.addEventListener("mouseleave", () => {
+      crosshair.setAttribute("opacity", "0");
+      tip.hidden = true;
+    });
   }
 
   function legend(container, items) {
@@ -252,92 +249,48 @@
       .join("");
   }
 
-  // ── Navigation & Role-Based Permissions ────────────────────────────
-  const NAV_GROUPS = [
-    {
-      label: "Workspace",
-      items: [
-        { id: "overview", label: "Overview & Pipeline", path: "/app", perm: "use_model", icon: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>' },
-        { id: "use", label: "Model Usage & Sim", path: "/app/use", perm: "use_model", icon: '<path d="M8 5v14l11-7z"/>' },
-      ],
-    },
-    {
-      label: "Model Intelligence",
-      items: [
-        { id: "reuse", label: "Visibility & Reusability", path: "/app/reuse", perm: "use_model", icon: '<path d="M4 7h16v2H4zm0 4h10v2H4zm0 4h16v2H4zM17 11l4 3-4 3z"/>' },
-      ],
-    },
-    {
-      label: "Operations & Monitoring",
-      items: [
-        { id: "observability", label: "Model Observability", path: "/app/observability", perm: "view_observability", icon: '<path d="M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7 7z"/>' },
-        { id: "drift", label: "Drift Monitoring", path: "/app/drift", perm: "view_drift", icon: '<path d="M12 2L2 19h20L12 2zm0 5l6.5 11h-13L12 7z"/>' },
-      ],
-    },
-    {
-      label: "Governance & Control",
-      items: [
-        { id: "governance", label: "Governance", path: "/app/governance", perm: "view_governance", icon: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>' },
-        { id: "audit", label: "Audit & Access", path: "/app/audit", perm: "view_audit", icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13z"/>' },
-        { id: "approvals", label: "Approvals & Rollback", path: "/app/approvals", perm: "approve_models", icon: '<path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/>', badgeId: "nav-pending-badge" },
-      ],
-    },
+  // ── 4 Consolidated Workspaces (supports all 8 backend /app/* URLs) ─
+  const TOP_NAV = [
+    { id: "overview", label: "Overview", path: "/app", perm: "use_model", match: ["overview"] },
+    { id: "use", label: "Simulator", path: "/app/use", perm: "use_model", match: ["use", "reuse"] },
+    { id: "observability", label: "Monitoring", path: "/app/observability", perm: "view_observability", match: ["observability", "drift"] },
+    { id: "governance", label: "Governance", path: "/app/governance", perm: "view_governance", match: ["governance", "audit", "approvals"], badgeId: "nav-pending-badge" },
   ];
 
   const PAGE_META = {
-    overview: { group: "Workspace", title: "Overview & ML Pipeline" },
-    use: { group: "Workspace", title: "Model Usage & Simulation" },
-    reuse: { group: "Model Intelligence", title: "Model Visibility & Reusability" },
-    observability: { group: "Operations & Monitoring", title: "Model Observability" },
-    drift: { group: "Operations & Monitoring", title: "Drift Monitoring" },
-    audit: { group: "Governance & Control", title: "Audit & Access Monitoring" },
-    approvals: { group: "Governance & Control", title: "Approvals & Rollback" },
-    governance: { group: "Governance & Control", title: "MLOps Governance" },
+    overview: { title: "Overview", perm: "use_model", target: "overview" },
+    use: { title: "Simulator", perm: "use_model", target: "use" },
+    reuse: { title: "Simulator · Transfer", perm: "use_model", target: "use", tab: "transfer" },
+    observability: { title: "Monitoring", perm: "view_observability", target: "observability" },
+    drift: { title: "Monitoring · Drift", perm: "view_drift", target: "observability", tab: "drift" },
+    governance: { title: "Governance", perm: "view_governance", target: "governance" },
+    approvals: { title: "Governance · Approvals", perm: "approve_models", target: "governance", tab: "approvals" },
+    audit: { title: "Governance · Audit", perm: "view_audit", target: "governance", tab: "audit" },
   };
 
   const PAGES = {};
   const state = {
     page: "overview",
+    subtab: null,
     auth: {
       auth_required: false,
       github_configured: false,
       user: null,
       role: "sandbox",
       permissions: {
-        use_model: true,
-        view_observability: true,
-        view_drift: true,
-        run_drift_lab: true,
-        view_audit: true,
-        view_access_logs: true,
-        export_reports: true,
-        approve_models: true,
-        reject_models: true,
-        rollback_models: true,
-        manage_serving: true,
-        view_governance: true,
-        train_models: true,
-        register_models: true,
-        manage_model_cards: true,
-        review_models: true,
-        assess_risk: true,
-        manage_policies: true,
-        manage_raci: true,
-        manage_incidents: true,
-        deploy_models: true,
-        manage_users: true,
-        manage_permissions: true,
-        verify_audit: true,
+        use_model: true, view_observability: true, view_drift: true, run_drift_lab: true,
+        view_audit: true, view_access_logs: true, export_reports: true,
+        approve_models: true, reject_models: true, rollback_models: true, manage_serving: true,
+        view_governance: true, train_models: true, register_models: true, manage_model_cards: true,
+        review_models: true, assess_risk: true, manage_policies: true, manage_raci: true,
+        manage_incidents: true, deploy_models: true, manage_users: true, manage_permissions: true, verify_audit: true,
       },
     },
     services: new Map(),
     pendingCount: 0,
   };
 
-  function can(perm) {
-    return Boolean(state.auth.permissions && state.auth.permissions[perm]);
-  }
-
+  function can(perm) { return Boolean(state.auth.permissions && state.auth.permissions[perm]); }
   function effectiveRole() {
     if (state.auth.user) return state.auth.user.role;
     return state.auth.auth_required ? "unauthenticated" : "approver";
@@ -349,133 +302,25 @@
       const sub = p.slice(5).toLowerCase();
       if (PAGE_META[sub]) return sub;
     }
-    const hash = window.location.hash.replace("#", "").toLowerCase();
-    if (hash === "drift") return "drift";
-    if (hash === "versions") return can("approve_models") ? "approvals" : "observability";
-    if (hash === "governance" || hash === "audit") return can("view_audit") ? "audit" : "overview";
-    if (hash === "transfer" || hash === "replay" || hash === "feeder") return "use";
     return "overview";
   }
 
-  function renderSidebar() {
+  function renderNav() {
     const container = $("nav-groups");
     if (!container) return;
-    const html = NAV_GROUPS.map((grp) => {
-      const visibleItems = grp.items.filter((it) => can(it.perm));
-      if (!visibleItems.length) return "";
-      return `
-        <div>
-          <div class="nav-group__label">${esc(grp.label)}</div>
-          <div class="nav-list">
-            ${visibleItems
-              .map((it) => {
-                const active = state.page === it.id ? "is-active" : "";
-                const badge = it.badgeId ? `<span class="nav-badge" id="${it.badgeId}" ${state.pendingCount ? "" : "hidden"}>${state.pendingCount}</span>` : "";
-                return `<a class="nav-item ${active}" href="${it.path}" data-nav="${it.id}">
-                  <svg viewBox="0 0 24 24" fill="currentColor">${it.icon}</svg>
-                  <span>${esc(it.label)}</span>${badge}
-                </a>`;
-              })
-              .join("")}
-          </div>
-        </div>`;
-    }).join("");
-    container.innerHTML = html;
+    container.innerHTML = TOP_NAV.filter((it) => can(it.perm))
+      .map((it) => {
+        const isActive = it.match.includes(state.page);
+        const badge = it.badgeId ? `<span class="nav-badge" id="${it.badgeId}" ${state.pendingCount ? "" : "hidden"}>${state.pendingCount}</span>` : "";
+        return `<a class="topnav__item ${isActive ? "is-active" : ""}" href="${it.path}" data-nav="${it.id}"><span>${esc(it.label)}</span>${badge}</a>`;
+      })
+      .join("");
     container.querySelectorAll("[data-nav]").forEach((a) => {
       a.addEventListener("click", (ev) => {
         ev.preventDefault();
         navigate(a.dataset.nav);
-        $("app-sidebar").classList.remove("is-open");
       });
     });
-    renderNotchNav();
-  }
-
-  function setNotchOpen(open) {
-    const wrap = $("notch-nav-wrap");
-    const trigger = $("notch-trigger");
-    const dropdown = $("notch-dropdown");
-    if (!wrap || !trigger || !dropdown) return;
-    wrap.classList.toggle("is-open", open);
-    trigger.setAttribute("aria-expanded", open ? "true" : "false");
-    dropdown.hidden = !open;
-  }
-
-  function renderNotchNav() {
-    const dropdown = $("notch-dropdown");
-    const labelEl = $("notch-active-label");
-    const iconEl = $("notch-active-icon");
-    if (!dropdown || !labelEl || !iconEl) return;
-
-    const allItems = NAV_GROUPS.flatMap((g) => g.items).filter((it) => can(it.perm));
-    const current = allItems.find((it) => it.id === state.page) || allItems[0];
-    if (current) {
-      labelEl.textContent = current.label;
-      iconEl.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor">${current.icon}</svg>`;
-    }
-
-    dropdown.innerHTML = allItems
-      .map((it) => {
-        const active = it.id === state.page;
-        return `<a class="notch-dropdown__item ${active ? "is-active" : ""}" href="${it.path}" data-notch-nav="${it.id}" role="menuitem">
-          <span class="notch-dropdown__left">
-            <svg viewBox="0 0 24 24" fill="currentColor">${it.icon}</svg>
-            <span>${esc(it.label)}</span>
-          </span>
-          ${active ? '<span class="notch-dropdown__check" aria-hidden="true">✓</span>' : ""}
-        </a>`;
-      })
-      .join("");
-
-    dropdown.querySelectorAll("[data-notch-nav]").forEach((a) => {
-      a.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        setNotchOpen(false);
-        navigate(a.dataset.notchNav);
-      });
-    });
-
-    const trigger = $("notch-trigger");
-    if (trigger && !trigger.dataset.bound) {
-      trigger.dataset.bound = "1";
-      trigger.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        setProfileMenuOpen(false);
-        const isOpen = $("notch-nav-wrap")?.classList.contains("is-open");
-        setNotchOpen(!isOpen);
-      });
-      document.addEventListener("click", (ev) => {
-        const wrap = $("notch-nav-wrap");
-        if (wrap && !wrap.contains(ev.target)) setNotchOpen(false);
-        const profWrap = $("notch-profile-wrap");
-        if (profWrap && !profWrap.contains(ev.target)) setProfileMenuOpen(false);
-      });
-      document.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape") {
-          setNotchOpen(false);
-          setProfileMenuOpen(false);
-        }
-      });
-    }
-
-    const profBtn = $("notch-profile-btn");
-    if (profBtn && !profBtn.dataset.bound) {
-      profBtn.dataset.bound = "1";
-      profBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        setNotchOpen(false);
-        const menu = $("notch-profile-menu");
-        setProfileMenuOpen(menu ? menu.hidden : false);
-      });
-    }
-  }
-
-  function setProfileMenuOpen(open) {
-    const btn = $("notch-profile-btn");
-    const menu = $("notch-profile-menu");
-    if (!btn || !menu) return;
-    menu.hidden = !open;
-    btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   function renderAuthChrome() {
@@ -483,170 +328,73 @@
     const shell = $("app-shell");
     const u = state.auth.user;
     const needsAuth = state.auth.auth_required && !u;
-
     gate.hidden = !needsAuth;
     shell.hidden = needsAuth;
-
     if (needsAuth) {
       const ghBtn = $("gate-signin-btn");
       const nextUrl = window.location.pathname.startsWith("/app") ? window.location.pathname : "/app";
-      if (state.auth.github_configured) {
-        ghBtn.href = `/auth/github/login?next=${encodeURIComponent(nextUrl)}`;
-        ghBtn.classList.remove("is-disabled");
-      } else {
+      if (state.auth.github_configured) ghBtn.href = `/auth/github/login?next=${encodeURIComponent(nextUrl)}`;
+      else {
         ghBtn.removeAttribute("href");
         ghBtn.setAttribute("aria-disabled", "true");
-        $("auth-gate-note").textContent = "GitHub OAuth is not configured on this server (missing GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET).";
+        $("auth-gate-note").textContent = "GitHub OAuth is not configured on this server.";
       }
       return false;
     }
-
-    const avatarEl = $("user-avatar");
-    const nameEl = $("user-name");
-    const roleEl = $("user-role");
     const actionBtn = $("auth-action-btn");
     const topBadge = $("top-role-badge");
-
-    const notchAvatar = $("notch-profile-avatar");
-    const notchName = $("notch-profile-name");
-    const notchMenuName = $("notch-profile-menu-name");
-    const notchMenuRole = $("notch-profile-menu-role");
-    const notchSignoutBtn = $("notch-signout-btn");
-    const notchSignoutLabel = $("notch-signout-label");
-
     if (u) {
-      const avatarHtml = u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : esc((u.login || "U")[0].toUpperCase());
-      avatarEl.innerHTML = avatarHtml;
-      nameEl.textContent = u.handle;
-      roleEl.textContent = `${u.role} role`;
-      topBadge.textContent = u.role.toUpperCase();
+      topBadge.textContent = `${u.handle} · ${u.role.toUpperCase()}`;
+      actionBtn.hidden = false;
       actionBtn.textContent = "Sign out";
-      actionBtn.onclick = async () => {
-        await post("/auth/logout", {});
-        window.location.reload();
-      };
-      if (notchAvatar) notchAvatar.innerHTML = avatarHtml;
-      if (notchName) notchName.textContent = u.handle;
-      if (notchMenuName) notchMenuName.textContent = u.handle;
-      if (notchMenuRole) notchMenuRole.textContent = `${u.role} role`;
-      if (notchSignoutLabel) notchSignoutLabel.textContent = "Sign out";
-      if (notchSignoutBtn) {
-        notchSignoutBtn.disabled = false;
-        notchSignoutBtn.onclick = actionBtn.onclick;
-      }
+      actionBtn.onclick = async () => { await post("/auth/logout", {}); window.location.reload(); };
     } else {
-      avatarEl.textContent = "S";
-      nameEl.textContent = "Local Sandbox";
-      roleEl.textContent = "Auth Disabled (Full Access)";
       topBadge.textContent = "SANDBOX";
-      if (notchAvatar) notchAvatar.textContent = "S";
-      if (notchName) notchName.textContent = "Local Sandbox";
-      if (notchMenuName) notchMenuName.textContent = "Local Sandbox";
-      if (notchMenuRole) notchMenuRole.textContent = "Auth Disabled (Sandbox)";
       if (state.auth.github_configured) {
-        actionBtn.textContent = "Sign in with GitHub";
-        actionBtn.onclick = () => {
-          window.location.href = `/auth/github/login?next=${encodeURIComponent(window.location.pathname)}`;
-        };
-        if (notchSignoutLabel) notchSignoutLabel.textContent = "Sign in with GitHub";
-        if (notchSignoutBtn) {
-          notchSignoutBtn.disabled = false;
-          notchSignoutBtn.onclick = actionBtn.onclick;
-        }
+        actionBtn.hidden = false;
+        actionBtn.textContent = "Sign in";
+        actionBtn.onclick = () => { window.location.href = `/auth/github/login?next=${encodeURIComponent(window.location.pathname)}`; };
       } else {
         actionBtn.hidden = true;
-        if (notchSignoutLabel) notchSignoutLabel.textContent = "GitHub OAuth not configured";
-        if (notchSignoutBtn) notchSignoutBtn.disabled = true;
       }
     }
     return true;
   }
 
   function renderDenied(pageId, reason) {
-    const meta = PAGE_META[pageId] || { group: "Restricted", title: pageId };
-    $("breadcrumbs").innerHTML = `<span>${esc(meta.group)}</span><span class="sep">/</span><strong>Access Restricted</strong>`;
+    const meta = PAGE_META[pageId] || { title: pageId };
     $("page-root").innerHTML = `
-      <div class="card" style="max-width:560px; margin:32px auto; padding:28px;">
+      <div class="card" style="max-width:520px; margin:32px auto; padding:26px;">
         <p class="denied-code">403 · PERMISSION REQUIRED</p>
-        <h1 style="font-size:1.35rem; margin-top:6px;">You do not have access to ${esc(meta.title)}</h1>
-        <p class="card__sub" style="margin-top:8px; font-size:0.9rem;">${esc(reason)}</p>
-        <div style="margin-top:16px;">
-          <button class="btn btn--primary" type="button" id="denied-back-btn">Return to Overview</button>
-        </div>
+        <h1 style="font-size:1.3rem; margin-top:6px;">Access restricted for ${esc(meta.title)}</h1>
+        <p class="card__sub" style="margin-top:8px;">${esc(reason)}</p>
+        <div style="margin-top:16px;"><button class="btn btn--primary" type="button" id="denied-back-btn">Return to Overview</button></div>
       </div>`;
     $("denied-back-btn").addEventListener("click", () => navigate("overview"));
   }
 
   async function navigate(pageId, pushHistory = true) {
-    const target = PAGE_META[pageId] ? pageId : "overview";
-    state.page = target;
+    const raw = PAGE_META[pageId] ? pageId : "overview";
+    const meta = PAGE_META[raw];
+    state.page = raw;
+    state.subtab = meta.tab || null;
 
-    const url = target === "overview" ? "/app" : `/app/${target}`;
-    if (pushHistory && window.location.pathname !== url) {
-      window.history.pushState({ page: target }, "", url);
-    }
+    const url = raw === "overview" ? "/app" : `/app/${raw}`;
+    if (pushHistory && window.location.pathname !== url) window.history.pushState({ page: raw }, "", url);
 
-    renderSidebar();
-    const meta = PAGE_META[target];
-    $("breadcrumbs").innerHTML = `<span>Workspace</span><span class="sep">/</span><span>${esc(meta.group)}</span><span class="sep">/</span><strong>${esc(meta.title)}</strong>`;
+    renderNav();
+    document.title = `${meta.title} · EnergyRL`;
 
-    // Check role permissions locally AND validate against backend /audit/page-view
-    const item = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === target);
-    if (item && !can(item.perm)) {
-      renderDenied(target, `Your current role (${effectiveRole()}) lacks the '${item.perm}' permission required for this page.`);
+    if (!can(meta.perm)) {
+      renderDenied(raw, `Your current role (${effectiveRole()}) lacks '${meta.perm}'.`);
       return;
-    }
-
-    if (state.auth.user) {
-      try {
-        await post("/audit/page-view", { page: target });
-      } catch (e) {
-        if (e.status === 403) {
-          renderDenied(target, e.message);
-          return;
-        }
-      }
     }
 
     const root = $("page-root");
     root.innerHTML = `<div class="empty-box">Loading ${esc(meta.title)}…</div>`;
-    const renderer = PAGES[target];
-    if (renderer) {
-      await renderer(root);
-    }
+    const renderer = PAGES[meta.target];
+    if (renderer) await renderer(root, state.subtab);
   }
-
-  // ── Topbar Status & External Services ──────────────────────────────
-  const localServiceUrl = (port, path) => {
-    const u = new URL(window.location.href);
-    u.port = String(port);
-    u.pathname = path;
-    u.search = "";
-    u.hash = "";
-    return u.href;
-  };
-  const SERVICES = [
-    { name: "API", url: "/health", href: "/docs", same: true },
-    { name: "Prometheus", url: localServiceUrl(9090, "/-/ready"), href: localServiceUrl(9090, "/") },
-    { name: "Grafana", url: localServiceUrl(3000, "/api/health"), href: localServiceUrl(3000, "/d/energy-rl-controller") },
-  ];
-
-  async function probeService(s) {
-    if (!s.same && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
-      return false;
-    }
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 2200);
-      const r = await fetch(s.url, { mode: s.same ? "same-origin" : "no-cors", signal: ctrl.signal, cache: "no-store" });
-      clearTimeout(t);
-      return s.same ? r.ok : true;
-    } catch {
-      return false;
-    }
-  }
-
-  let lastServicesSig = "";
 
   async function refreshTopStatus() {
     try {
@@ -654,10 +402,9 @@
       const pill = $("top-model-pill");
       const m = meta.active_model || {};
       pill.className = `pill-status ${m.model_id ? "is-ok" : "is-warn"}`;
-      $("top-model-label").textContent = `Model: ${m.model_id || "unloaded"}`;
+      $("top-model-label").textContent = m.model_id || "unloaded";
     } catch {
-      const pill = $("top-model-pill");
-      pill.className = "pill-status is-bad";
+      $("top-model-pill").className = "pill-status is-bad";
       $("top-model-label").textContent = "API offline";
     }
 
@@ -666,61 +413,26 @@
         const { candidates } = await api("/registry/candidates?limit=50");
         state.pendingCount = (candidates || []).filter((c) => c.status === "PENDING_APPROVAL").length;
         const b = $("nav-pending-badge");
-        if (b) {
-          b.textContent = state.pendingCount;
-          b.hidden = state.pendingCount === 0;
-        }
+        if (b) { b.textContent = state.pendingCount; b.hidden = state.pendingCount === 0; }
       } catch { }
     }
 
-    let states;
     try {
       const svcStatus = await api("/ops/services");
-      states = SERVICES.map((s) => Boolean(svcStatus[s.name]));
-    } catch {
-      states = SERVICES.map((s) => (s.same ? false : false));
-    }
-    SERVICES.forEach((s, i) => state.services.set(s.name, states[i]));
-    const sig = states.map((v) => (v ? "1" : "0")).join("");
-    if (sig === lastServicesSig && $("services")?.querySelector(".svc-menu")) {
-      return;
-    }
-    lastServicesSig = sig;
-    const up = states.filter(Boolean).length;
-    const prevOpen = $("services")?.querySelector(".svc-menu")?.open;
-    $("services").innerHTML = `
-      <details class="svc-menu"${prevOpen ? " open" : ""}>
-        <summary><span class="svc__dot" style="background:${states[0] ? "var(--good)" : "var(--bad)"}"></span>Stack ${up}/${SERVICES.length}</summary>
-        <div class="svc-menu__panel">
-          ${SERVICES.map((s, i) => `
-            <a class="svc ${states[i] ? "is-up" : ""}" href="${s.href}" target="_blank" rel="noopener noreferrer">
-              <span class="svc__dot"></span><span>${s.name}</span>
-              <span class="svc__state">${states[i] ? "Online" : "Offline"}</span>
-            </a>`).join("")}
-        </div>
-      </details>`;
+      Object.entries(svcStatus || {}).forEach(([k, v]) => state.services.set(k, Boolean(v)));
+    } catch { }
   }
 
-  // ── Boot Sequence ──────────────────────────────────────────────────
   async function boot() {
     const params = new URLSearchParams(window.location.search);
     const authErr = params.get("auth_error");
     if (authErr) {
       const errEl = $("auth-gate-error");
-      if (errEl) {
-        errEl.textContent = authErr;
-        errEl.hidden = false;
-      }
+      if (errEl) { errEl.textContent = authErr; errEl.hidden = false; }
       params.delete("auth_error");
-      const clean = params.toString();
-      window.history.replaceState({}, "", `${window.location.pathname}${clean ? `?${clean}` : ""}`);
+      window.history.replaceState({}, "", `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`);
     }
-
-    try {
-      const cfg = await api("/auth/config");
-      Object.assign(state.auth, cfg);
-    } catch { }
-
+    try { Object.assign(state.auth, await api("/auth/config")); } catch { }
     try {
       const me = await api("/auth/me");
       state.auth.user = me;
@@ -728,24 +440,12 @@
       state.auth.permissions = me.permissions || {};
     } catch {
       state.auth.user = null;
-      if (state.auth.auth_required) {
-        state.auth.role = "unauthenticated";
-        state.auth.permissions = {};
-      }
+      if (state.auth.auth_required) { state.auth.role = "unauthenticated"; state.auth.permissions = {}; }
     }
+    if (!renderAuthChrome()) return;
 
-    const ok = renderAuthChrome();
-    if (!ok) return;
-
-    $("menu-toggle")?.addEventListener("click", () => $("app-sidebar").classList.toggle("is-open"));
-    $("top-model-pill")?.addEventListener("click", (ev) => {
-      ev.preventDefault();
-      navigate("observability");
-    });
-    document.querySelector(".brand")?.addEventListener("click", (ev) => {
-      ev.preventDefault();
-      navigate("overview");
-    });
+    $("top-model-pill")?.addEventListener("click", (ev) => { ev.preventDefault(); navigate("observability"); });
+    document.querySelector(".brand")?.addEventListener("click", (ev) => { ev.preventDefault(); navigate("overview"); });
     window.addEventListener("popstate", () => navigate(resolveInitialPage(), false));
 
     await refreshTopStatus();
@@ -754,30 +454,11 @@
   }
 
   window.EnergyUI = {
-    $,
-    esc,
-    fmt,
-    hh,
-    pct,
-    relTime,
-    toast,
-    api,
-    post,
-    confirmModal,
-    svgEl,
-    niceRange,
-    drawChart,
-    legend,
-    state,
-    can,
-    effectiveRole,
-    navigate,
-    refreshTopStatus,
-    registerPage: (id, fn) => {
-      PAGES[id] = fn;
-    },
+    $, esc, fmt, hh, pct, relTime, toast, api, post, confirmModal,
+    svgEl, niceRange, drawChart, legend, state, can, effectiveRole,
+    navigate, refreshTopStatus,
+    registerPage: (id, fn) => { PAGES[id] = fn; },
   };
 
   document.addEventListener("DOMContentLoaded", boot);
 })();
-

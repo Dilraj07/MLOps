@@ -416,3 +416,11 @@ def test_shadow_gateway_pads_to_expected_obs_dim():
     assert res.policy_action == [0.25]
     assert res.is_fallback is False
 
+
+def test_present_page_served():
+    """Verify /present serves the dedicated presentation simulator."""
+    resp = client.get("/present")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers.get("content-type", "")
+    assert "24-Hour Smart Building Digital Twin Replay" in resp.text
+

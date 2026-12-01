@@ -1,348 +1,261 @@
 /*
- * Page 2: Model Operations & Observability Dashboard
- * Connected exclusively to real backend telemetry (/observability/summary, /serving/fingerprint, /demo/versions, /reload).
+ * Workspace 3: Monitoring — Live Observability & 5-Signal Drift Detection
  */
 (() => {
   "use strict";
   const UI = window.EnergyUI;
 
-  function drawCostBars(container, versions) {
-    if (!container) return;
-    if (!versions || !versions.length) {
-      container.innerHTML = `<div class="empty-box">No evaluated version files found in models/.</div>`;
-      return;
-    }
-    const items = [...versions].sort((a, b) => (a.tag === b.tag ? a.seed - b.seed : a.tag.localeCompare(b.tag)));
-    UI.drawChart(container, {
-      hours: items.map((v) => `${v.tag} s${v.seed}`),
-      leftLabel: "cost ratio",
-      yRange: [0, Math.max(1.15, ...items.map((v) => v.kpis?.cost_total || 0))],
-      series: [
-        {
-          values: items.map((v) => v.kpis?.cost_total || 0),
-          type: "bar",
-          barWidth: 0.55,
-          color: (val, i) => (items[i].is_production ? "var(--amber-ink)" : val <= 1.05 ? "var(--ink)" : "var(--bad)"),
-        },
-      ],
-      refs: [{ y: 1.05, color: "var(--bad)", label: "Gate limit 1.05" }],
-      aria: "Evaluated model cost ratios",
-    });
-  }
+  UI.registerPage("observability", async (root, initialTab) => {
+    let activeTab = initialTab === "drift" ? "drift" : "obs";
 
-  function drawLatencyTrend(container, series) {
-    if (!container) return;
-    if (!series || !series.length) {
-      container.innerHTML = `<div class="empty-box">No live /predict latency samples recorded yet.</div>`;
-      return;
-    }
-    UI.drawChart(container, {
-      hours: series.map((_, i) => i + 1),
-      leftLabel: "ms",
-      yRange: UI.niceRange(series.map((s) => s.latency_ms), 0.15, true),
-      series: [
-        {
-          values: series.map((s) => s.latency_ms),
-          color: "var(--amber-ink)",
-          dots: true,
-          width: 2.2,
-        },
-      ],
-      refs: [{ y: 50, color: "var(--warn)", label: "SLA 50 ms" }],
-      aria: "Recent inference latency trend",
-    });
-  }
-
-  UI.registerPage("observability", async (root) => {
-    const [obsRes, fpRes, verRes] = await Promise.allSettled([
+    const [obsRes, driftRes, catRes, latestRes] = await Promise.allSettled([
       UI.api("/observability/summary"),
-      UI.api("/serving/fingerprint"),
-      UI.api("/demo/versions"),
+      UI.api("/monitor/drift/status"),
+      UI.api("/demo/drift/catalogue"),
+      UI.api("/demo/drift/latest"),
     ]);
 
-    if (obsRes.status !== "fulfilled") {
-      root.innerHTML = `<div class="empty-box">Could not load observability telemetry: ${UI.esc(obsRes.reason?.message || "API error")}</div>`;
-      return;
-    }
-
-    const obs = obsRes.value;
-    const fp = fpRes.status === "fulfilled" ? fpRes.value : {};
-    const vers = verRes.status === "fulfilled" ? verRes.value : { versions: [] };
+    const obs = obsRes.status === "fulfilled" ? obsRes.value : {};
+    let drift = driftRes.status === "fulfilled" ? driftRes.value : {};
+    const cat = catRes.status === "fulfilled" ? (catRes.value.modes || []) : [];
+    let latest = latestRes.status === "fulfilled" ? latestRes.value : {};
 
     const health = obs.health || {};
     const active = health.active_model || {};
-    const m = obs.metrics || {};
-    const lat = m.latency || {};
-    const drift = health.drift_monitor || {};
-    const byFamily = m.by_asset_family || {};
-    const maxFam = Math.max(1, ...Object.values(byFamily));
+    const metrics = obs.metrics || {};
+    const lat = metrics.latency || {};
+    const recent = obs.recent_executions || [];
 
-    const executions = obs.recent_executions || [];
-    const warnings = obs.errors_and_alerts?.serving_warnings || [];
-    const driftIncidents = obs.errors_and_alerts?.drift_incidents || [];
-    const govEvents = obs.governance_summary?.recent_events || [];
+    const renderSignals = (rep) => {
+      const s = rep?.signals || {};
+      const pol = rep?.policy || {};
+      const items = [
+        { name: "Feature Drift", val: `${UI.fmt((rep?.drift_share ?? 0) * 100, 1)}%`, rule: "KS + PSI share ≥ 33%", on: Boolean(s.feature_drift) },
+        { name: "Domain AUC", val: UI.fmt(rep?.domain_auc ?? 0.5, 3), rule: "Threshold ≥ 0.70", on: Boolean(s.domain_classifier) },
+        { name: "Policy Impact", val: (pol.change >= 0 ? "+" : "") + UI.fmt(pol.change ?? 0, 3), rule: "Cost ratio delta ≥ 0.05", on: Boolean(s.policy_impact) },
+        { name: "Data Quality", val: s.data_quality ? "ALERT" : "CLEAN", rule: "Out-of-range / stuck", on: Boolean(s.data_quality) },
+        { name: "Evidently", val: rep?.evidently?.available ? (s.evidently ? "DRIFT" : "OK") : "KS/PSI", rule: rep?.evidently?.available ? "Dataset drift" : "Built-in fallback", on: Boolean(s.evidently) },
+      ];
+      return `<div class="signals-5">
+        ${items.map((it) => `<div class="signal-card ${it.on ? "is-on" : ""}">
+          <div class="signal-card__name">${UI.esc(it.name)}</div>
+          <div class="signal-card__val">${UI.esc(it.val)}</div>
+          <div class="signal-card__rule">${UI.esc(it.rule)}</div>
+        </div>`).join("")}
+      </div>`;
+    };
 
-    let filterMode = "all";
+    const renderFeatures = (rep) => {
+      const feats = rep?.features || [];
+      if (!feats.length) return `<div class="empty-box">Run a drift probe below to inspect per-feature KS &amp; PSI metrics.</div>`;
+      return `<div class="table-wrap"><table>
+        <thead><tr><th>Feature</th><th class="num">Ref Mean</th><th class="num">Window Mean</th><th class="num">KS Stat</th><th class="num">PSI</th><th>Status</th></tr></thead>
+        <tbody>${feats.map((f) => `<tr>
+          <td><strong>${UI.esc(f.label || f.feature)}</strong> <span class="mono" style="color:var(--ink-mute);">(${UI.esc(f.unit || "")})</span></td>
+          <td class="num">${UI.fmt(f.ref_mean, 3)}</td>
+          <td class="num">${UI.fmt(f.cur_mean, 3)}</td>
+          <td class="num">${UI.fmt(f.ks_stat, 3)}</td>
+          <td class="num">${UI.fmt(f.psi, 3)}</td>
+          <td><span class="badge ${f.drifted ? "badge--bad" : "badge--ok"}">${f.drifted ? `DRIFT (${UI.esc(f.psi_band || "major")})` : "OK"}</span></td>
+        </tr>`).join("")}</tbody>
+      </table></div>`;
+    };
 
-    const renderExecRows = () => {
-      const filtered = executions.filter((ex) => {
-        if (filterMode === "safe") return ex.is_safe && !ex.was_projected;
-        if (filterMode === "projected") return ex.was_projected;
-        if (filterMode === "fallback") return ex.is_safe === false;
-        return true;
-      });
-      const tbody = UI.$("obs-exec-body");
-      if (!tbody) return;
-      if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--ink-mute);">No executions matching filter "${UI.esc(filterMode)}".</td></tr>`;
-        return;
-      }
-      tbody.innerHTML = filtered
-        .slice(0, 25)
-        .map(
-          (ex) => `<tr>
-          <td class="mono">${UI.esc(ex.timestamp_iso || UI.relTime(ex.timestamp))}</td>
-          <td>${UI.esc(String(ex.asset_family || "unknown").replace(/_/g, " "))}</td>
-          <td class="mono">${UI.esc((ex.action || []).map((v) => Number(v).toFixed(3)).join(", "))}</td>
-          <td><span class="badge ${ex.is_safe === false ? "badge--bad" : ex.was_projected ? "badge--warn" : "badge--ok"}">${
-            ex.is_safe === false ? "Fallback" : ex.was_projected ? "Projected" : "Safe"
-          }</span></td>
-          <td class="num">${UI.fmt(ex.latency_ms, 2)} ms</td>
-          <td>${UI.esc(ex.explanation || "")}</td>
-        </tr>`
-        )
-        .join("");
+    const renderDriftPanel = () => {
+      const liveRep = drift.last_report || {};
+      const st = String(latest.status || "ok").toLowerCase();
+      const badgeCls = st === "alarm" ? "badge--bad" : st === "warning" ? "badge--warn" : "badge--ok";
+      const rec = latest.recommendation || {};
+      const bufCount = drift.current_buffer_size || 0;
+      const minReq = liveRep.min_required || 20;
+      const bufStatusText = liveRep.status === "INSUFFICIENT_DATA"
+        ? `Warming (${bufCount}/${minReq})`
+        : (liveRep.status || "NOMINAL");
+      return `
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="kpi-card">
+            <span class="kpi-card__label">Live Buffer Status</span>
+            <span class="kpi-card__value" id="d-buf-status">${UI.esc(bufStatusText)}</span>
+            <span class="kpi-card__meta">${drift.background_service_running ? "Background worker active" : "Manual evaluation"}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Window Samples</span>
+            <span class="kpi-card__value" id="d-buf-count">${bufCount} / ${drift.window_capacity || 200}</span>
+            <span class="kpi-card__meta">Min ${minReq} for live PSI</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Lab Drift Share</span>
+            <span class="kpi-card__value" id="d-share">${UI.fmt((latest.drift_share ?? 0) * 100, 1)}%</span>
+            <span class="kpi-card__meta">Domain AUC ${UI.fmt(latest.domain_auc ?? 0.5, 3)}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Live Buffer Check</span>
+            <div style="margin-top:6px;"><button class="btn btn--primary btn--sm" type="button" id="d-eval-btn">${bufCount < minReq ? "Seed & Evaluate" : "Evaluate Buffer"}</button></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card__head">
+            <div><h2 class="card__title">5-Signal Drift Detector</h2><p class="card__sub">${UI.esc(rec.title || "Statistical and policy-impact drift indicators")}</p></div>
+            <span class="badge ${badgeCls}" id="d-badge">${UI.esc(st.toUpperCase())}</span>
+          </div>
+          <div id="d-signals">${renderSignals(latest)}</div>
+          ${rec.text ? `<p class="card__sub" id="d-rec" style="margin-top:12px;">${UI.esc(rec.text)}</p>` : `<p class="card__sub" id="d-rec" style="margin-top:12px;"></p>`}
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card__head">
+            <div><h2 class="card__title">Drift Simulation Lab</h2><p class="card__sub">Inject synthetic distribution shifts to verify detection sensitivity</p></div>
+          </div>
+          <div class="controls-bar" style="padding:12px;">
+            <div class="field">
+              <label for="d-scen">Shift Mode</label>
+              <select id="d-scen">${cat.map((c) => `<option value="${UI.esc(c.id)}">${UI.esc(c.label || c.id)}</option>`).join("")}</select>
+            </div>
+            <div class="field">
+              <label for="d-sev">Severity: <strong id="d-sev-val">60%</strong></label>
+              <input id="d-sev" type="range" min="0" max="1" step="0.05" value="0.6" />
+            </div>
+            <button class="btn btn--primary" type="button" id="d-run-btn">Run Drift Probe</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__head"><div><h2 class="card__title">Per-Feature Distribution Shift</h2><p class="card__sub">Reference (${latest.reference_rows || 336} rows) vs. Window (${latest.window_rows || 168} rows)</p></div></div>
+          <div id="d-features">${renderFeatures(latest)}</div>
+        </div>
+      `;
     };
 
     root.innerHTML = `
       <div class="page-header">
         <div>
-          <p class="page-header__eyebrow">Model Operations & Observability</p>
-          <h1 class="page-header__title">Live Serving State, Telemetry & Health</h1>
-          <p class="page-header__sub">Real-time execution counters, latency percentiles, safety projections, and exception logs from the running API.</p>
+          <p class="page-header__eyebrow">Operations</p>
+          <h1 class="page-header__title">Monitoring &amp; Drift</h1>
+          <p class="page-header__sub">Inference latency, safety projections, and 5-signal statistical drift detection.</p>
         </div>
         <div class="page-header__actions">
-          <button class="btn btn--ghost" type="button" id="obs-refresh-btn">Refresh</button>
-          ${UI.can("manage_serving") ? `<button class="btn btn--primary" type="button" id="obs-reload-btn">Hot-Reload Model</button>` : ""}
+          ${UI.can("manage_serving") ? `<button class="btn btn--ghost" type="button" id="m-reload">Reload Model</button>` : ""}
         </div>
       </div>
 
-      <section class="kpi-grid kpi-grid--6">
-        <div class="kpi-card">
-          <span class="kpi-card__label">Model Status</span>
-          <span class="kpi-card__value">${health.model_loaded ? "ONLINE" : "UNLOADED"}</span>
-          <span class="kpi-card__meta">Uptime ${Math.round(health.uptime_seconds || 0)} s</span>
+      <div class="subtabs" role="tablist">
+        <button class="subtab ${activeTab === "obs" ? "is-active" : ""}" type="button" data-mtab="obs">Observability</button>
+        <button class="subtab ${activeTab === "drift" ? "is-active" : ""}" type="button" data-mtab="drift">Drift Detection</button>
+      </div>
+
+      <!-- TAB 1: OBSERVABILITY -->
+      <section id="mon-obs" ${activeTab === "obs" ? "" : "hidden"}>
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="kpi-card">
+            <span class="kpi-card__label">Active Model</span>
+            <span class="kpi-card__value">${UI.esc(active.model_id || "unloaded")}</span>
+            <span class="kpi-card__meta">${UI.esc(active.algorithm || "SAC")} · ${active.observation_dim || 51} dims</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Latency P95</span>
+            <span class="kpi-card__value">${UI.fmt(lat.p95_ms ?? 0, 1)} ms</span>
+            <span class="kpi-card__meta">P50 ${UI.fmt(lat.p50_ms ?? 0, 1)} ms · P99 ${UI.fmt(lat.p99_ms ?? 0, 1)} ms</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Total Inferences</span>
+            <span class="kpi-card__value">${metrics.total_inferences ?? 0}</span>
+            <span class="kpi-card__meta">${metrics.projected_count || 0} projected · ${metrics.fallback_count || 0} fallbacks</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Safety Compliance</span>
+            <span class="kpi-card__value">${UI.fmt(metrics.safe_rate_pct ?? 100, 1)}%</span>
+            <span class="kpi-card__meta">Fail-closed guardrails active</span>
+          </div>
         </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Total Inferences</span>
-          <span class="kpi-card__value">${m.total_inferences ?? 0}</span>
-          <span class="kpi-card__meta">${Object.keys(byFamily).length || 0} asset families</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Safe Rate</span>
-          <span class="kpi-card__value">${UI.fmt(m.safe_rate_pct ?? 100, 1)}%</span>
-          <span class="kpi-card__meta">${m.fallback_count || 0} fail-closed fallbacks</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Safety Projections</span>
-          <span class="kpi-card__value">${m.projected_count ?? 0}</span>
-          <span class="kpi-card__meta">Actions clamped to limits</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Latency P50 / P95</span>
-          <span class="kpi-card__value">${UI.fmt(lat.p50_ms, 1)} / ${UI.fmt(lat.p95_ms, 1)} ms</span>
-          <span class="kpi-card__meta">P99: ${UI.fmt(lat.p99_ms, 1)} ms</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-card__label">Live Drift Buffer</span>
-          <span class="kpi-card__value">${drift.current_buffer_size || 0}/${drift.window_capacity || 200}</span>
-          <span class="kpi-card__meta">Status: ${UI.esc(drift.last_report?.status || "UNINITIALIZED")}</span>
+
+        <div class="card">
+          <div class="card__head">
+            <div><h2 class="card__title">Execution Feed</h2><p class="card__sub">Recent <code>/predict</code> &amp; <code>/shadow/telemetry</code> events</p></div>
+          </div>
+          ${recent.length ? `<div class="table-wrap"><table>
+            <thead><tr><th>Time</th><th>Asset</th><th>Outcome</th><th>Explanation</th><th class="num">Latency</th></tr></thead>
+            <tbody>${recent.slice(0, 15).map((r) => `<tr>
+              <td class="mono">${UI.esc(UI.relTime(r.timestamp))}</td>
+              <td><strong>${UI.esc(String(r.asset_family || "–").replace(/_/g, " "))}</strong></td>
+              <td><span class="badge ${r.is_safe ? "badge--ok" : "badge--bad"}">${r.is_safe ? (r.was_projected ? "Projected" : "Safe") : "Fallback"}</span></td>
+              <td style="color:var(--ink-soft);">${UI.esc(r.explanation || "–")}</td>
+              <td class="num">${UI.fmt(r.latency_ms, 1)} ms</td>
+            </tr>`).join("")}</tbody>
+          </table></div>` : `<div class="empty-box">No executions recorded yet.</div>`}
         </div>
       </section>
 
-      <section class="grid-asymmetric" style="margin-bottom:16px;">
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Active Model Runtime & Memory Fingerprint</h2>
-              <p class="card__sub">Verified directly from <code>/serving/fingerprint</code> in server memory</p>
-            </div>
-            <span class="badge ${health.model_loaded ? "badge--ok" : "badge--bad"}">${UI.esc(active.algorithm || "SAC")}</span>
-          </div>
-          <div class="table-wrap">
-            <table class="data">
-              <tbody>
-                <tr><td>Model ID</td><td class="mono">${UI.esc(active.model_id || "none")}</td></tr>
-                <tr><td>Checkpoint Path</td><td class="mono">${UI.esc(active.model_path || "–")}</td></tr>
-                <tr><td>Observation / Action</td><td class="mono">${active.observation_dim || "–"} dims · ${UI.esc(active.action_space || "Box([-1, 1])")}</td></tr>
-                <tr><td>Loaded At</td><td class="mono">${UI.esc(active.loaded_at_iso || "–")}</td></tr>
-                <tr><td>Weights SHA-256</td><td class="mono">${fp.sha256 ? UI.esc(fp.sha256.slice(0, 24) + "…") : "–"}</td></tr>
-                <tr><td>8-Probe Outputs</td><td class="mono">${(fp.probe_actions || []).map((x) => Number(x).toFixed(2)).join(" ") || "–"}</td></tr>
-                <tr><td>In-Memory Heatwave Replay</td><td class="mono">${fp.heatwave_replay ? `cost ${UI.fmt(fp.heatwave_replay.cost_ratio, 3)} · peak ${UI.fmt(fp.heatwave_replay.peak_ratio, 3)}` : "–"}</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Workload by Asset Family</h2>
-              <p class="card__sub">Live inference distribution & shadow SLA metrics</p>
-            </div>
-          </div>
-          <div class="stack-16" style="gap:10px;">
-            ${
-              Object.keys(byFamily).length
-                ? Object.entries(byFamily)
-                    .map(
-                      ([fam, cnt]) => `
-                    <div>
-                      <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:4px;">
-                        <span>${UI.esc(fam.replace(/_/g, " "))}</span>
-                        <strong class="mono">${cnt}</strong>
-                      </div>
-                      <div class="dim-bar"><div style="width:${Math.round((cnt / maxFam) * 100)}%"></div></div>
-                    </div>`
-                    )
-                    .join("")
-                : `<div class="empty-box">No per-family inference counts recorded yet.</div>`
-            }
-          </div>
-          <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border); display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:0.8rem;">
-            <div><span class="card__sub">Shadow Evaluations</span><div class="mono" style="font-weight:600;">${m.shadow_benchmarks?.total_evaluations ?? 0}</div></div>
-            <div><span class="card__sub">Shadow SLA Compliance</span><div class="mono" style="font-weight:600;">${m.shadow_benchmarks?.sla_compliance_pct ?? 100}%</div></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="grid-2" style="margin-bottom:16px;">
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Recent Inference Latency</h2>
-              <p class="card__sub">Last ${obs.latency_series?.length || 0} live executions (ms)</p>
-            </div>
-          </div>
-          <div class="chart chart--sm" id="obs-latency-chart"></div>
-        </div>
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Evaluated Models vs. Safety Gate (1.05)</h2>
-              <p class="card__sub">Measured cost ratio across seeds (amber = Production)</p>
-            </div>
-          </div>
-          <div class="chart chart--sm" id="obs-cost-chart"></div>
-        </div>
-      </section>
-
-      <section class="grid-asymmetric">
-        <div class="card">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Execution History</h2>
-              <p class="card__sub">Live <code>/predict</code> requests logged by <code>ProductionActivityLogger</code></p>
-            </div>
-            <div class="segmented" id="obs-exec-filter">
-              <button type="button" data-f="all" class="on">All</button>
-              <button type="button" data-f="safe">Safe</button>
-              <button type="button" data-f="projected">Projected</button>
-              <button type="button" data-f="fallback">Fallback</button>
-            </div>
-          </div>
-          <div class="table-wrap" style="max-height:340px; overflow:auto;">
-            <table class="data">
-              <thead><tr><th>Time</th><th>Asset</th><th>Action</th><th>Safety</th><th class="num">Latency</th><th>Explanation</th></tr></thead>
-              <tbody id="obs-exec-body"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="stack-16">
-          <div class="card">
-            <div class="card__head">
-              <div>
-                <h2 class="card__title">Warnings, Fallbacks & Drift Alerts</h2>
-                <p class="card__sub">Recent anomalies from <code>serving.log</code> and <code>drift_incidents.jsonl</code></p>
-              </div>
-            </div>
-            ${
-              warnings.length || driftIncidents.length
-                ? `<ul class="event-feed" style="max-height:220px; overflow:auto;">
-                    ${driftIncidents
-                      .slice(0, 5)
-                      .map(
-                        (d) => `<li><div><span class="badge badge--warn">Drift</span> <strong>${UI.esc(d.dataset_name || d.source || "alert")}</strong><div class="card__sub">${UI.esc(d.action_taken || d.status)} · ${UI.esc((d.drifted_features || []).join(", "))}</div></div><span class="mono">${UI.esc((d.timestamp_iso || "").slice(11, 19))}</span></li>`
-                      )
-                      .join("")}
-                    ${warnings
-                      .slice(0, 6)
-                      .map(
-                        (w) => `<li><div><span class="badge ${w.level === "ERROR" ? "badge--bad" : "badge--warn"}">${UI.esc(w.level)}</span> <span style="font-size:0.8rem;">${UI.esc(w.message)}</span></div><span class="mono">${UI.esc((w.timestamp_iso || "").slice(11, 19))}</span></li>`
-                      )
-                      .join("")}
-                  </ul>`
-                : `<div class="empty-box">No warnings or drift incidents logged.</div>`
-            }
-          </div>
-
-          ${
-            UI.can("view_audit")
-              ? `<div class="card">
-                  <div class="card__head">
-                    <div>
-                      <h2 class="card__title">Recent Governance Activity</h2>
-                      <p class="card__sub">Authorized view of registry changes</p>
-                    </div>
-                    <button class="btn btn--ghost btn--sm" type="button" id="obs-go-audit">Full Audit →</button>
-                  </div>
-                  ${
-                    govEvents.length
-                      ? `<ul class="event-feed">${govEvents
-                          .slice(0, 4)
-                          .map(
-                            (ev) => `<li><div><strong>${UI.esc(ev.event)}</strong> · <span class="mono">${UI.esc(ev.model_id)}</span><div class="card__sub">by ${UI.esc(ev.by)} · ${UI.esc(ev.reason || "")}</div></div><span class="mono">${UI.esc((ev.at_iso || "").slice(0, 10))}</span></li>`
-                          )
-                          .join("")}</ul>`
-                      : `<div class="empty-box">No governance events recorded yet.</div>`
-                  }
-                </div>`
-              : ""
-          }
-        </div>
+      <!-- TAB 2: DRIFT -->
+      <section id="mon-drift" ${activeTab === "drift" ? "" : "hidden"}>
+        ${renderDriftPanel()}
       </section>
     `;
 
-    drawLatencyTrend(UI.$("obs-latency-chart"), obs.latency_series || []);
-    drawCostBars(UI.$("obs-cost-chart"), vers.versions || []);
-    renderExecRows();
+    root.querySelectorAll("[data-mtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.mtab;
+        root.querySelectorAll("[data-mtab]").forEach((b) => b.classList.toggle("is-active", b === btn));
+        UI.$("mon-obs").hidden = activeTab !== "obs";
+        UI.$("mon-drift").hidden = activeTab !== "drift";
+      });
+    });
 
-    UI.$("obs-exec-filter")?.querySelectorAll("button").forEach((b) =>
-      b.addEventListener("click", () => {
-        filterMode = b.dataset.f;
-        UI.$("obs-exec-filter").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-        renderExecRows();
-      })
-    );
-    UI.$("obs-refresh-btn")?.addEventListener("click", () => UI.navigate("observability", false));
-    UI.$("obs-go-audit")?.addEventListener("click", () => UI.navigate("audit"));
-    UI.$("obs-reload-btn")?.addEventListener("click", async () => {
-      const btn = UI.$("obs-reload-btn");
-      btn.disabled = true;
-      btn.textContent = "Reloading…";
+    UI.$("m-reload")?.addEventListener("click", async () => {
       try {
-        const res = await UI.post("/reload", {});
-        UI.toast(`Reloaded active model: ${res.active_model?.model_id || "ok"}`);
+        await UI.post("/reload", {});
+        UI.toast("Production model reloaded.");
         await UI.refreshTopStatus();
-        await UI.navigate("observability", false);
+        UI.navigate("observability", false);
+      } catch (e) { UI.toast(`Reload failed: ${e.message}`); }
+    });
+
+    UI.$("d-sev")?.addEventListener("input", () => { UI.$("d-sev-val").textContent = `${Math.round(Number(UI.$("d-sev").value) * 100)}%`; });
+    UI.$("d-eval-btn")?.addEventListener("click", async () => {
+      const btn = UI.$("d-eval-btn");
+      btn.disabled = true;
+      try {
+        const cur = drift.current_buffer_size || 0;
+        const minReq = drift.last_report?.min_required || 20;
+        if (cur < minReq) {
+          btn.textContent = "Seeding…";
+          const needed = minReq - cur;
+          const payload = {
+            asset_descriptor: [10.0, 5.0, 0.95, 0.0, -1.0, 1.0, 0.0, 0.0, 1.0],
+            observation: Array(42).fill(0.5),
+            asset_family: "battery_storage",
+          };
+          await Promise.all(Array.from({ length: needed }, () => UI.post("/predict", payload)));
+        }
+        const r = await UI.post("/monitor/drift/evaluate", {});
+        drift = await UI.api("/monitor/drift/status");
+        UI.$("d-buf-status").textContent = r.status || "NOMINAL";
+        UI.$("d-buf-count").textContent = `${drift.current_buffer_size || r.n_samples || 0} / ${drift.window_capacity || 200}`;
+        btn.textContent = "Evaluate Buffer";
+        UI.toast(`Live buffer (${r.n_samples ?? 0} samples): ${r.status || "evaluated"}`);
       } catch (e) {
-        UI.toast(`Reload failed: ${e.message}`);
+        UI.toast(`Evaluation failed: ${e.message}`);
       } finally {
         btn.disabled = false;
-        btn.textContent = "Hot-Reload Model";
       }
+    });
+    UI.$("d-run-btn")?.addEventListener("click", async () => {
+      try {
+        const r = await UI.post("/demo/drift/run", {
+          mode: UI.$("d-scen").value,
+          severity: Number(UI.$("d-sev").value),
+        });
+        latest = r;
+        const st = String(r.status || "ok").toLowerCase();
+        const badge = UI.$("d-badge");
+        badge.className = `badge ${st === "alarm" ? "badge--bad" : st === "warning" ? "badge--warn" : "badge--ok"}`;
+        badge.textContent = st.toUpperCase();
+        UI.$("d-share").textContent = `${UI.fmt((r.drift_share ?? 0) * 100, 1)}%`;
+        UI.$("d-signals").innerHTML = renderSignals(r);
+        UI.$("d-features").innerHTML = renderFeatures(r);
+        UI.$("d-rec").textContent = r.recommendation?.text || "";
+        UI.toast(`Drift probe (${UI.$("d-scen").value}): ${st.toUpperCase()}`);
+      } catch (e) { UI.toast(`Drift probe failed: ${e.message}`); }
     });
   });
 })();
-
