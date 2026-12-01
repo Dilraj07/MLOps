@@ -337,8 +337,6 @@ class PromotionGate:
         weights = os.path.join(models_dir, f"{model_id}.zip")
         if not os.path.exists(eval_path):
             return refuse(f"No measured evaluation for {model_id} ({eval_path}); only measured versions can be activated.")
-        if not os.path.exists(weights):
-            return refuse(f"Weights for {model_id} not found at {weights}.")
         with open(eval_path, encoding="utf-8") as fh:
             evaluation = json.load(fh)
         kpis = {k: evaluation.get("kpis", {}).get(k) for k in
@@ -346,6 +344,8 @@ class PromotionGate:
         audit = self.evaluate_candidate(model_id, kpis)
         if audit["decision"] != "PASS":
             return refuse("Fails the gate: " + "; ".join(audit["violations"]))
+        if not os.path.exists(weights):
+            return refuse(f"Weights for {model_id} not found at {weights}.")
 
         now = time.time()
         entry = {
