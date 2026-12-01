@@ -187,3 +187,7 @@ input[type="range"] { accent-color: var(--amber-ink); }
 .proof__files { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
 .proof__files a { font-size: 0.74rem; color: var(--ink-soft); overflow-wrap: anywhere; }
 .proof__files a:hover { color: var(--amber-ink); }
+
+/* Production switch proof */
+.switch-proof { border-left: 3px solid var(--amber); padding: var(--s3) 0 var(--s3) var(--s4); margin-bottom: var(--s6); }
+.make-prod { margin-top: var(--s3); }

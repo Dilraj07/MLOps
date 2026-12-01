@@ -68,6 +68,8 @@
           <div class="ver__metrics">cost <b>${fmt(k.cost_total)}</b> · peak <b>${fmt(k.daily_peak_average)}</b> · comfort <b>${fmt((k.discomfort_cold || 0) + (k.discomfort_hot || 0), 2)}</b> °C·h · unserved <b>${fmt(k.unserved_energy, 1)}</b> kWh</div>
           <div class="ver__metrics">${assets}</div>
           ${v.violations && v.violations.length ? `<p class="note">${v.violations.map(esc).join("; ")}</p>` : ""}
+          ${!v.is_production && v.gate_decision === "PASS" && v.weights_present
+            ? `<button class="btn btn--ghost btn--sm make-prod" type="button" data-model="${esc(v.model_id)}">Make Production</button>` : ""}
         </div>
       </li>`;
     }).join("");
@@ -152,6 +154,44 @@
       </ul>
       <p class="note">Draft. Roles (RACI) and official sources for each policy will be added with the governance backend.</p>`;
   }
+
+  // ── Switch / roll back Production, with before/after proof ──────────
+  function proofRows(b, a) {
+    const row = (k, f) => `<tr><td>${k}</td><td class="mono">${f(b)}</td><td class="mono">${f(a)}</td></tr>`;
+    const short = (h) => (h ? `${h.slice(0, 12)}…` : "–");
+    return row("Model in memory", (x) => esc(x.model_id)) +
+      row("Weights file SHA-256", (x) => short(x.sha256)) +
+      row("Loaded at", (x) => esc(x.loaded_at_iso || "–")) +
+      row("Actions on 8 fixed probe inputs", (x) => (x.probe_actions || []).map((v) => v.toFixed(2)).join(" ")) +
+      row("Heatwave replay: cost / peak vs no control", (x) => x.heatwave_replay ? `${fmt(x.heatwave_replay.cost_ratio)} / ${fmt(x.heatwave_replay.peak_ratio)}` : "–");
+  }
+  async function switchProduction(url, payload) {
+    const by = $("switch-by").value.trim();
+    if (!by) { $("switch-proof").innerHTML = `<p class="empty">Enter who is approving the change.</p>`; $("switch-by").focus(); return; }
+    $("switch-proof").innerHTML = `<p class="empty">Switching and re-loading the model…</p>`;
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, approved_by: by, reason: $("switch-reason").value.trim() }) });
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.detail || r.statusText);
+      $("switch-proof").innerHTML = `
+        <div class="switch-proof">
+          <p class="h3">${esc(body.action)} · ${esc(body.from)} → ${esc(body.to)} · by ${esc(body.approved_by)}</p>
+          <table class="data"><thead><tr><th>Evidence (read from the running API)</th><th>Before</th><th>After</th></tr></thead>
+          <tbody>${proofRows(body.before, body.after)}</tbody></table>
+          <p class="note">Values come from <a href="/serving/fingerprint" target="_blank" rel="noopener">/serving/fingerprint</a>, computed from the model in memory. A different hash, different probe actions and a different replay show the switch is real.</p>
+        </div>`;
+      await loadOps();
+    } catch (e) {
+      $("switch-proof").innerHTML = `<p class="empty">Refused: ${esc(e.message)}</p>`;
+      await loadOps();
+    }
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest(".make-prod");
+    if (b) switchProduction("/registry/activate", { model_id: b.dataset.model });
+  });
+  $("rollback-btn").addEventListener("click", () => switchProduction("/registry/rollback-previous", {}));
 
   // ── Pipeline ──────────────────────────────────────────────────────────
   async function loadPipeline() {

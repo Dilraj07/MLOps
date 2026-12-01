@@ -595,6 +595,93 @@ async def reload_model_endpoint():
         raise HTTPException(status_code=500, detail=f"Failed to reload model: {e}")
 
 
+class ActivateRequest(BaseModel):
+    """Switch Production to a measured version (or roll back), with a named approver."""
+    model_id: Optional[str] = None
+    approved_by: str
+    reason: str = ""
+
+
+def serving_fingerprint() -> Dict[str, Any]:
+    """Evidence of which model is loaded in memory right now.
+
+    Returns the active model id and file, the file's SHA-256, the actions it outputs for
+    8 fixed probe inputs (seeded), and its cost ratio on a 24 h battery replay. All values
+    are computed from the in-memory model, so they change when the model changes.
+    """
+    import hashlib
+
+    from src.assets.schema import AssetDescriptor
+    from src.serving import demo
+
+    with _model_lock:
+        model = _loaded_model
+        info = dict(_active_model_info)
+    if model is None:
+        return {"loaded": False}
+    path = info.get("model_path")
+    sha = None
+    if path and os.path.exists(path):
+        with open(path, "rb") as fh:
+            sha = hashlib.sha256(fh.read()).hexdigest()
+    dim = int(model.observation_space.shape[0])
+    probes = np.random.RandomState(2024).normal(0.0, 1.0, size=(8, dim)).astype(np.float32)
+    actions = [round(float(np.asarray(model.predict(p, deterministic=True)[0]).flatten()[0]), 4) for p in probes]
+    replay = None
+    if dim == 9 + demo.STATE_DIM:
+        desc = AssetDescriptor.load_yaml("configs/descriptors/residential_battery_10kwh.yaml")
+        res = demo.replay_storage(desc, "heatwave_peak", demo.make_policy_fn(model))
+        replay = {"scenario": "heatwave_peak", **{k: res["controllers"]["rl_policy"]["summary"][k]
+                                                  for k in ("cost_ratio", "peak_ratio")}}
+    return {"loaded": True, "model_id": info.get("model_id"), "model_path": path, "sha256": sha,
+            "loaded_at_iso": info.get("loaded_at_iso"), "probe_actions": actions, "heatwave_replay": replay}
+
+
+@app.get("/serving/fingerprint")
+def fingerprint_endpoint():
+    """Prove which model is serving: file hash, probe outputs and a live replay from memory."""
+    return serving_fingerprint()
+
+
+def _switch_production(model_id: str, approved_by: str, reason: str, action: str) -> Dict[str, Any]:
+    gate = PromotionGate()
+    before = serving_fingerprint()
+    result = gate.activate(model_id, approved_by, reason, action=action)
+    if result["status"] != "ACTIVATED":
+        raise HTTPException(status_code=400, detail=result["reason"])
+    load_model()
+    after = serving_fingerprint()
+    logger.warning(
+        f"Production switched {result['from']} -> {result['to']} by {approved_by} ({action})",
+        extra={"extra_data": {"from": result["from"], "to": result["to"], "by": approved_by, "reason": reason}},
+    )
+    return {**result, "before": before, "after": after}
+
+
+@app.post("/registry/activate")
+def activate_endpoint(request: ActivateRequest):
+    """Make a measured, gate-passing version Production and hot-load it."""
+    if not request.model_id:
+        raise HTTPException(status_code=400, detail="model_id is required")
+    return _switch_production(request.model_id, request.approved_by, request.reason, "activate")
+
+
+@app.post("/registry/rollback-previous")
+def rollback_previous_endpoint(request: ActivateRequest):
+    """Roll back to the most recent earlier Production version that was measured and passes the gate."""
+    target = PromotionGate().previous_measured()
+    if target is None:
+        raise HTTPException(status_code=400, detail="No earlier measured Production version that passes the gate. "
+                                                    "Choose a version to activate instead.")
+    return _switch_production(target, request.approved_by, request.reason, "rollback")
+
+
+@app.get("/registry/events")
+def registry_events(limit: int = 50):
+    """Recent activation and rollback events (including refusals), newest first."""
+    return {"events": PromotionGate().events(limit)}
+
+
 @app.post("/rollback")
 async def rollback_model_endpoint():
     """

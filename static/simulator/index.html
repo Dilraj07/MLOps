@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/simulator/base.css?v=2" />
-  <link rel="stylesheet" href="/static/simulator/energy.css?v=5" />
+  <link rel="stylesheet" href="/static/simulator/energy.css?v=6" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -275,13 +275,20 @@
         <span class="status-tag is-live">Live data</span>
       </header>
 
+      <form class="controls" id="switch-form" onsubmit="return false">
+        <label class="field"><span>Approved by</span><input type="text" id="switch-by" placeholder="your name" maxlength="60" /></label>
+        <label class="field field--wide"><span>Reason</span><input type="text" id="switch-reason" placeholder="e.g. drift lab: winter, policy cost +6%" maxlength="160" /></label>
+        <button class="btn" type="button" id="rollback-btn">Roll back to previous</button>
+      </form>
+      <div id="switch-proof"></div>
+
       <div class="split split--versions">
         <ol class="lineage" id="lineage"><li class="empty">Loading…</li></ol>
         <aside>
           <h3 class="h3">Cost vs no control, by seed</h3>
           <div id="cost-chart" class="chart"></div>
           <div class="gates" id="gate-panel"></div>
-          <p class="note">Promote and rollback from this page arrive with sign-in. Today promotion goes through <span class="mono">POST /registry/approve</span>.</p>
+          <p class="note">Only versions measured by the evaluator, with weights on disk and a passing gate, can become Production. Every switch and refusal is recorded.</p>
         </aside>
       </div>
     </section>
@@ -342,7 +349,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <span id="apiDot" hidden></span><span id="modelLabel" hidden></span>
   <script src="/static/simulator/app.js?v=2"></script>
-  <script src="/static/simulator/ops.js?v=5"></script>
+  <script src="/static/simulator/ops.js?v=6"></script>
   <script src="/static/simulator/drift.js?v=2"></script>
 </body>
 </html>

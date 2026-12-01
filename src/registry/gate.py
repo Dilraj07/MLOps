@@ -283,6 +283,10 @@ class PromotionGate:
         prev_entry = next((item for item in state["history"] if item["model_id"] == prev_id), None)
         if not prev_entry:
             return {"status": "ROLLBACK_FAILED", "reason": f"Previous model {prev_id} not found."}
+        recheck = self.evaluate_candidate(prev_id, prev_entry.get("kpis") or {})
+        if recheck["decision"] != "PASS":
+            return {"status": "ROLLBACK_FAILED",
+                    "reason": f"Previous model {prev_id} fails the gate: {'; '.join(recheck['violations'])}"}
         prev_path = prev_entry.get("model_path")
         if prev_path and not os.path.exists(prev_path):
             return {
@@ -297,6 +301,108 @@ class PromotionGate:
             "active_production": prev_id,
             "rolled_back_from": curr_prod["model_id"],
         }
+
+    def activate(self, model_id: str, approver: str, reason: str = "",
+                 models_dir: str = "models", action: str = "activate") -> Dict[str, Any]:
+        """Make a measured version Production (switch or roll back), after re-checking the gate.
+
+        Only versions with an evaluation file from the fixed KPI evaluator
+        (``<models_dir>/<model_id>_eval.json``) and weights on disk are eligible, so registry
+        entries carrying old unmeasured scores can never be restored.
+
+        Args:
+            model_id: Version to activate, e.g. ``generalist_v3_s33``.
+            approver: Person making the change (recorded).
+            reason: Why (recorded), e.g. "drift alarm: winter".
+            models_dir: Folder with ``<model_id>.zip`` and ``<model_id>_eval.json``.
+            action: ``activate`` or ``rollback``, recorded in the audit events.
+
+        Returns:
+            ``{"status": "ACTIVATED", ...}`` or ``{"status": "REFUSED", "reason": ...}``.
+        """
+        approver = (approver or "").strip()
+        state = self._read()
+        current = (state.get("production") or {}).get("model_id")
+
+        def refuse(why: str) -> Dict[str, Any]:
+            self._event(state, f"{action}_refused", model_id, approver, reason, {"why": why, "from": current})
+            self._write(state)
+            return {"status": "REFUSED", "reason": why, "model_id": model_id}
+
+        if not approver:
+            return {"status": "REFUSED", "reason": "An approver name is required.", "model_id": model_id}
+        if model_id == current:
+            return refuse(f"{model_id} is already Production.")
+        eval_path = os.path.join(models_dir, f"{model_id}_eval.json")
+        weights = os.path.join(models_dir, f"{model_id}.zip")
+        if not os.path.exists(eval_path):
+            return refuse(f"No measured evaluation for {model_id} ({eval_path}); only measured versions can be activated.")
+        if not os.path.exists(weights):
+            return refuse(f"Weights for {model_id} not found at {weights}.")
+        with open(eval_path, encoding="utf-8") as fh:
+            evaluation = json.load(fh)
+        kpis = {k: evaluation.get("kpis", {}).get(k) for k in
+                ("cost_total", "daily_peak_average", "discomfort_cold", "discomfort_hot", "unserved_energy")}
+        audit = self.evaluate_candidate(model_id, kpis)
+        if audit["decision"] != "PASS":
+            return refuse("Fails the gate: " + "; ".join(audit["violations"]))
+
+        now = time.time()
+        entry = {
+            "model_id": model_id, "model_path": weights.replace(os.sep, "/"), "algorithm": "SAC",
+            "kpis": kpis, "gate_decision": "PASS",
+            "promoted_at": now, "promoted_at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+            "previous_production": current,
+            "metadata": {"approved_by": approver, "reason": reason, "action": action,
+                         "evaluation_file": eval_path.replace(os.sep, "/"), "seed": evaluation.get("seed"),
+                         "steps": evaluation.get("steps")},
+        }
+        state["production"] = entry
+        state.setdefault("history", []).append(entry)
+        self._event(state, action, model_id, approver, reason, {"from": current})
+        self._write(state)
+        return {"status": "ACTIVATED", "action": action, "from": current, "to": model_id,
+                "gate": audit, "approved_by": approver}
+
+    def previous_measured(self, models_dir: str = "models") -> Optional[str]:
+        """Most recent earlier Production version that was measured and still passes the gate."""
+        state = self._read()
+        prod = state.get("production") or {}
+        current = prod.get("model_id")
+        seen = {current}
+        order = [prod.get("previous_production")] + [e.get("model_id") for e in reversed(state.get("history", []))]
+        for mid in order:
+            if not mid or mid in seen:
+                continue
+            seen.add(mid)
+            eval_path = os.path.join(models_dir, f"{mid}_eval.json")
+            if os.path.exists(eval_path) and os.path.exists(os.path.join(models_dir, f"{mid}.zip")):
+                with open(eval_path, encoding="utf-8") as fh:
+                    k = json.load(fh).get("kpis", {})
+                if self.evaluate_candidate(mid, k)["decision"] == "PASS":
+                    return mid
+        return None
+
+    def events(self, limit: int = 50) -> list:
+        """Recent activation and rollback events, newest first."""
+        return list(reversed(self._read().get("events", [])))[:limit]
+
+    def _read(self) -> Dict[str, Any]:
+        with open(self.registry_file, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    def _write(self, state: Dict[str, Any]) -> None:
+        with open(self.registry_file, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+
+    @staticmethod
+    def _event(state: Dict[str, Any], event: str, model_id: str, approver: str, reason: str,
+               details: Dict[str, Any]) -> None:
+        now = time.time()
+        state.setdefault("events", []).append({
+            "event": event, "model_id": model_id, "by": approver, "reason": reason,
+            "at": now, "at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), **details,
+        })
 
     def get_production_model(self) -> Optional[Dict[str, Any]]:
         with open(self.registry_file, "r", encoding="utf-8") as f:
