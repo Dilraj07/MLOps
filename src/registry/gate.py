@@ -268,9 +268,68 @@ class PromotionGate:
                 c["status"] = "APPROVED" if result.get("promoted") else "REJECTED"
                 c["approved_by"] = approved_by.strip()
                 c["reviewed_at"] = time.time()
+                c["reviewed_at_iso"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(c["reviewed_at"]))
+        self._event(
+            state,
+            "approve" if result.get("promoted") else "approve_refused",
+            candidate_id,
+            approved_by.strip(),
+            str(entry.get("metadata", {}).get("reason", "Candidate promotion")),
+            {"kpis": entry.get("kpis", {}), "violations": result.get("violations", [])},
+        )
         with open(self.registry_file, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2)
         return result
+
+    def reject_candidate(
+        self,
+        candidate_id: str,
+        rejected_by: str,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """Reject a staged ``PENDING_APPROVAL`` candidate with an auditable reason.
+
+        Args:
+            candidate_id: Identifier of a candidate previously recorded by :meth:`stage_candidate`.
+            rejected_by: Name/handle of the human approver performing the rejection.
+            reason: Rationale recorded in the candidate entry and registry event log.
+
+        Returns:
+            Dict with ``status`` in ``{"REJECTED", "REJECTION_FAILED"}``.
+        """
+        if not rejected_by or not rejected_by.strip():
+            return {"status": "REJECTION_FAILED", "reason": "An approver name is required."}
+        state = self._read()
+        candidates = state.get("candidates", [])
+        entry = next((c for c in reversed(candidates) if c.get("model_id") == candidate_id), None)
+        if entry is None:
+            return {"status": "REJECTION_FAILED", "reason": f"Candidate '{candidate_id}' not found."}
+        if entry.get("status") != "PENDING_APPROVAL":
+            return {
+                "status": "REJECTION_FAILED",
+                "reason": f"Candidate '{candidate_id}' has status '{entry.get('status')}', not PENDING_APPROVAL.",
+            }
+        now = time.time()
+        actor = rejected_by.strip()
+        clean_reason = (reason or "").strip() or "Rejected by approver"
+        entry["status"] = "REJECTED"
+        entry["rejected_by"] = actor
+        entry["reviewed_at"] = now
+        entry["reviewed_at_iso"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        entry["rejection_reason"] = clean_reason
+        self._event(state, "reject", candidate_id, actor, clean_reason, {"kpis": entry.get("kpis", {})})
+        self._write(state)
+        return {
+            "status": "REJECTED",
+            "candidate_id": candidate_id,
+            "rejected_by": actor,
+            "reason": clean_reason,
+            "reviewed_at_iso": entry["reviewed_at_iso"],
+        }
+
+    def list_candidates(self, limit: int = 100) -> list:
+        """Return staged candidates newest first."""
+        return list(reversed(self._read().get("candidates", [])))[:limit]
 
     def rollback(self) -> Dict[str, Any]:
         """Rollback production model to the immediately preceding version."""

@@ -14,6 +14,12 @@ import pandas as pd
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _isolate_auth_env(monkeypatch):
+    """Prevent a developer's local .env AUTH_REQUIRED=true from breaking non-auth unit tests."""
+    monkeypatch.setenv("AUTH_REQUIRED", "false")
+
+
 @pytest.fixture
 def sample_timeseries_df():
     """Generates synthetic hourly building time series data for 100 hours."""

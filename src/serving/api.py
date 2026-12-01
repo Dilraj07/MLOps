@@ -15,19 +15,29 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import Counter, Histogram, generate_latest
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 from src.monitor.continuous_monitor import LiveTrafficDriftMonitor
 from src.registry.gate import PromotionGate
+from src.serving.audit_store import audit_store, export_audit_csv, read_recent_jsonl
+from src.serving.auth import (
+    ROLE_HIERARCHY,
+    AuthUser,
+    build_auth_router,
+    get_auth_settings,
+    require_role,
+    require_role_or_api_key,
+    try_get_authenticated_user,
+)
 from src.serving.demo_routes import build_demo_router
-from src.serving.logger import logger
+from src.serving.logger import LOG_FILE, logger
 from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
 from src.training.train_generalist_runner import train_and_save_generalist
 
@@ -348,7 +358,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Production CORS: allow localhost ports and Docker internal networks
+# Production CORS: allow localhost ports, Docker internal networks, and configured deploy origins
 ALLOWED_ORIGINS = [
     "http://localhost:3000",   # Grafana
     "http://127.0.0.1:3000",
@@ -356,7 +366,7 @@ ALLOWED_ORIGINS = [
     "http://127.0.0.1:8501",
     "http://localhost:8000",   # Serving API
     "http://127.0.0.1:8000",
-]
+] + [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
@@ -369,20 +379,48 @@ app.add_middleware(
 
 @app.middleware("http")
 async def combined_logging_and_security_middleware(request: Request, call_next):
-    """Production request pipeline: handles API key verification, tracing, and structured logging."""
+    """Production request pipeline: handles API key / JWT session verification, tracing, access audit, and structured logging."""
     configured_key = os.getenv("API_KEY")
+    authed_user: Optional[AuthUser] = None
+    used_api_key = False
+    try:
+        authed_user = try_get_authenticated_user(request)
+    except HTTPException as exc:
+        return Response(
+            content=json.dumps({"detail": exc.detail}),
+            status_code=exc.status_code,
+            media_type="application/json",
+        )
+
     if configured_key:
-        exempt_paths = ["/health", "/ready", "/metrics", "/docs", "/openapi.json"]
-        # The simulator page and its static assets carry no data; /demo/* stays protected.
-        is_public_asset = request.url.path == "/sim" or request.url.path.startswith("/static/")
+        exempt_paths = [
+            "/health",
+            "/ready",
+            "/metrics",
+            "/docs",
+            "/openapi.json",
+            "/auth/config",
+            "/auth/github/login",
+            "/auth/github/callback",
+        ]
+        # The app pages and static assets carry no sensitive data; /demo/* and API endpoints stay protected.
+        is_public_asset = (
+            request.url.path in {"/", "/sim", "/app"}
+            or request.url.path.startswith("/app/")
+            or request.url.path.startswith("/static/")
+        )
         if request.url.path not in exempt_paths and not is_public_asset:
             client_key = request.headers.get("X-API-Key")
-            if client_key != configured_key:
+            if client_key == configured_key:
+                used_api_key = True
+            elif authed_user is None:
                 return Response(
-                    content=json.dumps({"detail": "Unauthorized: Invalid or missing X-API-Key header"}),
+                    content=json.dumps({"detail": "Unauthorized: Invalid or missing credentials"}),
                     status_code=401,
                     media_type="application/json",
                 )
+    elif request.headers.get("X-API-Key") and os.getenv("API_KEY"):
+        used_api_key = True
 
     corr_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
     t_start = time.time()
@@ -391,13 +429,29 @@ async def combined_logging_and_security_middleware(request: Request, call_next):
     response.headers["X-Correlation-ID"] = corr_id
     response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
 
-    if request.url.path not in ["/metrics"]:
+    path = request.url.path
+    if not path.startswith("/static/") and path not in {"/health", "/ready", "/metrics", "/favicon.ico"}:
+        actor = authed_user.handle if authed_user else ("api_key" if used_api_key else "anonymous")
+        role = authed_user.role if authed_user else ("service" if used_api_key else "unauthenticated")
+        client_ip = request.client.host if request.client else "unknown"
+        audit_store.record_access_event(
+            actor=actor,
+            role=role,
+            resource=path,
+            method=request.method,
+            status_code=response.status_code,
+            latency_ms=duration_ms,
+            client_ip=client_ip,
+            correlation_id=corr_id,
+        )
+
+    if path not in ["/metrics"]:
         logger.info(
-            f"{request.method} {request.url.path} [{response.status_code}] {duration_ms:.2f}ms",
+            f"{request.method} {path} [{response.status_code}] {duration_ms:.2f}ms",
             extra={
                 "correlation_id": corr_id,
                 "extra_data": {
-                    "path": request.url.path,
+                    "path": path,
                     "method": request.method,
                     "status_code": response.status_code,
                     "duration_ms": round(duration_ms, 2),
@@ -527,7 +581,7 @@ async def ready():
 
 
 @app.get("/metadata", response_model=MetadataResponse)
-async def metadata():
+async def metadata(user: Optional[AuthUser] = Depends(require_role("viewer"))):
     """Inspect active serving runtime metadata, supported asset families, and schema contract."""
     from src.registry.gate import PromotionGate
     gate = PromotionGate()
@@ -552,17 +606,38 @@ async def metadata():
 class ApproveCandidateRequest(BaseModel):
     """Human sign-off for promoting a staged retraining candidate."""
     candidate_id: str
-    approved_by: str
+    approved_by: Optional[str] = None
+
+
+class RejectCandidateRequest(BaseModel):
+    """Human rejection for a staged retraining candidate."""
+    candidate_id: str
+    rejected_by: Optional[str] = None
+    reason: str = ""
+
+
+@app.get("/registry/candidates")
+async def list_candidates_endpoint(
+    limit: int = 100,
+    user: Optional[AuthUser] = Depends(require_role("auditor")),
+):
+    """Return staged retraining candidates (pending, approved, rejected), newest first."""
+    gate = PromotionGate()
+    return {"candidates": gate.list_candidates(limit=limit)}
 
 
 @app.post("/registry/approve")
-async def approve_candidate_endpoint(request: ApproveCandidateRequest):
+async def approve_candidate_endpoint(
+    request: ApproveCandidateRequest,
+    user: Optional[AuthUser] = Depends(require_role("approver")),
+):
     """
     Promote a PENDING_APPROVAL candidate to Production after explicit human approval,
     then hot-reload it. The candidate's KPIs are re-audited by the PromotionGate.
     """
+    approver = user.handle if user is not None else (request.approved_by or "")
     gate = PromotionGate()
-    result = gate.approve_candidate(request.candidate_id, request.approved_by)
+    result = gate.approve_candidate(request.candidate_id, approver)
     if result.get("status") == "APPROVAL_FAILED":
         raise HTTPException(status_code=400, detail=result.get("reason", "Approval failed"))
     if not result.get("promoted"):
@@ -575,18 +650,58 @@ async def approve_candidate_endpoint(request: ApproveCandidateRequest):
     except Exception as e:
         logger.error(f"Approved candidate {request.candidate_id} promoted but reload failed: {e}")
         raise HTTPException(status_code=500, detail=f"Promoted but failed to load model: {e}")
+    audit_store.record_audit_event(
+        category="governance",
+        action="candidate_approved",
+        actor=approver,
+        role=user.role if user else "approver",
+        outcome="promoted",
+        target=request.candidate_id,
+        details={"kpis": result.get("kpis_evaluated", {})},
+    )
     logger.warning(
-        f"Candidate {request.candidate_id} promoted to Production by {request.approved_by}",
-        extra={"extra_data": {"candidate_id": request.candidate_id, "approved_by": request.approved_by}},
+        f"Candidate {request.candidate_id} promoted to Production by {approver}",
+        extra={"extra_data": {"candidate_id": request.candidate_id, "approved_by": approver}},
     )
     return {"status": "APPROVED_AND_PROMOTED", "active_model": _active_model_info, "promotion": result}
 
 
+@app.post("/registry/reject")
+async def reject_candidate_endpoint(
+    request: RejectCandidateRequest,
+    user: Optional[AuthUser] = Depends(require_role("approver")),
+):
+    """Reject a staged PENDING_APPROVAL candidate with an auditable reason."""
+    actor = user.handle if user is not None else (request.rejected_by or "")
+    gate = PromotionGate()
+    result = gate.reject_candidate(request.candidate_id, actor, request.reason)
+    if result.get("status") == "REJECTION_FAILED":
+        raise HTTPException(status_code=400, detail=result.get("reason", "Rejection failed"))
+    audit_store.record_audit_event(
+        category="governance",
+        action="candidate_rejected",
+        actor=actor,
+        role=user.role if user else "approver",
+        outcome="rejected",
+        target=request.candidate_id,
+        details={"reason": result.get("reason", "")},
+    )
+    return result
+
+
 @app.post("/reload")
-async def reload_model_endpoint():
+async def reload_model_endpoint(user: Optional[AuthUser] = Depends(require_role("approver"))):
     """Hot-reload the active production model from the registry without restarting the server."""
     try:
         load_model()
+        audit_store.record_audit_event(
+            category="governance",
+            action="model_reloaded",
+            actor=user.handle if user else "sandbox",
+            role=user.role if user else "approver",
+            outcome="success",
+            target=str(_active_model_info.get("model_id", "")),
+        )
         return {
             "status": "RELOAD_SUCCESSFUL",
             "active_model": _active_model_info,
@@ -598,7 +713,7 @@ async def reload_model_endpoint():
 class ActivateRequest(BaseModel):
     """Switch Production to a measured version (or roll back), with a named approver."""
     model_id: Optional[str] = None
-    approved_by: str
+    approved_by: Optional[str] = None
     reason: str = ""
 
 
@@ -638,19 +753,37 @@ def serving_fingerprint() -> Dict[str, Any]:
 
 
 @app.get("/serving/fingerprint")
-def fingerprint_endpoint():
+def fingerprint_endpoint(user: Optional[AuthUser] = Depends(require_role("viewer"))):
     """Prove which model is serving: file hash, probe outputs and a live replay from memory."""
     return serving_fingerprint()
 
 
-def _switch_production(model_id: str, approved_by: str, reason: str, action: str) -> Dict[str, Any]:
+def _switch_production(model_id: str, approved_by: str, reason: str, action: str, actor_role: str = "approver") -> Dict[str, Any]:
     gate = PromotionGate()
     before = serving_fingerprint()
     result = gate.activate(model_id, approved_by, reason, action=action)
     if result["status"] != "ACTIVATED":
+        audit_store.record_audit_event(
+            category="governance",
+            action=f"{action}_refused",
+            actor=approved_by or "unknown",
+            role=actor_role,
+            outcome="refused",
+            target=model_id,
+            details={"reason": result.get("reason", "")},
+        )
         raise HTTPException(status_code=400, detail=result["reason"])
     load_model()
     after = serving_fingerprint()
+    audit_store.record_audit_event(
+        category="governance",
+        action=action,
+        actor=approved_by,
+        role=actor_role,
+        outcome="success",
+        target=model_id,
+        details={"from": result.get("from"), "to": result.get("to"), "reason": reason},
+    )
     logger.warning(
         f"Production switched {result['from']} -> {result['to']} by {approved_by} ({action})",
         extra={"extra_data": {"from": result["from"], "to": result["to"], "by": approved_by, "reason": reason}},
@@ -659,31 +792,70 @@ def _switch_production(model_id: str, approved_by: str, reason: str, action: str
 
 
 @app.post("/registry/activate")
-def activate_endpoint(request: ActivateRequest):
+def activate_endpoint(
+    request: ActivateRequest,
+    user: Optional[AuthUser] = Depends(require_role("approver")),
+):
     """Make a measured, gate-passing version Production and hot-load it."""
     if not request.model_id:
         raise HTTPException(status_code=400, detail="model_id is required")
-    return _switch_production(request.model_id, request.approved_by, request.reason, "activate")
+    approver = user.handle if user is not None else (request.approved_by or "")
+    return _switch_production(request.model_id, approver, request.reason, "activate", user.role if user else "approver")
 
 
 @app.post("/registry/rollback-previous")
-def rollback_previous_endpoint(request: ActivateRequest):
+def rollback_previous_endpoint(
+    request: ActivateRequest,
+    user: Optional[AuthUser] = Depends(require_role("approver")),
+):
     """Roll back to the most recent earlier Production version that was measured and passes the gate."""
     target = PromotionGate().previous_measured()
     if target is None:
         raise HTTPException(status_code=400, detail="No earlier measured Production version that passes the gate. "
                                                     "Choose a version to activate instead.")
-    return _switch_production(target, request.approved_by, request.reason, "rollback")
+    approver = user.handle if user is not None else (request.approved_by or "")
+    return _switch_production(target, approver, request.reason, "rollback", user.role if user else "approver")
+
+
+@app.get("/registry/rollback-status")
+def rollback_status_endpoint(user: Optional[AuthUser] = Depends(require_role("auditor"))):
+    """Report current production model, rollback target eligibility, and measured KPIs."""
+    gate = PromotionGate()
+    prod = gate.get_production_model() or {}
+    target_id = gate.previous_measured()
+    target_eval = None
+    if target_id:
+        eval_path = os.path.join("models", f"{target_id}_eval.json")
+        if os.path.exists(eval_path):
+            try:
+                with open(eval_path, "r", encoding="utf-8") as fh:
+                    target_eval = json.load(fh)
+            except Exception:
+                target_eval = None
+    return {
+        "current_production": prod,
+        "eligible": target_id is not None,
+        "target_model_id": target_id,
+        "target_evaluation": target_eval,
+        "reason": (
+            f"Ready to roll back from {prod.get('model_id', 'unknown')} to measured gate-passing version {target_id}."
+            if target_id
+            else "No earlier measured Production version passing the safety gate is available on disk."
+        ),
+    }
 
 
 @app.get("/registry/events")
-def registry_events(limit: int = 50):
-    """Recent activation and rollback events (including refusals), newest first."""
+def registry_events(
+    limit: int = 50,
+    user: Optional[AuthUser] = Depends(require_role("auditor")),
+):
+    """Recent activation, approval, rejection, and rollback events (including refusals), newest first."""
     return {"events": PromotionGate().events(limit)}
 
 
 @app.post("/rollback")
-async def rollback_model_endpoint():
+async def rollback_model_endpoint(user: Optional[AuthUser] = Depends(require_role("approver"))):
     """
     Automated or manual rollback to the previous production model in the registry.
     Restores the previous model pointer in registry_state.json and immediately hot-reloads it.
@@ -694,6 +866,15 @@ async def rollback_model_endpoint():
     if result.get("status") == "ROLLBACK_SUCCESSFUL":
         try:
             load_model()
+            audit_store.record_audit_event(
+                category="governance",
+                action="rollback",
+                actor=user.handle if user else "sandbox",
+                role=user.role if user else "approver",
+                outcome="success",
+                target=str(result.get("active_production", "")),
+                details={"from": result.get("rolled_back_from")},
+            )
             logger.warning(
                 f"Production model rolled back cleanly: active model is now {_active_model_info.get('model_id')}",
                 extra={"extra_data": result},
@@ -818,20 +999,32 @@ async def drift_alert_webhook(raw_request: Request):
 
 
 @app.get("/monitor/drift/status")
-async def get_drift_monitor_status():
+async def get_drift_monitor_status(user: Optional[AuthUser] = Depends(require_role("viewer"))):
     """Retrieve telemetry status and recent distribution stats from the continuous monitor."""
     return _live_drift_monitor.get_status()
 
 
 @app.post("/monitor/drift/evaluate")
-async def force_drift_evaluation():
+async def force_drift_evaluation(user: Optional[AuthUser] = Depends(require_role("auditor"))):
     """Manually force evaluation of the rolling traffic buffer against baseline."""
     report = _live_drift_monitor.evaluate_drift(force=True)
+    audit_store.record_audit_event(
+        category="drift",
+        action="continuous_drift_evaluate",
+        actor=user.handle if user else "sandbox",
+        role=user.role if user else "auditor",
+        outcome=str(report.get("status", "unknown")).lower(),
+        target="live_traffic_buffer",
+        details={"drift_detected": report.get("drift_detected"), "n_samples": report.get("n_samples")},
+    )
     return report
 
 
 @app.get("/alerts/drift/history")
-async def drift_alert_history(limit: int = 50):
+async def drift_alert_history(
+    limit: int = 50,
+    user: Optional[AuthUser] = Depends(require_role("auditor")),
+):
     """Retrieve audit history of processed drift incidents from persistent on-disk storage."""
     if not os.path.exists(INCIDENTS_LOG_FILE):
         return {"total_incidents": 0, "incidents": []}
@@ -851,7 +1044,10 @@ async def drift_alert_history(limit: int = 50):
 
 
 @app.post("/predict", response_model=InferenceResponse)
-async def predict(request: InferenceRequest):
+async def predict(
+    request: InferenceRequest,
+    user: Optional[AuthUser] = Depends(require_role_or_api_key("viewer")),
+):
     """
     Get safe control action for current observation + asset descriptor.
     Enforces strict dimension validation, NaN/Inf fail-closed fallback,
@@ -980,7 +1176,10 @@ async def predict(request: InferenceRequest):
 
 
 @app.post("/compatibility/check")
-async def check_compatibility(request: CompatibilityRequest):
+async def check_compatibility(
+    request: CompatibilityRequest,
+    user: Optional[AuthUser] = Depends(require_role_or_api_key("viewer")),
+):
     """Run compatibility assessment for a new asset."""
     from src.assets.schema import AssetDescriptor
     from src.compatibility.checker import CompatibilityChecker
@@ -1006,7 +1205,10 @@ async def check_compatibility(request: CompatibilityRequest):
 
 
 @app.post("/transfer/diagnose")
-async def diagnose_transfer_failure(request: DiagnoseRequest):
+async def diagnose_transfer_failure(
+    request: DiagnoseRequest,
+    user: Optional[AuthUser] = Depends(require_role_or_api_key("viewer")),
+):
     """Diagnose transfer failure root-causes and generate an Asset Optimization Plan."""
     from src.assets.schema import AssetDescriptor
     from src.compatibility.checker import CompatibilityChecker
@@ -1037,7 +1239,10 @@ async def diagnose_transfer_failure(request: DiagnoseRequest):
 
 
 @app.post("/transfer/evaluate")
-async def evaluate_transfer(request: TransferRequest):
+async def evaluate_transfer(
+    request: TransferRequest,
+    user: Optional[AuthUser] = Depends(require_role_or_api_key("viewer")),
+):
     """Run zero-shot transfer evaluation."""
     TRANSFER_ATTEMPTS.labels(verdict="attempted").inc()
 
@@ -1059,8 +1264,11 @@ async def evaluate_transfer(request: TransferRequest):
 
 
 @app.post("/load")
-async def load_model_endpoint(model_path: str = "models/generalist_sac.zip",
-                                algorithm: str = "SAC"):
+async def load_model_endpoint(
+    model_path: str = "models/generalist_sac.zip",
+    algorithm: str = "SAC",
+    user: Optional[AuthUser] = Depends(require_role("approver")),
+):
     """Load or reload a model for serving."""
     try:
         load_model(model_path, algorithm)
@@ -1070,7 +1278,10 @@ async def load_model_endpoint(model_path: str = "models/generalist_sac.zip",
 
 
 @app.post("/shadow/telemetry")
-async def shadow_telemetry_endpoint(request: ShadowTelemetryRequest):
+async def shadow_telemetry_endpoint(
+    request: ShadowTelemetryRequest,
+    user: Optional[AuthUser] = Depends(require_role_or_api_key("viewer")),
+):
     """
     Sandboxed shadow-mode inference evaluating edge telemetry frame.
     Enforces freshness (>300s), NaN check, fail-closed RBC, and latency SLA (<50ms).
@@ -1116,13 +1327,16 @@ async def shadow_telemetry_endpoint(request: ShadowTelemetryRequest):
 
 
 @app.get("/shadow/benchmarks")
-async def shadow_benchmarks_endpoint():
+async def shadow_benchmarks_endpoint(user: Optional[AuthUser] = Depends(require_role("viewer"))):
     """Return latency SLA benchmarks (P50, P95, P99) and fallback rates."""
     return _shadow_gateway.get_benchmarks()
 
 
 @app.post("/district/coordinate")
-async def district_coordinate_endpoint(request: DistrictCoordinateRequest):
+async def district_coordinate_endpoint(
+    request: DistrictCoordinateRequest,
+    user: Optional[AuthUser] = Depends(require_role_or_api_key("viewer")),
+):
     """
     Multi-building district microgrid coordination under feeder constraints.
     """
@@ -1181,6 +1395,314 @@ async def district_coordinate_endpoint(request: DistrictCoordinateRequest):
     }
 
 
+def _read_prometheus_counter_totals(counter: Counter) -> Dict[str, float]:
+    totals: Dict[str, float] = {}
+    try:
+        for metric in counter.collect():
+            for sample in metric.samples:
+                if sample.name.endswith("_total"):
+                    label_key = ",".join(f"{k}={v}" for k, v in sorted(sample.labels.items())) or "total"
+                    totals[label_key] = float(sample.value)
+    except Exception:
+        pass
+    return totals
+
+
+def _compute_latency_stats(latencies: List[float]) -> Dict[str, float]:
+    if not latencies:
+        return {"p50_ms": 0.0, "p95_ms": 0.0, "p99_ms": 0.0, "mean_ms": 0.0}
+    arr = np.asarray(latencies, dtype=np.float64)
+    return {
+        "p50_ms": round(float(np.percentile(arr, 50)), 2),
+        "p95_ms": round(float(np.percentile(arr, 95)), 2),
+        "p99_ms": round(float(np.percentile(arr, 99)), 2),
+        "mean_ms": round(float(np.mean(arr)), 2),
+    }
+
+
+@app.get("/observability/summary")
+async def observability_summary(user: Optional[AuthUser] = Depends(require_role("viewer"))) -> Dict[str, Any]:
+    """Real-time Model Operations & Observability summary backed by live telemetry and logs."""
+    from src.monitor.activity_logger import ACTIVITY_LOG_FILE, activity_logger
+    from src.serving import demo
+
+    gate = PromotionGate()
+    prod_entry = gate.get_production_model()
+    candidates = gate.list_candidates(limit=100)
+    pending_count = sum(1 for c in candidates if c.get("status") == "PENDING_APPROVAL")
+
+    # Merge in-memory ring buffer and persistent JSONL activity log
+    mem_acts = list(reversed(activity_logger.get_recent_activities(limit=50)))
+    disk_acts = read_recent_jsonl(ACTIVITY_LOG_FILE, limit=100)
+    seen_ts = set()
+    executions: List[Dict[str, Any]] = []
+    for row in mem_acts + disk_acts:
+        key = (row.get("timestamp"), row.get("asset_family"), tuple(row.get("action", [])))
+        if key in seen_ts:
+            continue
+        seen_ts.add(key)
+        executions.append(row)
+    executions.sort(key=lambda r: float(r.get("timestamp", 0)), reverse=True)
+    recent_executions = executions[:40]
+
+    # Compute latency & safety stats from real execution logs + Prometheus counters
+    inf_by_family_raw = _read_prometheus_counter_totals(INFERENCE_COUNT)
+    by_family: Dict[str, int] = {}
+    for k, v in inf_by_family_raw.items():
+        fam = k.split("=", 1)[1] if "=" in k else k
+        by_family[fam] = by_family.get(fam, 0) + int(v)
+    if not by_family and executions:
+        for ex in executions:
+            fam = str(ex.get("asset_family", "unknown"))
+            by_family[fam] = by_family.get(fam, 0) + 1
+
+    prom_total = sum(by_family.values())
+    total_inferences = max(prom_total, len(executions))
+
+    violation_totals = _read_prometheus_counter_totals(CONSTRAINT_VIOLATIONS)
+    fallback_totals = _read_prometheus_counter_totals(FALLBACK_INVOCATIONS)
+    projected_prom = int(sum(violation_totals.values()))
+    fallback_prom = int(sum(fallback_totals.values()))
+
+    projected_exec = sum(1 for ex in executions if ex.get("was_projected"))
+    unsafe_exec = sum(1 for ex in executions if ex.get("is_safe") is False)
+
+    projected_count = max(projected_prom, projected_exec)
+    fallback_count = max(fallback_prom, unsafe_exec)
+    safe_count = max(0, total_inferences - fallback_count)
+    safe_rate_pct = round(100.0 * safe_count / total_inferences, 2) if total_inferences else 100.0
+
+    shadow_bench = _shadow_gateway.get_benchmarks()
+    exec_latencies = [float(ex["latency_ms"]) for ex in executions if ex.get("latency_ms") is not None]
+    latency_stats = _compute_latency_stats(exec_latencies)
+    if shadow_bench.get("total_evaluations", 0) > 0 and not exec_latencies:
+        latency_stats = {
+            "p50_ms": shadow_bench.get("p50_ms", 0.0),
+            "p95_ms": shadow_bench.get("p95_ms", 0.0),
+            "p99_ms": shadow_bench.get("p99_ms", 0.0),
+            "mean_ms": shadow_bench.get("mean_ms", 0.0),
+        }
+
+    # Recent warnings/errors from serving.log and drift incidents
+    serving_warnings: List[Dict[str, Any]] = []
+    for entry in read_recent_jsonl(LOG_FILE, limit=120):
+        lvl = str(entry.get("level", "")).upper()
+        if lvl in {"WARNING", "ERROR", "CRITICAL"}:
+            serving_warnings.append({
+                "timestamp_iso": entry.get("timestamp", ""),
+                "level": lvl,
+                "source": "serving_api",
+                "message": entry.get("message", ""),
+            })
+        if len(serving_warnings) >= 20:
+            break
+
+    drift_incidents = read_recent_jsonl(INCIDENTS_LOG_FILE, limit=20)
+    drift_status = _live_drift_monitor.get_status()
+    versions_info = demo.list_versions()
+    role_level = ROLE_HIERARCHY.get(user.role, 0) if user else 3
+
+    return {
+        "health": {
+            "status": "healthy" if _loaded_model is not None else "degraded",
+            "model_loaded": _loaded_model is not None,
+            "uptime_seconds": round(time.time() - _startup_time, 1),
+            "active_model": dict(_active_model_info),
+            "drift_monitor": drift_status,
+        },
+        "metrics": {
+            "total_inferences": total_inferences,
+            "safe_inferences": safe_count,
+            "safe_rate_pct": safe_rate_pct,
+            "projected_count": projected_count,
+            "fallback_count": fallback_count,
+            "fallback_breakdown": fallback_totals,
+            "by_asset_family": by_family,
+            "shadow_benchmarks": shadow_bench,
+            "latency": latency_stats,
+        },
+        "latency_series": [
+            {
+                "timestamp_iso": ex.get("timestamp_iso", ""),
+                "latency_ms": ex.get("latency_ms", 0.0),
+                "asset_family": ex.get("asset_family", "unknown"),
+                "was_projected": bool(ex.get("was_projected")),
+                "is_safe": bool(ex.get("is_safe", True)),
+            }
+            for ex in reversed(recent_executions[:25])
+        ],
+        "recent_executions": recent_executions,
+        "errors_and_alerts": {
+            "serving_warnings": serving_warnings,
+            "drift_incidents": drift_incidents,
+        },
+        "governance_summary": {
+            "pending_approvals": pending_count,
+            "production_model": prod_entry,
+            "versions_count": len(versions_info.get("versions", [])),
+            "recent_events": gate.events(10) if role_level >= 2 else [],
+        },
+    }
+
+
+def _unified_audit_records(limit: int = 200, category: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Combine audit_store events, registry governance events, and drift incidents into one timeline."""
+    records = audit_store.get_audit_events(limit=limit, category=None)
+    gate = PromotionGate()
+    for ev in gate.events(limit=100):
+        records.append({
+            "timestamp": ev.get("at", 0.0),
+            "timestamp_iso": ev.get("at_iso", ""),
+            "category": "registry",
+            "action": ev.get("event", "registry_event"),
+            "actor": ev.get("by", "unknown"),
+            "role": "approver",
+            "outcome": "refused" if "refused" in str(ev.get("event", "")) else "success",
+            "target": ev.get("model_id"),
+            "details": {k: v for k, v in ev.items() if k not in {"at", "at_iso", "event", "by", "model_id"}},
+        })
+    for inc in read_recent_jsonl(INCIDENTS_LOG_FILE, limit=50):
+        records.append({
+            "timestamp": inc.get("timestamp", 0.0),
+            "timestamp_iso": inc.get("timestamp_iso", ""),
+            "category": "drift",
+            "action": inc.get("status", "DRIFT_INCIDENT"),
+            "actor": inc.get("source", "monitor"),
+            "role": "system",
+            "outcome": inc.get("action_taken", "logged"),
+            "target": inc.get("dataset_name"),
+            "details": {"severity": inc.get("severity"), "drifted_features": inc.get("drifted_features", [])},
+        })
+    if category and category != "all":
+        records = [r for r in records if r.get("category") == category]
+    records.sort(key=lambda r: float(r.get("timestamp") or 0.0), reverse=True)
+    return records[:limit]
+
+
+@app.get("/audit/overview")
+async def audit_overview(
+    category: str = "all",
+    limit: int = 150,
+    user: Optional[AuthUser] = Depends(require_role("auditor")),
+) -> Dict[str, Any]:
+    """Auditor/Approver governance, audit trail, resource access monitor, and compliance status."""
+    settings = get_auth_settings()
+    gate = PromotionGate()
+    prod = gate.get_production_model() or {}
+    candidates = gate.list_candidates(limit=50)
+    audit_events = _unified_audit_records(limit=limit, category=category)
+    access_summary = audit_store.get_access_summary(limit=500)
+    access_events = audit_store.get_access_events(limit=150)
+
+    policies = [
+        {"id": "GOV-01", "name": "Human approval for production models", "in_place": True,
+         "evidence": f"Current Production: {prod.get('model_id', 'none')} · {len(candidates)} staged records"},
+        {"id": "GOV-02", "name": "Fixed safety promotion thresholds", "in_place": True,
+         "evidence": "Cost ≤ 1.05 · Peak ≤ 1.05 · Discomfort = 0 · Unserved EV = 0"},
+        {"id": "GOV-03", "name": "Runtime safety projection & fail-closed fallback", "in_place": True,
+         "evidence": "[-1, 1] clamp + SOC feasibility projection + NaN/stale >300s RBC fallback"},
+        {"id": "GOV-04", "name": "Simulation-only sandbox boundary", "in_place": True,
+         "evidence": "No live electrical or grid hardware actuation"},
+        {"id": "GOV-05", "name": "Multi-seed statistical evaluation (5 seeds)", "in_place": True,
+         "evidence": "Evaluated across seeds 11, 22, 33, 44, 55"},
+        {"id": "GOV-06", "name": "Role-based access control (Viewer / Auditor / Approver)", "in_place": settings.auth_required,
+         "evidence": "GitHub OAuth PKCE + HS256 JWT" if settings.github_configured else "Auth optional in local sandbox"},
+        {"id": "GOV-07", "name": "Persistent access & governance audit trail", "in_place": True,
+         "evidence": f"{access_summary['total_events']} access records · {len(audit_events)} audit entries"},
+    ]
+
+    return {
+        "access_summary": access_summary,
+        "access_events": access_events,
+        "audit_events": audit_events,
+        "candidates": candidates,
+        "registry_events": gate.events(50),
+        "policies": policies,
+    }
+
+
+@app.get("/audit/export")
+async def audit_export(
+    format: str = "json",
+    category: str = "all",
+    user: Optional[AuthUser] = Depends(require_role("auditor")),
+) -> Response:
+    """Download compliance & audit report in JSON or CSV format."""
+    rows = _unified_audit_records(limit=500, category=category)
+    audit_store.record_audit_event(
+        category="audit",
+        action="compliance_report_exported",
+        actor=user.handle if user else "sandbox",
+        role=user.role if user else "auditor",
+        outcome="success",
+        target=f"format={format}",
+        details={"rows_exported": len(rows), "category": category},
+    )
+    if format.lower() == "csv":
+        csv_text = export_audit_csv(rows)
+        return Response(
+            content=csv_text,
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="energy_rl_audit_report.csv"'},
+        )
+    payload = {
+        "generated_at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "exported_by": user.handle if user else "sandbox",
+        "category": category,
+        "total_records": len(rows),
+        "records": rows,
+    }
+    return Response(
+        content=json.dumps(payload, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="energy_rl_audit_report.json"'},
+    )
+
+
+class PageViewRequest(BaseModel):
+    page: str
+
+
+PAGE_MIN_ROLE: Dict[str, str] = {
+    "overview": "viewer",
+    "use": "viewer",
+    "observability": "viewer",
+    "drift": "viewer",
+    "audit": "auditor",
+    "approvals": "approver",
+}
+
+
+@app.post("/audit/page-view")
+async def record_page_view(
+    req: PageViewRequest,
+    request: Request,
+    user: Optional[AuthUser] = Depends(require_role("viewer")),
+) -> Dict[str, Any]:
+    """Validate page-level permission and record authenticated dashboard navigation."""
+    page = req.page.strip().lower()
+    if page not in PAGE_MIN_ROLE:
+        raise HTTPException(status_code=404, detail=f"Unknown page '{page}'")
+    min_role = PAGE_MIN_ROLE[page]
+    settings = get_auth_settings()
+    if settings.auth_required and user is not None:
+        if ROLE_HIERARCHY.get(user.role, 0) < ROLE_HIERARCHY[min_role]:
+            audit_store.record_audit_event(
+                category="auth",
+                action="page_access_denied",
+                actor=user.handle,
+                role=user.role,
+                outcome="forbidden",
+                target=f"/app/{page}",
+                details={"required_role": min_role},
+            )
+            raise HTTPException(
+                status_code=403,
+                detail=f"Access restricted: role '{min_role}' required for /app/{page} (current role: '{user.role}').",
+            )
+    return {"allowed": True, "page": page}
+
+
 def _demo_get_model():
     """Return the loaded serving model for the presentation simulator, loading it if needed."""
     if _loaded_model is None:
@@ -1188,6 +1710,7 @@ def _demo_get_model():
     return _loaded_model
 
 
+app.include_router(build_auth_router())
 app.include_router(build_demo_router(_demo_get_model, lambda: _active_model_info))
 
 
@@ -1195,12 +1718,70 @@ STATIC_DIR = os.getenv("STATIC_DIR", "static")
 SIMULATOR_PAGE = os.path.join(STATIC_DIR, "simulator", "index.html")
 
 
+def _serve_app_page(request: Request, page_name: str) -> Response:
+    """Serve the multi-page web application with server-side RBAC enforcement on direct URL navigation."""
+    if page_name not in PAGE_MIN_ROLE:
+        raise HTTPException(status_code=404, detail=f"Unknown page '/app/{page_name}'")
+    if not os.path.isfile(SIMULATOR_PAGE):
+        raise HTTPException(status_code=404, detail=f"Application shell not found at {SIMULATOR_PAGE}")
+
+    settings = get_auth_settings()
+    if settings.auth_required:
+        user = try_get_authenticated_user(request)
+        if user is not None:
+            min_role = PAGE_MIN_ROLE[page_name]
+            user_level = ROLE_HIERARCHY.get(user.role, 0)
+            if user_level < ROLE_HIERARCHY[min_role]:
+                audit_store.record_audit_event(
+                    category="auth",
+                    action="direct_url_denied",
+                    actor=user.handle,
+                    role=user.role,
+                    outcome="forbidden",
+                    target=f"/app/{page_name}",
+                    details={"required_role": min_role},
+                )
+                return HTMLResponse(
+                    content=(
+                        f"<!doctype html><html><head><meta charset='utf-8'><title>403 Access Restricted</title>"
+                        f"<link rel='stylesheet' href='/static/simulator/app_shell.css'></head>"
+                        f"<body class='denied-body'><main class='denied-card'>"
+                        f"<p class='denied-code'>403 · ACCESS RESTRICTED</p>"
+                        f"<h1>Permission required for <code>/app/{page_name}</code></h1>"
+                        f"<p>Signed in as <strong>@{user.login}</strong> (role: <code>{user.role}</code>). "
+                        f"This page requires the <code>{min_role}</code> role.</p>"
+                        f"<a class='btn btn--primary' href='/app'>Return to authorized dashboard</a>"
+                        f"</main></body></html>"
+                    ),
+                    status_code=403,
+                )
+    return FileResponse(SIMULATOR_PAGE, media_type="text/html")
+
+
+@app.get("/")
+async def root_redirect() -> RedirectResponse:
+    """Redirect root URL to the multi-page ControlOps application."""
+    return RedirectResponse(url="/app", status_code=302)
+
+
+@app.get("/app")
+async def app_overview_page(request: Request) -> Response:
+    """Serve the multi-page application overview & role dashboard."""
+    return _serve_app_page(request, "overview")
+
+
+@app.get("/app/{page_name}")
+async def app_subpage(page_name: str, request: Request) -> Response:
+    """Serve a named application page with direct-URL RBAC enforcement."""
+    return _serve_app_page(request, page_name.strip().lower())
+
+
 @app.get("/sim")
 async def simulator_page() -> FileResponse:
-    """Serve the interactive Digital Twin Simulator single-page application.
+    """Serve the interactive Energy RL ControlOps application entry point.
 
     Raises:
-        HTTPException: 404 if the simulator page has not been built into STATIC_DIR.
+        HTTPException: 404 if the application page has not been built into STATIC_DIR.
     """
     if not os.path.isfile(SIMULATOR_PAGE):
         raise HTTPException(status_code=404, detail=f"Simulator page not found at {SIMULATOR_PAGE}")

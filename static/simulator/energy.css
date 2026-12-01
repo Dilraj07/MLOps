@@ -642,3 +642,4 @@ input[type="range"] { accent-color: var(--amber-ink); }
 /* Production switch proof */
 .switch-proof { border-left: 3px solid var(--amber); padding: var(--s3) 0 var(--s3) var(--s4); margin-bottom: var(--s6); }
 .make-prod { margin-top: var(--s3); }
+.btn.is-disabled { opacity: 0.5; pointer-events: none; transform: none; }

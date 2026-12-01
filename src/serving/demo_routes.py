@@ -7,10 +7,12 @@ production inference metrics.
 """
 from typing import Any, Callable, Dict, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.serving import demo
+from src.serving.audit_store import audit_store
+from src.serving.auth import AuthUser, require_role
 
 
 class ReplayRequest(BaseModel):
@@ -71,17 +73,20 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         }
 
     @router.get("/scenarios")
-    async def scenarios() -> Dict[str, Any]:
+    async def scenarios(user: Optional[AuthUser] = Depends(require_role("viewer"))) -> Dict[str, Any]:
         """List synthetic scenario days and their 24 h input profiles."""
         return {"scenarios": demo.list_scenarios()}
 
     @router.get("/assets")
-    async def assets() -> Dict[str, Any]:
+    async def assets(user: Optional[AuthUser] = Depends(require_role("viewer"))) -> Dict[str, Any]:
         """List asset descriptors with training-set membership."""
         return {"assets": demo.list_assets(), "training_descriptors": demo.TRAINING_DESCRIPTORS}
 
     @router.post("/replay")
-    def replay(req: ReplayRequest) -> Dict[str, Any]:
+    def replay(
+        req: ReplayRequest,
+        user: Optional[AuthUser] = Depends(require_role("viewer")),
+    ) -> Dict[str, Any]:
         """Replay a 24 h scenario for a storage asset under NoControl, TOU RBC and the RL policy."""
         if req.scenario_id not in demo.SCENARIOS:
             raise HTTPException(status_code=404, detail=f"Unknown scenario '{req.scenario_id}'")
@@ -97,7 +102,10 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         return result
 
     @router.post("/transfer")
-    def transfer(req: TransferDemoRequest) -> Dict[str, Any]:
+    def transfer(
+        req: TransferDemoRequest,
+        user: Optional[AuthUser] = Depends(require_role("viewer")),
+    ) -> Dict[str, Any]:
         """Compatibility check plus zero-shot replay for a (possibly unseen) asset."""
         if req.scenario_id not in demo.SCENARIOS:
             raise HTTPException(status_code=404, detail=f"Unknown scenario '{req.scenario_id}'")
@@ -111,29 +119,41 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         return result
 
     @router.get("/drift/catalogue")
-    async def drift_catalogue() -> Dict[str, Any]:
+    async def drift_catalogue(user: Optional[AuthUser] = Depends(require_role("viewer"))) -> Dict[str, Any]:
         """Drift modes (with what each injects), monitored features and window sizes."""
         from src.monitor import drift_lab
         return drift_lab.catalogue()
 
     @router.post("/drift/run")
-    def drift_run(req: DriftRunRequest) -> Dict[str, Any]:
+    def drift_run(
+        req: DriftRunRequest,
+        user: Optional[AuthUser] = Depends(require_role("auditor")),
+    ) -> Dict[str, Any]:
         """Inject a drift into a fresh monitoring window and detect it against the reference."""
         from src.monitor import drift_lab
         if req.mode not in drift_lab.MODES:
             raise HTTPException(status_code=404, detail=f"Unknown drift mode '{req.mode}'")
         report = drift_lab.run(req.mode, req.severity, req.seed, policy_fn=_policy())
         report["model"] = _model_block(_policy())
+        audit_store.record_audit_event(
+            category="drift",
+            action="drift_lab_run",
+            actor=user.handle if user else "sandbox",
+            role=user.role if user else "sandbox",
+            outcome=report.get("status", "unknown"),
+            target=req.mode,
+            details={"severity": req.severity, "seed": req.seed, "domain_auc": report.get("domain_auc")},
+        )
         return report
 
     @router.get("/drift/latest")
-    async def drift_latest() -> Dict[str, Any]:
+    async def drift_latest(user: Optional[AuthUser] = Depends(require_role("viewer"))) -> Dict[str, Any]:
         """The most recent drift lab report from this server, or an empty marker."""
         from src.monitor import drift_lab
         return drift_lab.latest() or {"status": None}
 
     @router.get("/drift/evidently-report")
-    async def drift_evidently_report():
+    async def drift_evidently_report(user: Optional[AuthUser] = Depends(require_role("auditor"))):
         """The Evidently HTML report of the latest drift lab run."""
         import os
 
@@ -145,23 +165,29 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         return FileResponse(drift_lab.EVIDENTLY_REPORT, media_type="text/html")
 
     @router.get("/drift/history")
-    async def drift_history(limit: int = 50) -> Dict[str, Any]:
+    async def drift_history(
+        limit: int = 50,
+        user: Optional[AuthUser] = Depends(require_role("viewer")),
+    ) -> Dict[str, Any]:
         """Summaries of past drift lab runs, newest first."""
         from src.monitor import drift_lab
         return {"runs": drift_lab.history(limit)}
 
     @router.get("/pipeline")
-    async def pipeline() -> Dict[str, Any]:
+    async def pipeline(user: Optional[AuthUser] = Depends(require_role("viewer"))) -> Dict[str, Any]:
         """End-to-end pipeline with what each step holds now (live) or records."""
         return demo.pipeline_overview(dict(get_model_info()))
 
     @router.get("/versions")
-    async def versions() -> Dict[str, Any]:
+    async def versions(user: Optional[AuthUser] = Depends(require_role("viewer"))) -> Dict[str, Any]:
         """List trained generalist seeds with their measured KPIs, plus the registry's Production entry."""
         return demo.list_versions()
 
     @router.post("/safety/project")
-    async def project(req: ProjectionRequest) -> Dict[str, Any]:
+    async def project(
+        req: ProjectionRequest,
+        user: Optional[AuthUser] = Depends(require_role("viewer")),
+    ) -> Dict[str, Any]:
         """Show how the output bound and SOC feasibility projection handle a raw action."""
         try:
             desc, _ = demo.build_descriptor(req.descriptor_path)

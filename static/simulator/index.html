@@ -1,363 +1,128 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Energy RL Controller · Operations</title>
+  <title>EnergyRL ControlOps · Model Operations & Governance</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/simulator/base.css?v=3" />
-  <link rel="stylesheet" href="/static/simulator/energy.css?v=6" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/static/simulator/app_shell.css?v=1" />
 </head>
+
 <body>
-  <a class="skip" href="#main">Skip to content</a>
-
-  <header class="mast">
-    <div class="mast__inner">
-      <a class="wordmark" href="#top">Energy<em>RL</em></a>
-      <nav class="mast__nav" aria-label="Sections">
-        <a href="#pipeline">Pipeline</a>
-        <a href="#replay">Day replay</a>
-        <a href="#transfer">New assets</a>
-        <a href="#feeder">Grid</a>
-        <a href="#drift">Data changes</a>
-        <a href="#versions">Models</a>
-        <a href="#governance">Safety</a>
-        <a href="#audit">History</a>
-      </nav>
-      <div class="mast__services" id="services" aria-label="Service status"></div>
-      <div class="mast__user" id="user-box"><button type="button" id="signin-open">Sign in</button></div>
-    </div>
-  </header>
-
-  <main id="main">
-    <section class="hero" id="top">
-      <div class="hero__inner">
-        <p class="eyebrow">Energy control · simulation dashboard</p>
-        <h1 class="hero__title">One controller, every energy asset.</h1>
-        <p class="hero__lede">
-          See how the controller is trained, checked and tested on batteries, EV chargers and heating systems.
-          Results come from the project’s simulator and the model currently loaded by the API.
+  <!-- Auth Gate (shown when AUTH_REQUIRED=true and user is unauthenticated) -->
+  <section class="auth-gate" id="auth-gate" hidden>
+    <div class="auth-card">
+      <div class="brand" style="padding:0 0 12px; margin:0; border-bottom:1px solid var(--border); color:var(--ink);">
+        <span class="brand__mark">
+          <svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" /></svg>
+        </span>
+        <span class="brand__text">
+          <span class="brand__name" style="color:var(--ink)">EnergyRL ControlOps</span>
+          <span class="brand__sub" style="color:var(--ink-mute)">Role-Based MLOps Platform</span>
+        </span>
+      </div>
+      <div>
+        <h1 style="font-size:1.45rem;">Sign in to continue</h1>
+        <p class="card__sub" id="auth-gate-note" style="margin-top:6px;">
+          Authenticate with GitHub to access model operations, observability, and role-authorized governance workflows.
         </p>
-        <dl class="ledger" id="ledger">
-          <div><dt>Production model</dt><dd id="led-prod">–</dd></div>
-          <div><dt>Safety gate</dt><dd id="led-gate">–</dd></div>
-          <div><dt>Last drift check</dt><dd id="led-drift">No run yet</dd></div>
-          <div><dt>Audit chain</dt><dd id="led-audit">Not built yet</dd></div>
-        </dl>
       </div>
-    </section>
-
-    <!-- 01 PIPELINE -->
-    <section class="chapter" id="pipeline">
-      <header class="chapter__head">
-        <span class="chapter__no">01</span>
-        <div>
-          <h2>How the <em>MLOps pipeline</em> fits together</h2>
-          <p class="chapter__sub">Follow the arrows from energy data to a live model. Monitoring feeds back into checks and retraining; a person must approve every production model.</p>
-        </div>
-      </header>
-      <div class="pipeline-scroll" id="pipeline-scroll" tabindex="0" role="region" aria-label="Scrollable MLOps pipeline diagram">
-        <div class="pipeline-map" id="pipeline-map" aria-label="Energy model workflow">
-          <p class="empty">Loading the workflow…</p>
-        </div>
+      <p id="auth-gate-error" class="badge badge--bad" hidden></p>
+      <div class="auth-roles">
+        <div><strong>Viewer</strong><span>Model usage, simulation, operational metrics</span></div>
+        <div><strong>Auditor</strong><span>Observability, audit logs, access monitor, drift</span></div>
+        <div><strong>Approver</strong><span>Approvals, rejections, model rollback, serving control</span></div>
       </div>
-      <div class="flow-legend" aria-label="Diagram legend">
-        <span><i class="flow-key flow-key--ready"></i>In use</span>
-        <span><i class="flow-key flow-key--loop"></i>Monitoring and feedback</span>
-        <span><i class="flow-key flow-key--planned"></i>Not ready yet</span>
-        <span>Click a tool to open it</span>
-      </div>
-    </section>
-
-    <!-- 02 REPLAY -->
-    <section class="chapter" id="replay">
-      <header class="chapter__head">
-        <span class="chapter__no">02</span>
-        <div>
-          <h2>Compare battery control over <em>one sample day</em></h2>
-          <p class="chapter__sub">Choose a sample day and compare three options: no control, a simple price rule, and the trained model. The simulator updates the charts hour by hour.</p>
-        </div>
-      </header>
-
-      <form class="controls" onsubmit="return false">
-        <label class="field">
-          <span>Sample day</span>
-          <select id="scenarioSel"></select>
-        </label>
-        <label class="field">
-          <span>Starting battery level <output id="socVal">50%</output></span>
-          <input id="socInput" type="range" min="10" max="95" step="5" value="50" />
-        </label>
-        <fieldset class="field">
-          <legend>Show this control method</legend>
-          <div class="segmented" id="focusSeg">
-            <button type="button" data-ctrl="no_control">No control</button>
-            <button type="button" data-ctrl="tou_rbc">Price rule</button>
-            <button type="button" data-ctrl="rl_policy" class="on">Trained model</button>
-          </div>
-        </fieldset>
-        <div class="playback">
-          <label class="field field--narrow">
-            <span>Speed</span>
-            <select id="speedSel" aria-label="Playback speed">
-              <option value="900">Slow</option>
-              <option value="450" selected>Normal</option>
-              <option value="150">Fast</option>
-            </select>
-          </label>
-          <button class="btn" type="button" id="playBtn">Play</button>
-          <button class="btn btn--ghost" type="button" id="resetBtn">Reset</button>
-          <div class="clock" id="clock">00:00</div>
-        </div>
-      </form>
-      <p class="note" id="scenarioDesc"></p>
-
-      <div class="grid-2">
-        <div>
-          <div class="panel-head"><h3 class="h3">Electricity price and battery action</h3><div class="legend" id="legendAction"></div></div>
-          <div class="chart" id="chartAction"></div>
-        </div>
-        <div>
-          <div class="panel-head"><h3 class="h3">Power drawn from the grid</h3><div class="legend" id="legendGrid"></div></div>
-          <div class="chart" id="chartGrid"></div>
-        </div>
-        <div>
-          <div class="panel-head"><h3 class="h3">Battery level</h3><div class="legend" id="legendSoc"></div></div>
-          <div class="chart" id="chartSoc"></div>
-        </div>
-        <div>
-          <div class="panel-head"><h3 class="h3">Scorecard</h3><span class="hash" id="scoreHour">press Play</span></div>
-          <table class="score" id="scoreTable"></table>
-          <p class="footnote" id="replayNote"></p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 02 TRANSFER & SAFETY -->
-    <section class="chapter" id="transfer">
-      <header class="chapter__head">
-        <span class="chapter__no">03</span>
-        <div>
-          <h2>Try the model on <em>a new asset</em></h2>
-          <p class="chapter__sub">Choose an asset to see how well it fits the model, then test it without retraining. The safety checks below show how unsafe requests are limited.</p>
-        </div>
-      </header>
-
-      <div class="transfer">
-        <div>
-          <h3 class="h3">Choose an asset</h3>
-          <div id="assetList" class="asset-list"><p class="empty">Loading…</p></div>
-          <div class="variant">
-            <div class="variant-head">Change its size and power</div>
-            <div class="variant-row"><select id="variantBase"></select></div>
-            <div class="variant-row">
-              <label>Capacity kWh <input id="variantCap" type="number" min="0.5" step="0.5" value="40" /></label>
-              <label>Power kW <input id="variantPow" type="number" min="0.5" step="0.5" value="11" /></label>
-            </div>
-            <button class="btn btn--ghost btn--sm" type="button" id="variantBtn">Test changed asset</button>
-          </div>
-        </div>
-
-        <div>
-          <div class="panel-head"><h3 class="h3" id="transferTitle">Choose an asset to begin</h3><span class="badge" id="transferBadge"></span></div>
-          <div class="compat">
-            <div class="gauge" id="gauge"></div>
-            <div class="dims" id="dims"></div>
-          </div>
-          <p class="note" id="compatNote"></p>
-          <div class="panel-head"><h3 class="h3" id="transferChartTitle">Test without retraining</h3><div class="legend" id="legendTransfer"></div></div>
-          <div class="chart" id="chartTransfer"></div>
-          <table class="score" id="transferTable"></table>
-        </div>
-
-        <div class="chaos">
-          <h3 class="h3">Test the safety checks</h3>
-          <p class="note">These tests send sample problems to the local API. They do not control real equipment.</p>
-          <button class="btn btn--ghost" type="button" id="nanBtn">Send an invalid sensor value <span>NaN</span></button>
-          <div class="probe-note">Checks that invalid readings are rejected safely.</div>
-          <button class="btn btn--ghost" type="button" id="staleBtn">Send old sensor data <span>420 s</span></button>
-          <div class="probe-note">Checks that readings older than five minutes use the fallback.</div>
-          <div class="extreme">
-            <div class="variant-head">Check an unsafe request</div>
-            <label>Battery level <span id="pSocVal">93%</span><input id="pSoc" type="range" min="10" max="95" value="93" /></label>
-            <label>Requested action <span id="pActVal">+3.00</span><input id="pAct" type="range" min="-3" max="3" step="0.25" value="3" /></label>
-            <button class="btn" type="button" id="projectBtn">Check the safety limit</button>
-            <div class="pipeline" id="projection-out"></div>
-          </div>
-          <div class="variant-head">Test results</div>
-          <ol class="log" id="eventLog"></ol>
-        </div>
-      </div>
-    </section>
-
-    <!-- 03 FEEDER -->
-    <section class="chapter" id="feeder">
-      <header class="chapter__head">
-        <span class="chapter__no">04</span>
-        <div>
-          <h2>Keep shared power use <em>under its limit</em></h2>
-          <p class="chapter__sub">See how the controller shares a limited power supply across three buildings. Turn coordination on to reduce demand when the limit is reached.</p>
-        </div>
-      </header>
-
-      <form class="controls" onsubmit="return false">
-        <label class="field">
-          <span>Building demand</span>
-          <select id="demandSel">
-            <option value="normal">Typical day</option>
-            <option value="surge" selected>High evening demand</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Shared power limit <output id="capVal">55 kW</output></span>
-          <input id="capInput" type="range" min="30" max="90" step="5" value="55" />
-        </label>
-        <fieldset class="field">
-          <legend>Share power across buildings</legend>
-          <div class="segmented" id="coordSeg">
-            <button type="button" data-coord="off">Off</button>
-            <button type="button" data-coord="on" class="on">On</button>
-          </div>
-        </fieldset>
-        <div class="playback">
-          <label class="field"><span>Hour</span><input id="feederHour" type="range" min="0" max="23" value="18" aria-label="Hour" /></label>
-          <button class="btn" type="button" id="feederPlay">Play</button>
-          <div class="clock" id="feederClock">18:00</div>
-        </div>
-      </form>
-
-      <div class="feeder">
-        <div class="schematic" id="schematic"></div>
-        <div>
-          <div class="panel-head"><h3 class="h3">Feeder load over the day</h3><div class="legend" id="legendFeeder"></div></div>
-          <div class="chart" id="chartFeeder"></div>
-          <p class="footnote">Without coordination shows the power requested by each building. With coordination shows the adjusted power after sharing the limit.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 05 DRIFT -->
-    <section class="chapter" id="drift">
-      <header class="chapter__head">
-        <span class="chapter__no">05</span>
-        <div>
-          <h2>Induce drift, <em>then catch it</em></h2>
-          <p class="chapter__sub">Build a 7-day window of site telemetry, replace part of it with drifted readings, and test it against a fixed 14-day reference from the training simulators. Detection only sees the data; it is never told which drift was chosen.</p>
-        </div>
-      </header>
-
-      <form class="controls" id="drift-form">
-        <fieldset class="field field--wide">
-          <legend>Drift to induce</legend>
-          <div class="segmented" id="drift-modes" role="radiogroup"></div>
-        </fieldset>
-        <label class="field">
-          <span>Share of window drifted <output id="sev-out">60%</output></span>
-          <input type="range" id="severity" min="0" max="1" step="0.05" value="0.6" />
-        </label>
-        <label class="field field--narrow">
-          <span>Seed</span>
-          <input type="number" id="drift-seed" value="42" min="0" />
-        </label>
-        <button class="btn" type="submit" id="drift-run">Induce and detect</button>
-      </form>
-
-      <div class="drift-result" id="drift-result" aria-live="polite">
-        <p class="empty">No drift run yet. Start with <strong>No drift</strong> to see a stable baseline, then try <strong>Heatwave</strong>.</p>
-      </div>
-
-      <h3 class="h3" style="margin-top:48px">Every scenario, latest run</h3>
-      <p class="note">Each run is also exported to Prometheus (<span class="mono">drift_lab_*</span>) and shown in the Grafana row “Drift Lab”.</p>
-      <div id="drift-summary"><p class="empty">Loading…</p></div>
-    </section>
-
-    <!-- 05 VERSIONS -->
-    <section class="chapter" id="versions">
-      <header class="chapter__head">
-        <span class="chapter__no">06</span>
-        <div>
-          <h2>Model results and <em>safety checks</em></h2>
-          <p class="chapter__sub">Models are compared with doing nothing. To pass, a model must keep cost and peak demand within 5%, avoid comfort problems, and meet EV charging needs.</p>
-        </div>
-        <span class="status-tag is-live">Live data</span>
-      </header>
-
-      <form class="controls" id="switch-form" onsubmit="return false">
-        <label class="field"><span>Approved by</span><input type="text" id="switch-by" placeholder="your name" maxlength="60" /></label>
-        <label class="field field--wide"><span>Reason</span><input type="text" id="switch-reason" placeholder="e.g. drift lab: winter, policy cost +6%" maxlength="160" /></label>
-        <button class="btn" type="button" id="rollback-btn">Roll back to previous</button>
-      </form>
-      <div id="switch-proof"></div>
-
-      <div class="split split--versions">
-        <ol class="lineage" id="lineage"><li class="empty">Loading…</li></ol>
-        <aside>
-          <h3 class="h3">Energy cost vs. doing nothing</h3>
-          <div id="cost-chart" class="chart"></div>
-          <div class="gates" id="gate-panel"></div>
-          <p class="note">Only versions measured by the evaluator, with weights on disk and a passing gate, can become Production. Every switch and refusal is recorded.</p>
-        </aside>
-      </div>
-    </section>
-
-    <!-- 06 GOVERNANCE -->
-    <section class="chapter" id="governance">
-      <header class="chapter__head">
-        <span class="chapter__no">07</span>
-        <div>
-          <h2>Safety rules and <em>human decisions</em></h2>
-          <p class="chapter__sub">What the system checks automatically, and what still needs a person.</p>
-        </div>
-        <span class="status-tag">Draft</span>
-      </header>
-      <div id="gov-out"></div>
-    </section>
-
-    <!-- 07 AUDIT -->
-    <section class="chapter" id="audit">
-      <header class="chapter__head">
-        <span class="chapter__no">08</span>
-        <div>
-          <h2>Model change <em>history</em></h2>
-          <p class="chapter__sub">A record of model approvals, rollbacks, safety checks and data warnings.</p>
-        </div>
-        <span class="status-tag">Not available yet</span>
-      </header>
-      <div class="pending">
-        <p><b>Not available yet.</b> Model approvals are saved in <span class="mono">models/registry_state.json</span>. A protected history that can show if a record was changed is not built yet.</p>
-      </div>
-    </section>
-  </main>
-
-  <footer class="foot">
-    <div class="foot__inner">
-      <p class="wordmark wordmark--foot">Energy<em>RL</em></p>
-      <p>Sandboxed simulation only · no live hardware actuation</p>
-      <p class="foot__links">
-        <a href="/docs">API reference</a>
-        <a href="/metrics">Prometheus metrics</a>
-        <a href="/metadata">Active model</a>
-      </p>
+      <a class="btn btn--primary" id="gate-signin-btn" href="/auth/github/login?next=/app" style="width:100%;">
+        Continue with GitHub
+      </a>
     </div>
-  </footer>
+  </section>
 
-  <dialog class="signin" id="signin" aria-labelledby="signin-title">
-    <form method="dialog">
-      <p class="eyebrow" style="color:var(--ink-mute)">Energy RL · governance</p>
-      <h2 id="signin-title">Sign <em>in</em></h2>
-      <p class="note">Sign-in is not available yet. Model approvals and rollbacks still require an authorized person.</p>
-      <label class="field"><span>Username</span><input disabled /></label>
-      <label class="field"><span>Password</span><input type="password" disabled /></label>
-      <div class="btn-row"><button class="btn" type="button" disabled>Sign in</button><button class="btn btn--ghost" value="cancel">Close</button></div>
+  <!-- Main Multi-Page Application Shell -->
+  <div class="app-shell" id="app-shell">
+    <aside class="sidebar" id="app-sidebar" aria-label="Primary Navigation">
+      <a class="brand" href="/app" data-nav="overview">
+        <span class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" /></svg>
+        </span>
+        <span class="brand__text">
+          <span class="brand__name">EnergyRL</span>
+          <span class="brand__sub">ControlOps v2</span>
+        </span>
+      </a>
+
+      <nav class="nav-groups" id="nav-groups"></nav>
+
+      <div class="sidebar__foot" id="sidebar-foot">
+        <div class="role-card" id="user-card">
+          <div class="role-card__avatar" id="user-avatar">?</div>
+          <div class="role-card__meta">
+            <div class="role-card__name" id="user-name">Loading…</div>
+            <div class="role-card__role" id="user-role">Checking session</div>
+          </div>
+        </div>
+        <button class="btn btn--ghost btn--sm" type="button" id="auth-action-btn"
+          style="background:rgba(255,255,255,0.08); color:#fff; border-color:rgba(255,255,255,0.18);">
+          Sign in
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <button class="menu-btn" type="button" id="menu-toggle" aria-label="Toggle navigation">☰</button>
+        <nav class="breadcrumbs" id="breadcrumbs" aria-label="Breadcrumb"></nav>
+        <div class="topbar__right">
+          <a class="pill-status" id="top-model-pill" href="/app/observability" data-nav="observability"
+            title="Active production model">
+            <span class="dot"></span>
+            <span id="top-model-label">Model: loading…</span>
+          </a>
+          <div id="services"></div>
+          <span class="badge badge--amber" id="top-role-badge">–</span>
+        </div>
+      </header>
+
+      <main class="page-container" id="page-root">
+        <div class="empty-box">Loading workspace…</div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal (Rollback / Reject / Activate) -->
+  <dialog class="modal" id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog" id="confirm-form" class="stack-16" style="gap:12px;">
+      <div>
+        <p class="page-header__eyebrow" id="confirm-eyebrow">Confirm Action</p>
+        <h2 id="confirm-title" style="font-size:1.25rem;">Are you sure?</h2>
+        <p class="card__sub" id="confirm-body" style="margin-top:6px; font-size:0.86rem;"></p>
+      </div>
+      <div class="field" id="confirm-reason-wrap">
+        <label for="confirm-reason">Audit reason (recorded in registry log)</label>
+        <input id="confirm-reason" type="text" maxlength="160" placeholder="Enter reason for this decision…" />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button class="btn btn--ghost" type="button" id="confirm-cancel">Cancel</button>
+        <button class="btn btn--primary" type="submit" id="confirm-ok">Confirm</button>
+      </div>
     </form>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <span id="apiDot" hidden></span><span id="modelLabel" hidden></span>
-  <script src="/static/simulator/app.js?v=3"></script>
-  <script src="/static/simulator/ops.js?v=6"></script>
-  <script src="/static/simulator/drift.js?v=2"></script>
+
+  <script src="/static/simulator/js/core.js?v=1"></script>
+  <script src="/static/simulator/js/page_overview.js?v=1"></script>
+  <script src="/static/simulator/js/page_observability.js?v=1"></script>
+  <script src="/static/simulator/js/page_use.js?v=1"></script>
+  <script src="/static/simulator/js/page_drift.js?v=1"></script>
+  <script src="/static/simulator/js/page_approvals.js?v=1"></script>
+  <script src="/static/simulator/js/page_audit.js?v=1"></script>
 </body>
+
 </html>

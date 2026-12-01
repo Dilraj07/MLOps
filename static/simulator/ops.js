@@ -45,11 +45,21 @@
   async function refreshServices() {
     const states = await Promise.all(SERVICES.map(probe));
     SERVICES.forEach((s, i) => serviceStates.set(s.name, states[i]));
-    $("services").innerHTML = SERVICES.map((s, i) => {
+    const prevOpen = $("services").querySelector(".svc-menu")?.open;
+    const upCount = states.filter(Boolean).length;
+    const apiUp = states[0];
+    const summaryLabel = apiUp
+      ? (upCount === SERVICES.length ? `Stack ${upCount}/${SERVICES.length}` : "API ready")
+      : "API offline";
+    const items = SERVICES.map((s, i) => {
       const state = states[i] ? "Ready" : "Offline";
       return `<a class="svc ${states[i] ? "is-up" : ""}" href="${s.href}" target="_blank" rel="noopener noreferrer" title="${s.name}: ${state}. Open dashboard">` +
         `<span class="svc__dot"></span><span class="svc__name">${s.name}</span><span class="svc__state">${state}</span></a>`;
     }).join("");
+    $("services").innerHTML = `<details class="svc-menu"${prevOpen ? " open" : ""}>` +
+      `<summary class="${apiUp ? "is-up" : ""}" title="Service status (${upCount}/${SERVICES.length} online)">` +
+      `<span class="svc__dot"></span><span>${summaryLabel}</span></summary>` +
+      `<div class="svc-menu__panel">${items}</div></details>`;
     SERVICES.forEach((s, i) => {
       const node = $(`flow-${s.name.toLowerCase() === "api" ? "api" : s.name.toLowerCase()}`);
       if (!node) return;
@@ -58,6 +68,10 @@
       node.querySelector(".flow-node__status").textContent = states[i] ? "Online" : "Offline";
     });
   }
+  document.addEventListener("click", (ev) => {
+    const menu = $("services")?.querySelector(".svc-menu[open]");
+    if (menu && !menu.contains(ev.target)) menu.open = false;
+  });
 
   // ── Versions ──────────────────────────────────────────────────────────
   const GATE = { cost_total: 1.05, daily_peak_average: 1.05 };
@@ -92,7 +106,7 @@
           <div class="ver__metrics">${assets}</div>
           ${v.violations && v.violations.length ? `<p class="note">${v.violations.map(esc).join("; ")}</p>` : ""}
           ${!v.is_production && v.gate_decision === "PASS" && v.weights_present
-            ? `<button class="btn btn--ghost btn--sm make-prod" type="button" data-model="${esc(v.model_id)}">Make Production</button>` : ""}
+          ? `<button class="btn btn--ghost btn--sm make-prod" type="button" data-model="${esc(v.model_id)}">Make Production</button>` : ""}
         </div>
       </li>`;
     }).join("");
@@ -167,7 +181,7 @@
       <table class="data policy-table">
         <thead><tr><th>ID</th><th>Policy</th><th>How it works</th><th>Status</th></tr></thead>
         <tbody>${POLICIES.map(([id, name, how, live]) =>
-          `<tr><td class="mono">${id}</td><td>${name}</td><td>${how}</td><td><span class="status-tag ${live ? "is-live" : ""}">${live ? "In place" : "Planned"}</span></td></tr>`).join("")}</tbody>
+      `<tr><td class="mono">${id}</td><td>${name}</td><td>${how}</td><td><span class="status-tag ${live ? "is-live" : ""}">${live ? "In place" : "Planned"}</span></td></tr>`).join("")}</tbody>
       </table>
       <h3 class="h3" style="margin-top:48px">Deliberately not automated</h3>
       <ul class="policies">
@@ -175,7 +189,89 @@
         <li><b>Data warnings</b><span>A warning does not replace the model or start a release by itself.</span></li>
         <li><b>Real equipment</b><span>Not controlled by this project.</span></li>
       </ul>
-      <p class="note">Some rules are in place; others are planned. User roles and a protected change history are not available yet.</p>`;
+      <p class="note">${authState.github_configured
+        ? `GitHub OAuth RBAC is ${authState.auth_required ? "enforced" : "enabled (optional mode)"}. A tamper-evident hash-chained history is still planned.`
+        : "Some rules are in place; others are planned. GitHub OAuth sign-in and a protected change history are not enabled on this instance."}</p>`;
+  }
+
+  const authState = {
+    user: null,
+    github_configured: false,
+    auth_required: false,
+    approvers_configured: false,
+  };
+
+  function renderAuthUI() {
+    const box = $("user-box");
+    const byInput = $("switch-by");
+    const rollbackBtn = $("rollback-btn");
+    const ghBtn = $("github-signin-btn");
+    const note = $("signin-note");
+    const u = authState.user;
+
+    if (ghBtn) {
+      if (authState.github_configured) {
+        ghBtn.setAttribute("href", "/auth/github/login?next=/sim");
+        ghBtn.classList.remove("is-disabled");
+        ghBtn.removeAttribute("aria-disabled");
+      } else {
+        ghBtn.removeAttribute("href");
+        ghBtn.classList.add("is-disabled");
+        ghBtn.setAttribute("aria-disabled", "true");
+        if (note) note.textContent = "GitHub OAuth is not configured on this server (set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET).";
+      }
+    }
+
+    if (u) {
+      box.innerHTML = `<span class="who"><strong>${esc(u.handle)}</strong><small>${esc(u.role)}</small></span><button type="button" id="signout-btn">Sign out</button>`;
+      $("signout-btn").addEventListener("click", async () => {
+        await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+        authState.user = null;
+        renderAuthUI();
+        await loadOps();
+      });
+      if (byInput) {
+        byInput.value = u.handle;
+        byInput.readOnly = true;
+      }
+    } else {
+      box.innerHTML = `<button type="button" id="signin-open">Sign in</button>`;
+      $("signin-open").addEventListener("click", () => $("signin").showModal());
+      if (byInput) {
+        byInput.readOnly = authState.auth_required;
+        if (authState.auth_required) byInput.value = "";
+        byInput.placeholder = authState.auth_required ? "Sign in via GitHub first" : "your name (or sign in)";
+      }
+    }
+
+    const canApprove = !authState.auth_required || (u && u.role === "approver");
+    if (rollbackBtn) rollbackBtn.disabled = !canApprove;
+    document.querySelectorAll(".make-prod").forEach((b) => { b.disabled = !canApprove; });
+  }
+
+  async function loadAuth() {
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get("auth_error");
+    if (err) {
+      const errEl = $("signin-error");
+      if (errEl) errEl.textContent = err;
+      $("signin").showModal();
+      params.delete("auth_error");
+      const clean = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${clean ? `?${clean}` : ""}${window.location.hash}`);
+    }
+    try {
+      const cfgResp = await fetch("/auth/config", { cache: "no-store" });
+      if (cfgResp.ok) Object.assign(authState, await cfgResp.json());
+    } catch { }
+    try {
+      const meResp = await fetch("/auth/me", { cache: "no-store", credentials: "same-origin" });
+      authState.user = meResp.ok ? await meResp.json() : null;
+    } catch {
+      authState.user = null;
+    }
+    renderAuthUI();
+    renderGovernance();
   }
 
   // ── Switch / roll back Production, with before/after proof ──────────
@@ -189,12 +285,22 @@
       row("Heatwave replay: cost / peak vs no control", (x) => x.heatwave_replay ? `${fmt(x.heatwave_replay.cost_ratio)} / ${fmt(x.heatwave_replay.peak_ratio)}` : "–");
   }
   async function switchProduction(url, payload) {
-    const by = $("switch-by").value.trim();
+    if (authState.auth_required && (!authState.user || authState.user.role !== "approver")) {
+      const roleMsg = authState.user
+        ? `Signed in as ${authState.user.handle} (${authState.user.role}); approver role required.`
+        : "Sign in with an authorized GitHub approver account first.";
+      $("switch-proof").innerHTML = `<p class="empty">${esc(roleMsg)}</p>`;
+      if (!authState.user) $("signin").showModal();
+      return;
+    }
+    const by = authState.user ? authState.user.handle : $("switch-by").value.trim();
     if (!by) { $("switch-proof").innerHTML = `<p class="empty">Enter who is approving the change.</p>`; $("switch-by").focus(); return; }
     $("switch-proof").innerHTML = `<p class="empty">Switching and re-loading the model…</p>`;
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, approved_by: by, reason: $("switch-reason").value.trim() }) });
+      const r = await fetch(url, {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, approved_by: by, reason: $("switch-reason").value.trim() })
+      });
       const body = await r.json();
       if (!r.ok) throw new Error(body.detail || r.statusText);
       $("switch-proof").innerHTML = `
@@ -508,19 +614,19 @@
             <p>${group.intro}</p>
           </header>
           <ol class="flow-lane__steps">${ph.steps.map((s, i) => {
-            n += 1;
-            const info = PIPELINE_STEPS[s.name] || {
-              title: s.name,
-              summary: s.what,
-              description: s.what,
-              input: "Project data or a model",
-              output: "See the latest result below",
-              links: [],
-            };
-            const state = info.status || (s.live ? "Result available" : "Not ready yet");
-            const resultLabel = s.live ? "Latest result" : "Current status";
-            const links = info.links.map(renderPipelineLink).join("");
-            return `<li class="flow-lane__item" style="--step-index:${n - 1}">
+          n += 1;
+          const info = PIPELINE_STEPS[s.name] || {
+            title: s.name,
+            summary: s.what,
+            description: s.what,
+            input: "Project data or a model",
+            output: "See the latest result below",
+            links: [],
+          };
+          const state = info.status || (s.live ? "Result available" : "Not ready yet");
+          const resultLabel = s.live ? "Latest result" : "Current status";
+          const links = info.links.map(renderPipelineLink).join("");
+          return `<li class="flow-lane__item" style="--step-index:${n - 1}">
               <details class="flow-card"${n === 1 ? " open" : ""}>
                 <summary class="flow-card__summary">
                   <span class="flow-card__number">${String(n).padStart(2, "0")}</span>
@@ -548,7 +654,7 @@
                 </div>
               </details>
             </li>`;
-          }).join("")}</ol>
+        }).join("")}</ol>
         </section>`;
       }).join("")}</div>`;
       animatePipeline(map);
@@ -563,6 +669,7 @@
       const r = await fetch("/demo/versions", { cache: "no-store" });
       const data = await r.json();
       renderVersions(data);
+      renderAuthUI();
       const prod = data.production;
       if (prod) {
         $("led-prod").innerHTML = `${esc(prod.model_id)}<small>approved by ${esc((prod.metadata || {}).approved_by || "–")}</small>`;
@@ -573,9 +680,8 @@
     }
   }
 
-  $("signin-open").addEventListener("click", () => $("signin").showModal());
-
   renderGovernance();
+  loadAuth();
   loadPipeline();
   loadOps();
   refreshServices();
