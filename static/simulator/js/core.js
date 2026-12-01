@@ -249,12 +249,13 @@
       .join("");
   }
 
-  // ── 4 Consolidated Workspaces (supports all 8 backend /app/* URLs) ─
+  // ── 5 Consolidated Workspaces (supports all 8 backend /app/* URLs) ─
   const TOP_NAV = [
     { id: "overview", label: "Overview", path: "/app", perm: "use_model", match: ["overview"] },
     { id: "use", label: "Simulator", path: "/app/use", perm: "use_model", match: ["use", "reuse"] },
     { id: "observability", label: "Monitoring", path: "/app/observability", perm: "view_observability", match: ["observability", "drift"] },
-    { id: "governance", label: "Governance", path: "/app/governance", perm: "view_governance", match: ["governance", "audit", "approvals"], badgeId: "nav-pending-badge" },
+    { id: "approvals", label: "Model Staging", path: "/app/approvals", perm: "approve_models", match: ["approvals"], badgeId: "nav-pending-badge" },
+    { id: "governance", label: "Governance", path: "/app/governance", perm: "view_governance", match: ["governance", "audit"] },
   ];
 
   const PAGE_META = {
@@ -263,8 +264,8 @@
     reuse: { title: "Simulator · Transfer", perm: "use_model", target: "use", tab: "transfer" },
     observability: { title: "Monitoring", perm: "view_observability", target: "observability" },
     drift: { title: "Monitoring · Drift", perm: "view_drift", target: "observability", tab: "drift" },
+    approvals: { title: "Model Staging", perm: "approve_models", target: "approvals" },
     governance: { title: "Governance", perm: "view_governance", target: "governance" },
-    approvals: { title: "Governance · Approvals", perm: "approve_models", target: "governance", tab: "approvals" },
     audit: { title: "Governance · Audit", perm: "view_audit", target: "governance", tab: "audit" },
   };
 
