@@ -898,45 +898,49 @@
         const stroke = isSel ? (isOptimized ? "#f2a93b" : "#94a3b8") : unseen ? "#60a5fa" : plugged ? "#34d399" : "rgba(238,242,240,0.22)";
         const fill = isSel ? (isOptimized ? "rgba(242,169,59,0.18)" : "rgba(148,163,184,0.14)") : unseen ? "rgba(96,165,250,0.10)" : plugged ? "rgba(16,185,129,0.12)" : "rgba(255,255,255,0.04)";
         const kw = isSel ? (isOptimized ? `${(actVal * Number(d.power_limit || 5)).toFixed(2)} kW` : "Usual (0.00 kW)") : plugged ? "Plugged" : "Unplugged";
+        const rawLabel = String(d.label || d.asset_id || "");
+        const shortLabel = rawLabel.length > 22 ? `${rawLabel.slice(0, 21)}…` : rawLabel;
         return `
           <g class="pnp-svg-node" data-pnp-idx="${i}" style="cursor:pointer;">
-            <path class="${wireCls(i)}" d="M 500 132 C 500 182, ${x} 164, ${x} 214" />
+            <path class="${wireCls(i)}" d="M 500 138 C 500 184, ${x} 166, ${x} 214" />
             <circle cx="${x}" cy="214" r="5.5" fill="${plugged ? (unseen ? "#60a5fa" : "#34d399") : "#64748b"}" />
-            <rect x="${x - 95}" y="218" width="190" height="84" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 2.2 : 1.3}" />
-            <rect x="${x - 84}" y="226" width="${unseen ? 92 : 66}" height="16" rx="8" fill="${unseen ? "rgba(96,165,250,0.24)" : "rgba(52,211,153,0.22)"}" />
-            <text x="${x - 76}" y="238" fill="${unseen ? "#93c5fd" : "#a7f3d0"}" font-size="9.5" font-weight="700" font-family="IBM Plex Mono, monospace">${unseen ? "UNSEEN TARGET" : "SEEN TRAIN"}</text>
-            <text x="${x - 84}" y="260" fill="#eef2f0" font-size="12.5" font-weight="600" font-family="IBM Plex Sans, sans-serif">${UI.esc((d.label || d.asset_id).slice(0, 22))}</text>
-            <text x="${x - 84}" y="276" fill="rgba(238,242,240,0.72)" font-size="10.5" font-family="IBM Plex Mono, monospace">${UI.esc(d.family)} · ${d.power_limit} kW</text>
-            <text x="${x - 84}" y="294" fill="${isSel ? "#f2a93b" : "#a7f3d0"}" font-size="11" font-weight="600" font-family="IBM Plex Mono, monospace">${isSel ? `Zero-Shot: ${kw}` : kw}</text>
+            <rect x="${x - 98}" y="218" width="196" height="86" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 2.2 : 1.3}" />
+            <rect x="${x - 86}" y="227" width="${unseen ? 94 : 68}" height="17" rx="8.5" fill="${unseen ? "rgba(96,165,250,0.24)" : "rgba(52,211,153,0.22)"}" />
+            <text x="${x - 78}" y="239" fill="${unseen ? "#93c5fd" : "#a7f3d0"}" font-size="9.5" font-weight="700" font-family="var(--mono)">${unseen ? "UNSEEN TARGET" : "SEEN TRAIN"}</text>
+            <text x="${x - 86}" y="261" fill="#eef2f0" font-size="12" font-weight="600" font-family="var(--sans)">${UI.esc(shortLabel)}</text>
+            <text x="${x - 86}" y="278" fill="rgba(238,242,240,0.72)" font-size="10.5" font-family="var(--mono)">${UI.esc(d.family)} · ${d.power_limit} kW</text>
+            <text x="${x - 86}" y="295" fill="${isSel ? "#f2a93b" : "#a7f3d0"}" font-size="11" font-weight="600" font-family="var(--mono)">${isSel ? `Zero-Shot: ${kw}` : kw}</text>
           </g>`;
       }).join("");
 
       const compatPct = compat.overall_score != null ? `${Math.round(compat.overall_score * 100)}%` : "–";
       const verdictTxt = compat.verdict_label || compat.verdict || "Checking…";
+      const nearestRaw = String(compat.nearest_train_asset || "–");
+      const nearestShort = nearestRaw.length > 18 ? `${nearestRaw.slice(0, 17)}…` : nearestRaw;
 
       canvas.innerHTML = `
-        <svg class="pnp-svg" viewBox="0 0 1000 318" role="img" aria-label="Animated transfer learning plug and play policy">
-          <!-- Training Source Fleet -->
-          <rect x="34" y="24" width="195" height="76" rx="11" fill="rgba(52,211,153,0.10)" stroke="#34d399" stroke-width="1.3" />
-          <text x="50" y="46" fill="#a7f3d0" font-size="10" font-weight="700" font-family="IBM Plex Mono, monospace">SOURCE TRAINING FLEET</text>
-          <text x="50" y="65" fill="#eef2f0" font-size="12.5" font-weight="600" font-family="IBM Plex Sans, sans-serif">3 Seen Asset Families</text>
-          <text x="50" y="84" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="IBM Plex Mono, monospace">Nearest: ${UI.esc(compat.nearest_train_asset || "–")}</text>
-          <path class="pnp-wire pnp-wire--active" d="M 229 62 H 356" />
+        <svg class="pnp-svg" viewBox="0 0 1000 320" role="img" aria-label="Animated transfer learning plug and play policy">
+          <!-- 1. Training Source Fleet -->
+          <rect x="24" y="22" width="212" height="82" rx="12" fill="rgba(52,211,153,0.10)" stroke="#34d399" stroke-width="1.3" />
+          <text x="40" y="44" fill="#a7f3d0" font-size="10" font-weight="700" font-family="var(--mono)">1 · SOURCE TRAINING FLEET</text>
+          <text x="40" y="65" fill="#eef2f0" font-size="13" font-weight="600" font-family="var(--sans)">3 Seen Asset Families</text>
+          <text x="40" y="85" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="var(--mono)">Nearest: ${UI.esc(nearestShort)}</text>
+          <path class="pnp-wire pnp-wire--active" d="M 236 63 H 324" />
 
-          <!-- Central Generalist Transfer Policy Hub -->
-          <rect class="pnp-hub-pulse" x="350" y="16" width="300" height="114" rx="16" fill="rgba(21,128,61,0.18)" stroke="#34d399" stroke-width="1.6" />
-          <rect x="358" y="22" width="284" height="102" rx="13" fill="#0f2922" stroke="#34d399" stroke-width="1.5" />
-          <text x="500" y="44" text-anchor="middle" fill="#a7f3d0" font-size="10.5" font-weight="600" font-family="IBM Plex Mono, monospace">GENERALIST TRANSFER POLICY</text>
-          <text x="500" y="66" text-anchor="middle" fill="#ffffff" font-size="15" font-weight="700" font-family="Space Grotesk, sans-serif">${UI.esc(pnpState.modelId)} (${pnpState.obsDim}-dim)</text>
-          <text x="500" y="86" text-anchor="middle" fill="#f2a93b" font-size="11" font-family="IBM Plex Mono, monospace">${activeDev.in_training_set ? "Seen Asset" : "Zero-Shot Transfer"} · raw ${rawVal.toFixed(3)} → ${actVal.toFixed(3)}</text>
-          <text x="500" y="106" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-family="IBM Plex Mono, monospace">5-Dim Compatibility: ${compatPct} (${UI.esc(verdictTxt)})</text>
+          <!-- 2. Central Generalist Transfer Policy Hub -->
+          <rect class="pnp-hub-pulse" x="324" y="12" width="352" height="124" rx="16" fill="rgba(21,128,61,0.16)" stroke="#34d399" stroke-width="1.5" />
+          <rect x="332" y="18" width="336" height="112" rx="13" fill="#0f2922" stroke="#34d399" stroke-width="1.5" />
+          <text x="500" y="41" text-anchor="middle" fill="#a7f3d0" font-size="10" font-weight="600" font-family="var(--mono)">2 · GENERALIST TRANSFER POLICY</text>
+          <text x="500" y="65" text-anchor="middle" fill="#ffffff" font-size="15.5" font-weight="700" font-family="var(--serif)">${UI.esc(pnpState.modelId)} (${pnpState.obsDim}-dim)</text>
+          <text x="500" y="87" text-anchor="middle" fill="#f2a93b" font-size="11" font-family="var(--mono)">${activeDev.in_training_set ? "Seen Asset" : "Zero-Shot Transfer"} · raw ${rawVal.toFixed(3)} → ${actVal.toFixed(3)}</text>
+          <text x="500" y="110" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-family="var(--mono)">5-Dim Compat: ${compatPct} · ${UI.esc(verdictTxt)}</text>
 
-          <!-- Safety Projection Shield -->
-          <path class="pnp-wire ${res.was_projected ? "pnp-wire--projected" : "pnp-wire--active"}" d="M 642 62 H 772" />
-          <rect x="772" y="24" width="195" height="76" rx="11" fill="${res.was_projected ? "rgba(242,169,59,0.16)" : "rgba(16,185,129,0.14)"}" stroke="${res.was_projected ? "#f2a93b" : "#34d399"}" />
-          <text x="788" y="46" fill="#eef2f0" font-size="12.5" font-weight="600" font-family="IBM Plex Sans, sans-serif">Safety Projection</text>
-          <text x="788" y="66" fill="${res.was_projected ? "#f2a93b" : "#a7f3d0"}" font-size="11" font-family="IBM Plex Mono, monospace">${res.was_projected ? "Clamped to asset bounds" : "0 Violations (Safe)"}</text>
-          <text x="788" y="85" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="IBM Plex Mono, monospace">Latency: ${Number(res.latency_ms || 0).toFixed(2)} ms</text>
+          <!-- 3. Safety Projection Shield -->
+          <path class="pnp-wire ${res.was_projected ? "pnp-wire--projected" : "pnp-wire--active"}" d="M 668 63 H 764" />
+          <rect x="764" y="22" width="212" height="82" rx="12" fill="${res.was_projected ? "rgba(242,169,59,0.16)" : "rgba(16,185,129,0.14)"}" stroke="${res.was_projected ? "#f2a93b" : "#34d399"}" />
+          <text x="780" y="44" fill="${res.was_projected ? "#fcd34d" : "#a7f3d0"}" font-size="10" font-weight="700" font-family="var(--mono)">3 · SAFETY PROJECTION</text>
+          <text x="780" y="65" fill="#eef2f0" font-size="13" font-weight="600" font-family="var(--sans)">${res.was_projected ? "Clamped to Bounds" : "0 Violations (Safe)"}</text>
+          <text x="780" y="85" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="var(--mono)">Latency: ${Number(res.latency_ms || 0).toFixed(2)} ms</text>
 
           ${devNodes}
         </svg>`;
@@ -964,7 +968,7 @@
             <div class="pnp-bar"><div class="pnp-bar__fill" style="width:${plugged ? pct : 0}%;"></div></div>
             <div style="display:flex; gap:6px; margin-top:10px;">
               <button class="btn btn--sm btn--primary" type="button" data-pnp-select="${i}">Transfer & Dispatch</button>
-              <button class="btn btn--sm btn--ghost" type="button" data-pnp-toggle="${i}" style="color:#eef2f0; border-color:rgba(255,255,255,0.22);">${plugged ? "Unplug" : "Plug In"}</button>
+              <button class="btn btn--sm btn--ghost pnp-dev__toggle" type="button" data-pnp-toggle="${i}">${plugged ? "Unplug" : "Plug In"}</button>
             </div>
           </div>`;
       }).join("");
