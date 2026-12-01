@@ -106,7 +106,8 @@
           if (!res.confirmed) return;
           btn.disabled = true;
           try {
-            const out = await UI.post("/registry/approve", { candidate_id: cid });
+            const actor = UI.state.auth.user?.handle || "sandbox_approver";
+            const out = await UI.post("/registry/approve", { candidate_id: cid, approved_by: actor });
             pendingProof = out;
             UI.toast(`Promoted ${cid} to Production!`);
             await UI.refreshTopStatus();
@@ -133,7 +134,8 @@
           if (!res.confirmed) return;
           btn.disabled = true;
           try {
-            await UI.post("/registry/reject", { candidate_id: cid, reason: res.reason });
+            const actor = UI.state.auth.user?.handle || "sandbox_approver";
+            await UI.post("/registry/reject", { candidate_id: cid, reason: res.reason, rejected_by: actor });
             UI.toast(`Candidate ${cid} rejected.`);
             await UI.refreshTopStatus();
             await UI.navigate("approvals", false);
@@ -160,6 +162,22 @@
       </div>
 
       <div id="app-proof-slot"></div>
+
+      <section class="card">
+        <div class="card__head">
+          <div>
+            <h2 class="card__title">Active Serving Model Switcher</h2>
+            <p class="card__sub">Hot-swap between verified SAC checkpoints present on disk</p>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <select id="app-load-path" aria-label="Model checkpoint" style="height:34px; border:1px solid var(--border-strong); border-radius:8px; padding:0 10px; background:var(--surface);">
+              <option value="models/generalist_sac.zip">models/generalist_sac.zip (Generalist SAC)</option>
+              <option value="models/sac_cz1.zip">models/sac_cz1.zip (Climate Zone 1 SAC)</option>
+            </select>
+            <button class="btn btn--primary btn--sm" type="button" id="app-load-btn">Load into Memory</button>
+          </div>
+        </div>
+      </section>
 
       <section class="card">
         <div class="card__head">
@@ -297,7 +315,8 @@
       btn.disabled = true;
       btn.textContent = "Rolling back…";
       try {
-        const out = await UI.post("/registry/rollback-previous", { reason: res.reason });
+        const actor = UI.state.auth.user?.handle || "sandbox_approver";
+        const out = await UI.post("/registry/rollback-previous", { reason: res.reason, rolled_back_by: actor });
         UI.toast(`Rolled back to ${out.to}`);
         pendingProof = out;
         await UI.refreshTopStatus();
@@ -323,7 +342,8 @@
         if (!res.confirmed) return;
         btn.disabled = true;
         try {
-          const out = await UI.post("/registry/activate", { model_id: mid, reason: res.reason });
+          const actor = UI.state.auth.user?.handle || "sandbox_approver";
+          const out = await UI.post("/registry/activate", { model_id: mid, reason: res.reason, approved_by: actor });
           UI.toast(`Activated ${mid} as Production`);
           pendingProof = out;
           await UI.refreshTopStatus();
@@ -334,5 +354,22 @@
         }
       })
     );
+
+    UI.$("app-load-btn")?.addEventListener("click", async () => {
+      const btn = UI.$("app-load-btn");
+      const path = UI.$("app-load-path")?.value || "models/generalist_sac.zip";
+      btn.disabled = true;
+      btn.textContent = "Loading…";
+      try {
+        const out = await UI.post(`/load?model_path=${encodeURIComponent(path)}&algorithm=SAC`, {});
+        UI.toast(`Loaded ${out.model_path} into serving memory`);
+        await UI.refreshTopStatus();
+        await UI.navigate("approvals", false);
+      } catch (e) {
+        UI.toast(`Load failed: ${e.message}`);
+        btn.disabled = false;
+        btn.textContent = "Load into Memory";
+      }
+    });
   });
 })();
