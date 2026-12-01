@@ -138,3 +138,16 @@ def test_versions_lists_measured_evals_and_production(tmp_path):
     assert v["weights_present"] is False
     assert out["registry"] == {"history_entries": 1, "staged_candidates": 0}
     assert client.get("/demo/versions").status_code == 200
+
+
+def test_pipeline_overview_marks_live_and_unbuilt_steps():
+    """Every step names a tool; unbuilt steps are never marked live."""
+    out = demo.pipeline_overview({"model_id": "generalist_v3_s44"})
+    steps = [s for ph in out["phases"] for s in ph["steps"]]
+    assert [ph["phase"] for ph in out["phases"]] == ["Phase 1", "Phase 2", "Phase 3"]
+    assert all(s["name"] and s["tool"] and s["metric"] for s in steps)
+    drift = next(s for s in steps if s["name"] == "Detect drift")
+    assert drift["live"] is False and "not built yet" in drift["metric"]
+    serve = next(s for s in steps if s["name"] == "Serve")
+    assert serve["live"] is True and "generalist_v3_s44" in serve["metric"]
+    assert client.get("/demo/pipeline").status_code == 200

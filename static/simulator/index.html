@@ -17,6 +17,7 @@
     <div class="mast__inner">
       <a class="wordmark" href="#top">Energy<em>RL</em></a>
       <nav class="mast__nav" aria-label="Sections">
+        <a href="#pipeline">Pipeline</a>
         <a href="#replay">Replay</a>
         <a href="#transfer">Transfer</a>
         <a href="#feeder">Feeder</a>
@@ -48,10 +49,23 @@
       </div>
     </section>
 
-    <!-- 01 REPLAY -->
-    <section class="chapter" id="replay">
+    <!-- 01 PIPELINE -->
+    <section class="chapter" id="pipeline">
       <header class="chapter__head">
         <span class="chapter__no">01</span>
+        <div>
+          <h2>One pipeline, <em>three phases</em></h2>
+          <p class="chapter__sub">Phase 1 builds the data and baselines, Phase 2 trains, gates and serves the controller, Phase 3 runs and governs it. Each step names its tool and what it holds right now.</p>
+        </div>
+      </header>
+      <div class="phases" id="phases"><p class="empty">Loading…</p></div>
+      <p class="phases__key"><span class="flag flag--on">read live from the repo and running API</span><span class="flag">recorded, or not built yet</span></p>
+    </section>
+
+    <!-- 02 REPLAY -->
+    <section class="chapter" id="replay">
+      <header class="chapter__head">
+        <span class="chapter__no">02</span>
         <div>
           <h2>A day on the grid, <em>replayed hour by hour</em></h2>
           <p class="chapter__sub">The same 24 synthetic hours run through the battery simulator three times: no control, a time-of-use rule, and the RL policy. Prices, load and solar are scenario inputs; every kilowatt comes from the simulator.</p>
@@ -115,7 +129,7 @@
     <!-- 02 TRANSFER & SAFETY -->
     <section class="chapter" id="transfer">
       <header class="chapter__head">
-        <span class="chapter__no">02</span>
+        <span class="chapter__no">03</span>
         <div>
           <h2>New assets, <em>zero retraining</em></h2>
           <p class="chapter__sub">Pick an asset, including ones the policy never saw. It is checked for compatibility, then run with no fine-tuning. On the right, try to break the safety layer.</p>
@@ -172,7 +186,7 @@
     <!-- 03 FEEDER -->
     <section class="chapter" id="feeder">
       <header class="chapter__head">
-        <span class="chapter__no">03</span>
+        <span class="chapter__no">04</span>
         <div>
           <h2>Three buildings, <em>one transformer</em></h2>
           <p class="chapter__sub">The district coordinator scales flexible loads so the shared feeder stays under its limit. Each hour is one call to <span class="mono">/district/coordinate</span>.</p>
@@ -218,7 +232,7 @@
     <!-- 04 DRIFT -->
     <section class="chapter" id="drift">
       <header class="chapter__head">
-        <span class="chapter__no">04</span>
+        <span class="chapter__no">05</span>
         <div>
           <h2>Induce drift, <em>then catch it</em></h2>
           <p class="chapter__sub">Replace part of a monitoring window with drifted telemetry and test it against a fixed reference taken from the training distribution. Detection never sees which drift was chosen.</p>
@@ -256,7 +270,7 @@
     <!-- 05 VERSIONS -->
     <section class="chapter" id="versions">
       <header class="chapter__head">
-        <span class="chapter__no">05</span>
+        <span class="chapter__no">06</span>
         <div>
           <h2>Versions, and <em>how each was measured</em></h2>
           <p class="chapter__sub">Every trained seed is scored by the same evaluator against an uncontrolled reference: cost and peak at or below 1.05, zero comfort violations and zero unserved EV energy to pass the gate.</p>
@@ -278,7 +292,7 @@
     <!-- 06 GOVERNANCE -->
     <section class="chapter" id="governance">
       <header class="chapter__head">
-        <span class="chapter__no">06</span>
+        <span class="chapter__no">07</span>
         <div>
           <h2>Governance, <em>matched to risk</em></h2>
           <p class="chapter__sub">Who decides, what is checked, and what is deliberately left to a person.</p>
@@ -291,7 +305,7 @@
     <!-- 07 AUDIT -->
     <section class="chapter" id="audit">
       <header class="chapter__head">
-        <span class="chapter__no">07</span>
+        <span class="chapter__no">08</span>
         <div>
           <h2>An audit trail <em>that shows tampering</em></h2>
           <p class="chapter__sub">Every promotion, rollback, gate decision and drift alarm, each entry hashed together with the one before it.</p>
@@ -331,6 +345,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <span id="apiDot" hidden></span><span id="modelLabel" hidden></span>
   <script src="/static/simulator/app.js?v=2"></script>
-  <script src="/static/simulator/ops.js?v=3"></script>
+  <script src="/static/simulator/ops.js?v=4"></script>
 </body>
 </html>

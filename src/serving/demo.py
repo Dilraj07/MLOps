@@ -532,6 +532,97 @@ def list_versions(models_dir: str = "models",
     }
 
 
+# ── Pipeline overview (dashboard chapter 00) ───────────────────────────────────
+
+def _read_csv_rows(path: str) -> List[Dict[str, str]]:
+    import csv
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Describe the end-to-end pipeline, reading what each step currently holds from the repo.
+
+    A step is ``live`` when its metric is read from files or the running service right now;
+    otherwise the metric is a recorded fact or states that the step is not built yet.
+
+    Args:
+        active_model: The serving API's active-model info, if available.
+
+    Returns:
+        Dict with ``phases``, each holding ``steps`` of {name, tool, what, metric, live, href}.
+    """
+    import importlib.util
+    import json
+
+    def step(name, tool, what, metric, live, href=None):
+        return {"name": name, "tool": tool, "what": what, "metric": metric, "live": live, "href": href}
+
+    raw = "data/raw"
+    datasets = sorted(d for d in os.listdir(raw) if os.path.isdir(os.path.join(raw, d))) if os.path.isdir(raw) else []
+    validation = {}
+    if os.path.exists("reports/data_validation.json"):
+        with open("reports/data_validation.json", encoding="utf-8") as fh:
+            validation = json.load(fh)
+    n_valid = sum(1 for v in validation.values() if isinstance(v, dict) and v.get("is_valid"))
+    forecast = [r for r in _read_csv_rows("reports/forecast_metrics.csv") if r.get("nMAE")]
+    best = min(forecast, key=lambda r: float(r["nMAE"])) if forecast else None
+    baselines = _read_csv_rows("reports/baseline_kpis.csv")
+    agents = sorted({r.get("agent", "") for r in baselines if r.get("agent")})
+
+    vers = list_versions()
+    rows = vers["versions"]
+    latest_tag = max((r["tag"] for r in rows), default=None)
+    latest = [r for r in rows if r["tag"] == latest_tag]
+    costs = [r["kpis"]["cost_total"] for r in latest if r["kpis"].get("cost_total") is not None]
+    passed = sum(1 for r in latest if r["gate_decision"] == "PASS")
+    prod = vers["production"] or {}
+    model_id = (active_model or {}).get("model_id")
+    prefect_ok = importlib.util.find_spec("prefect") is not None
+    evidently_ok = importlib.util.find_spec("evidently") is not None
+
+    cost_txt = (f"{latest_tag}: cost {float(np.mean(costs)):.3f} ± {float(np.std(costs, ddof=1)):.3f} over {len(costs)} seeds"
+                if len(costs) > 1 else "no evaluated seeds")
+    return {
+        "phases": [
+            {"phase": "Phase 1", "title": "Data and baselines", "steps": [
+                step("Ingest datasets", "DVC · CityLearn 3.0.2", "Building, weather, price and EV data pinned to the CityLearn v3.0.2 release.",
+                     f"{len(datasets)} datasets in data/raw", True),
+                step("Validate data", "src.data.validator", "Schema, ranges and missing values for every CSV.",
+                     f"{n_valid}/{len(validation)} files valid" if validation else "no report yet", bool(validation)),
+                step("Features and forecast", "scikit-learn HistGBM", "Cyclical time features without leakage; 24 h load forecaster.",
+                     f"best nMAE {float(best['nMAE']):.3f} ({best['model']}, {best['scenario']})" if best else "no report yet", bool(best)),
+                step("Baselines", "CityLearn controllers", "No control, rule-based and time-of-use references.",
+                     f"{len(agents)} controllers benchmarked" if agents else "no report yet", bool(agents)),
+            ]},
+            {"phase": "Phase 2", "title": "Train, gate and serve", "steps": [
+                step("Train generalist", "Stable-Baselines3 SAC", "One policy across battery, EV, thermal storage and water heater, 5 seeds.",
+                     cost_txt, bool(costs), "#versions"),
+                step("Evaluate and gate", "Fixed KPI evaluator", "Cost and peak ≤ 1.05, zero comfort and service violations.",
+                     f"{passed}/{len(latest)} {latest_tag} seeds pass" if latest else "no evaluated seeds", bool(latest), "#versions"),
+                step("Register", "Registry JSON · W&B", "Production needs a person to approve; W&B registration is handled by the team.",
+                     f"Production: {prod.get('model_id', 'none')}", bool(prod), "#versions"),
+                step("Serve", "FastAPI · /predict", "Safety clamp and fail-closed fallback on every request.",
+                     f"serving {model_id}" if model_id else "model not loaded", bool(model_id), "#transfer"),
+                step("Package and ship", "Docker · GitHub Actions · GHCR", "Tests, container smoke test, then publish on main.",
+                     "image does not yet include the Production weights", False),
+            ]},
+            {"phase": "Phase 3", "title": "Operate and govern", "steps": [
+                step("Monitor", "Prometheus · Grafana", "Latency, fallbacks, safety projections and feeder load scraped from /metrics.",
+                     "scrapes the API on :8000", False),
+                step("Orchestrate", "Prefect", "Asset onboarding and the hourly monitoring flow.",
+                     "Prefect installed" if prefect_ok else "Prefect not installed", prefect_ok),
+                step("Detect drift", "PSI · KS · Evidently", "Fixed reference, drift you can induce, and a recommended action.",
+                     "not built yet" + ("" if evidently_ok else " · Evidently missing"), False, "#drift"),
+                step("Govern and audit", "Policies · hash-chained log", "Risk tier, human decisions, tamper-evident trail.",
+                     "policies drafted · audit not built yet", False, "#governance"),
+            ]},
+        ],
+    }
+
+
 # ── Safety projection probe (Idea B chaos panel) ───────────────────────────────
 
 def project_storage_action(descriptor: AssetDescriptor, soc: float, requested_action: float) -> Dict[str, Any]:

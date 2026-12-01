@@ -103,6 +103,11 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         result["model"] = _model_block(policy)
         return result
 
+    @router.get("/pipeline")
+    async def pipeline() -> Dict[str, Any]:
+        """End-to-end pipeline with what each step holds now (live) or records."""
+        return demo.pipeline_overview(dict(get_model_info()))
+
     @router.get("/versions")
     async def versions() -> Dict[str, Any]:
         """List trained generalist seeds with their measured KPIs, plus the registry's Production entry."""

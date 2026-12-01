@@ -153,6 +153,33 @@
       <p class="note">Draft. Roles (RACI) and official sources for each policy will be added with the governance backend.</p>`;
   }
 
+  // ── Pipeline ──────────────────────────────────────────────────────────
+  async function loadPipeline() {
+    try {
+      const r = await fetch("/demo/pipeline", { cache: "no-store" });
+      const { phases } = await r.json();
+      let n = 0;
+      $("phases").innerHTML = phases.map((ph) => `
+        <section class="phase">
+          <header class="phase__head"><span class="phase__tag">${esc(ph.phase)}</span><h3>${esc(ph.title)}</h3></header>
+          <ol class="phase__steps">${ph.steps.map((s) => {
+            n += 1;
+            const inner = `
+              <span class="step__no">${String(n).padStart(2, "0")}</span>
+              <span class="step__body">
+                <span class="step__name">${esc(s.name)}</span>
+                <span class="step__tool">${esc(s.tool)}</span>
+                <span class="step__what">${esc(s.what)}</span>
+                <span class="flag ${s.live ? "flag--on" : ""} step__metric">${esc(s.metric)}</span>
+              </span>`;
+            return `<li class="step">${s.href ? `<a href="${s.href}">${inner}</a>` : `<div>${inner}</div>`}</li>`;
+          }).join("")}</ol>
+        </section>`).join("");
+    } catch (e) {
+      $("phases").innerHTML = `<p class="empty">Could not load the pipeline: ${esc(e.message)}</p>`;
+    }
+  }
+
   // ── Boot ──────────────────────────────────────────────────────────────
   async function loadOps() {
     try {
@@ -172,6 +199,7 @@
   $("signin-open").addEventListener("click", () => $("signin").showModal());
 
   renderGovernance();
+  loadPipeline();
   loadOps();
   refreshServices();
   setInterval(refreshServices, 20000);
