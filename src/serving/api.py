@@ -37,6 +37,7 @@ from src.serving.auth import (
     try_get_authenticated_user,
 )
 from src.serving.demo_routes import build_demo_router
+from src.serving.model_intelligence_routes import build_model_intelligence_router
 from src.serving.logger import LOG_FILE, logger
 from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
 from src.training.train_generalist_runner import train_and_save_generalist
@@ -1666,6 +1667,7 @@ class PageViewRequest(BaseModel):
 PAGE_MIN_ROLE: Dict[str, str] = {
     "overview": "viewer",
     "use": "viewer",
+    "reuse": "viewer",
     "observability": "viewer",
     "drift": "viewer",
     "audit": "auditor",
@@ -1712,6 +1714,7 @@ def _demo_get_model():
 
 app.include_router(build_auth_router())
 app.include_router(build_demo_router(_demo_get_model, lambda: _active_model_info))
+app.include_router(build_model_intelligence_router())
 
 
 STATIC_DIR = os.getenv("STATIC_DIR", "static")
