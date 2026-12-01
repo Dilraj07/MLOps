@@ -366,6 +366,94 @@
         $("app-sidebar").classList.remove("is-open");
       });
     });
+    renderNotchNav();
+  }
+
+  function setNotchOpen(open) {
+    const wrap = $("notch-nav-wrap");
+    const trigger = $("notch-trigger");
+    const dropdown = $("notch-dropdown");
+    if (!wrap || !trigger || !dropdown) return;
+    wrap.classList.toggle("is-open", open);
+    trigger.setAttribute("aria-expanded", open ? "true" : "false");
+    dropdown.hidden = !open;
+  }
+
+  function renderNotchNav() {
+    const dropdown = $("notch-dropdown");
+    const labelEl = $("notch-active-label");
+    const iconEl = $("notch-active-icon");
+    if (!dropdown || !labelEl || !iconEl) return;
+
+    const allItems = NAV_GROUPS.flatMap((g) => g.items).filter((it) => can(it.perm));
+    const current = allItems.find((it) => it.id === state.page) || allItems[0];
+    if (current) {
+      labelEl.textContent = current.label;
+      iconEl.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor">${current.icon}</svg>`;
+    }
+
+    dropdown.innerHTML = allItems
+      .map((it) => {
+        const active = it.id === state.page;
+        return `<a class="notch-dropdown__item ${active ? "is-active" : ""}" href="${it.path}" data-notch-nav="${it.id}" role="menuitem">
+          <span class="notch-dropdown__left">
+            <svg viewBox="0 0 24 24" fill="currentColor">${it.icon}</svg>
+            <span>${esc(it.label)}</span>
+          </span>
+          ${active ? '<span class="notch-dropdown__check" aria-hidden="true">✓</span>' : ""}
+        </a>`;
+      })
+      .join("");
+
+    dropdown.querySelectorAll("[data-notch-nav]").forEach((a) => {
+      a.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        setNotchOpen(false);
+        navigate(a.dataset.notchNav);
+      });
+    });
+
+    const trigger = $("notch-trigger");
+    if (trigger && !trigger.dataset.bound) {
+      trigger.dataset.bound = "1";
+      trigger.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        setProfileMenuOpen(false);
+        const isOpen = $("notch-nav-wrap")?.classList.contains("is-open");
+        setNotchOpen(!isOpen);
+      });
+      document.addEventListener("click", (ev) => {
+        const wrap = $("notch-nav-wrap");
+        if (wrap && !wrap.contains(ev.target)) setNotchOpen(false);
+        const profWrap = $("notch-profile-wrap");
+        if (profWrap && !profWrap.contains(ev.target)) setProfileMenuOpen(false);
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") {
+          setNotchOpen(false);
+          setProfileMenuOpen(false);
+        }
+      });
+    }
+
+    const profBtn = $("notch-profile-btn");
+    if (profBtn && !profBtn.dataset.bound) {
+      profBtn.dataset.bound = "1";
+      profBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        setNotchOpen(false);
+        const menu = $("notch-profile-menu");
+        setProfileMenuOpen(menu ? menu.hidden : false);
+      });
+    }
+  }
+
+  function setProfileMenuOpen(open) {
+    const btn = $("notch-profile-btn");
+    const menu = $("notch-profile-menu");
+    if (!btn || !menu) return;
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   function renderAuthChrome() {
@@ -397,8 +485,16 @@
     const actionBtn = $("auth-action-btn");
     const topBadge = $("top-role-badge");
 
+    const notchAvatar = $("notch-profile-avatar");
+    const notchName = $("notch-profile-name");
+    const notchMenuName = $("notch-profile-menu-name");
+    const notchMenuRole = $("notch-profile-menu-role");
+    const notchSignoutBtn = $("notch-signout-btn");
+    const notchSignoutLabel = $("notch-signout-label");
+
     if (u) {
-      avatarEl.innerHTML = u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : esc((u.login || "U")[0].toUpperCase());
+      const avatarHtml = u.avatar_url ? `<img src="${esc(u.avatar_url)}" alt="">` : esc((u.login || "U")[0].toUpperCase());
+      avatarEl.innerHTML = avatarHtml;
       nameEl.textContent = u.handle;
       roleEl.textContent = `${u.role} role`;
       topBadge.textContent = u.role.toUpperCase();
@@ -407,18 +503,38 @@
         await post("/auth/logout", {});
         window.location.reload();
       };
+      if (notchAvatar) notchAvatar.innerHTML = avatarHtml;
+      if (notchName) notchName.textContent = u.handle;
+      if (notchMenuName) notchMenuName.textContent = u.handle;
+      if (notchMenuRole) notchMenuRole.textContent = `${u.role} role`;
+      if (notchSignoutLabel) notchSignoutLabel.textContent = "Sign out";
+      if (notchSignoutBtn) {
+        notchSignoutBtn.disabled = false;
+        notchSignoutBtn.onclick = actionBtn.onclick;
+      }
     } else {
       avatarEl.textContent = "S";
       nameEl.textContent = "Local Sandbox";
       roleEl.textContent = "Auth Disabled (Full Access)";
       topBadge.textContent = "SANDBOX";
+      if (notchAvatar) notchAvatar.textContent = "S";
+      if (notchName) notchName.textContent = "Local Sandbox";
+      if (notchMenuName) notchMenuName.textContent = "Local Sandbox";
+      if (notchMenuRole) notchMenuRole.textContent = "Auth Disabled (Sandbox)";
       if (state.auth.github_configured) {
         actionBtn.textContent = "Sign in with GitHub";
         actionBtn.onclick = () => {
           window.location.href = `/auth/github/login?next=${encodeURIComponent(window.location.pathname)}`;
         };
+        if (notchSignoutLabel) notchSignoutLabel.textContent = "Sign in with GitHub";
+        if (notchSignoutBtn) {
+          notchSignoutBtn.disabled = false;
+          notchSignoutBtn.onclick = actionBtn.onclick;
+        }
       } else {
         actionBtn.hidden = true;
+        if (notchSignoutLabel) notchSignoutLabel.textContent = "GitHub OAuth not configured";
+        if (notchSignoutBtn) notchSignoutBtn.disabled = true;
       }
     }
     return true;
