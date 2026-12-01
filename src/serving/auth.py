@@ -620,10 +620,13 @@ def build_auth_router() -> APIRouter:
         actual_perms = role_permissions(actual)
         eff_perms = role_permissions(user.role)
         actual_level = ROLE_HIERARCHY.get(actual, 0)
+        broad_roles = ["platform_admin", "approver", "auditor", "viewer"]
         switchable = [
-            r for r, lvl in sorted(ROLE_HIERARCHY.items(), key=lambda kv: (-kv[1], kv[0]))
-            if lvl <= actual_level
+            r for r in broad_roles
+            if ROLE_HIERARCHY.get(r, 0) <= actual_level
         ]
+        if actual not in switchable and actual in ROLE_HIERARCHY:
+            switchable.insert(0, actual)
         extra_perms = sorted([p for p, ok in actual_perms.items() if ok and not eff_perms.get(p)])
         return {
             "authenticated": True,

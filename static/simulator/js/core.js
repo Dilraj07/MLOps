@@ -495,6 +495,14 @@
     btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
+  const ROLE_LABELS = {
+    platform_admin: "Platform Admin (Full Access)",
+    approver: "Approver (Approve & Deploy)",
+    auditor: "Operator / Auditor (Drift & Audit)",
+    viewer: "Viewer (Simulator & Read-Only)",
+  };
+  const BROAD_ROLES = ["platform_admin", "approver", "auditor", "viewer"];
+
   function renderRoleSwitcher() {
     const wrap = $("act-as-wrap");
     const sel = $("act-as-role-sel");
@@ -509,10 +517,7 @@
     const currentRole = u ? u.role : (getActAsRole() || "platform_admin");
     const switchable = u && Array.isArray(u.switchable_roles)
       ? u.switchable_roles
-      : Object.entries(hier)
-          .filter(([, lvl]) => lvl <= actualLevel)
-          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-          .map(([r]) => r);
+      : BROAD_ROLES.filter((r) => (hier[r] || 0) <= actualLevel);
 
     if (switchable.length <= 1) {
       wrap.hidden = true;
@@ -520,9 +525,10 @@
       return;
     }
 
+    const labelFor = (r) => ROLE_LABELS[r] || r.replace(/_/g, " ");
     wrap.hidden = false;
     sel.innerHTML = switchable
-      .map((r) => `<option value="${esc(r)}" ${r === currentRole ? "selected" : ""}>${esc(r)}${r === actualRole ? " (your authority)" : ` (L${hier[r] || "?"})`}</option>`)
+      .map((r) => `<option value="${esc(r)}" ${r === currentRole ? "selected" : ""}>${esc(labelFor(r))}${r === actualRole ? " ★" : ""}</option>`)
       .join("");
     sel.onchange = () => switchAuthorityRole(sel.value === actualRole ? "" : sel.value);
 
@@ -533,18 +539,21 @@
     }
     const actualPerms = (u && u.actual_permissions) || permMap[actualRole] || {};
     const effPerms = (u && u.permissions) || permMap[currentRole] || {};
-    const extra = Object.keys(actualPerms).filter((p) => actualPerms[p] && !effPerms[p]).sort();
+    const extra = Object.keys(actualPerms)
+      .filter((p) => actualPerms[p] && !effPerms[p])
+      .sort()
+      .map((p) => p.replace(/_/g, " "));
     banner.hidden = false;
     banner.innerHTML = `
       <div>
-        <strong>Previewing role:</strong> <span class="badge badge--amber">${esc(currentRole)}</span>
-        <span style="color:var(--ink-mute);"> (Your authority: <strong>${esc(actualRole)}</strong>)</span>
+        <strong>Previewing:</strong> <span class="badge badge--amber">${esc(labelFor(currentRole))}</span>
+        <span style="color:var(--ink-mute);"> · Your role: <strong>${esc(labelFor(actualRole))}</strong></span>
         <div style="margin-top:4px; color:var(--ink-mute); font-size:0.78rem;">
-          <strong>Extra permissions you have as ${esc(actualRole)}:</strong>
-          ${extra.length ? extra.map((p) => `<code>${esc(p)}</code>`).join(", ") : "None (same permission set)"}
+          <strong>Extra access you have:</strong>
+          ${extra.length ? esc(extra.join(", ")) : "None (same permissions)"}
         </div>
       </div>
-      <button type="button" class="btn btn--sm btn--primary" id="restore-role-btn">Restore ${esc(actualRole)}</button>`;
+      <button type="button" class="btn btn--sm btn--primary" id="restore-role-btn">Back to ${esc(actualRole.replace(/_/g, " "))}</button>`;
     $("restore-role-btn")?.addEventListener("click", () => switchAuthorityRole(""));
   }
 
