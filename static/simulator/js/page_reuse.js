@@ -94,12 +94,14 @@
     const rows = (data.models || []).map((m) => {
       const k = m.kpis || {};
       const rk = rankById[m.model_id];
+      const costCell = k.cost_total != null ? fmt(k.cost_total, 3) : (k.nmae != null ? `nMAE ${fmt(k.nmae, 3)}` : "–");
+      const peakCell = k.daily_peak_average != null ? fmt(k.daily_peak_average, 3) : (k.rmse != null ? `RMSE ${fmt(k.rmse, 2)}` : "–");
       return `<tr class="intel-model-row" data-model="${esc(m.model_id)}" style="cursor:pointer;">
         <td class="num">${rk ? `#${rk.rank}` : "–"}</td>
         <td><strong>${esc(m.model_id)}</strong>${m.deployment_status === "Production" ? ' <span class="badge badge--amber">PROD</span>' : ""}</td>
         <td>${esc(m.algorithm)}</td>
-        <td class="num">${fmt(k.cost_total, 3)}</td>
-        <td class="num">${fmt(k.daily_peak_average, 3)}</td>
+        <td class="num">${costCell}</td>
+        <td class="num">${peakCell}</td>
         <td class="num">${m.asset_coverage}</td>
         <td><span class="badge ${m.deployment_status === "Production" ? "badge--amber" : m.gate_decision === "PASS" ? "badge--ok" : "badge--warn"}">${esc(m.deployment_status)}</span></td>
       </tr>`;
@@ -151,9 +153,9 @@
       body.className = "intel-profile-body";
       body.innerHTML = `
         <div class="grid-3" style="margin-bottom:12px;">
-          <div class="kpi-card"><div class="kpi-card__label">Cost ratio</div><div class="kpi-card__value">${fmt(p.kpis.cost_total, 3)}</div><div class="kpi-card__meta">peak ${fmt(p.kpis.daily_peak_average, 3)}</div></div>
+          <div class="kpi-card"><div class="kpi-card__label">${p.model_kind === "forecaster" ? "Forecast nMAE" : "Cost ratio"}</div><div class="kpi-card__value">${p.kpis.cost_total != null ? fmt(p.kpis.cost_total, 3) : (p.kpis.nmae != null ? fmt(p.kpis.nmae, 3) : "–")}</div><div class="kpi-card__meta">${p.kpis.daily_peak_average != null ? `peak ${fmt(p.kpis.daily_peak_average, 3)}` : (p.kpis.mae != null ? `MAE ${fmt(p.kpis.mae, 2)} · RMSE ${fmt(p.kpis.rmse, 2)}` : "–")}</div></div>
           <div class="kpi-card"><div class="kpi-card__label">Safety</div><div class="kpi-card__value" style="font-size:1rem;">${(p.violations || []).length === 0 ? "0 violations" : (p.violations.length + " violations")}</div><div class="kpi-card__meta">gate ${esc(p.gate_decision || "–")}</div></div>
-          <div class="kpi-card"><div class="kpi-card__label">Training</div><div class="kpi-card__value" style="font-size:1rem;">${p.steps ? p.steps.toLocaleString() : "–"} steps</div><div class="kpi-card__meta">buffer ${sac.buffer_size || "–"} · seed ${p.seed}</div></div>
+          <div class="kpi-card"><div class="kpi-card__label">Training</div><div class="kpi-card__value" style="font-size:1rem;">${p.steps ? `${p.steps.toLocaleString()} steps` : esc(p.framework || "–")}</div><div class="kpi-card__meta">${sac.buffer_size ? `buffer ${sac.buffer_size} · seed ${p.seed}` : esc(p.training_dataset || "–")}</div></div>
         </div>
         <div class="table-wrap"><table class="data">
           <thead><tr><th>Asset family</th><th class="num">Cost ratio</th><th class="num">Peak ratio</th><th class="num">Cost (policy)</th><th class="num">Cost (ref)</th></tr></thead>
@@ -246,7 +248,7 @@
           <div style="text-align:center;">
             <div id="intel-gauge"></div>
             <div style="margin-top:6px;"><span class="badge ${v.cls}">${esc(rep.verdict_label || v.label)}</span></div>
-            <div class="card__sub" style="margin-top:6px;">Nearest trained asset: <strong>${esc(rep.nearest_train_asset)}</strong><br/>Predicted transfer gap: ${fmt(rep.predicted_transfer_gap, 3)}</div>
+            <div class="card__sub" style="margin-top:6px;">Model: <strong>${esc(rep.model_id || modelId)}</strong> (${esc(rep.algorithm || "SAC")})<br/>Nearest trained asset: <strong>${esc(rep.nearest_train_asset)}</strong><br/>Predicted transfer gap: ${fmt(rep.predicted_transfer_gap, 3)}</div>
           </div>
           <div>${dimBars(rep.dimension_scores)}</div>
         </div>

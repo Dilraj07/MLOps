@@ -121,3 +121,19 @@ def test_routes_serve_real_data(client):
 def test_route_rejects_path_traversal(client):
     assert client.post("/intel/compatibility", json={"descriptor_path": "../secrets.yaml"}).status_code == 400
     assert client.post("/intel/compatibility", json={"descriptor_path": "configs/descriptors/nope.yaml"}).status_code == 404
+
+
+def test_switching_source_model_changes_compatibility_and_includes_baselines():
+    landscape = mi.model_landscape()
+    ids = {m["model_id"] for m in landscape["models"]}
+    assert "sac_cz1" in ids
+    assert "tou_rbc" in ids
+    assert "hist_gbm_hvac_cz1" in ids
+
+    battery = "configs/descriptors/residential_battery_10kwh.yaml"
+    gen = mi.compatibility_report(battery, model_id="generalist_v3_s44")
+    spec = mi.compatibility_report(battery, model_id="sac_cz1")
+    fc = mi.compatibility_report(battery, model_id="hist_gbm_hvac_cz1")
+    assert gen["overall_score"] != spec["overall_score"]
+    assert gen["overall_score"] != fc["overall_score"]
+    assert fc["verdict"] == "rejected"

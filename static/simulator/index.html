@@ -118,6 +118,10 @@
                   <div class="notch-profile-menu__name" id="notch-profile-menu-name">Local Sandbox</div>
                   <div class="notch-profile-menu__role" id="notch-profile-menu-role">Checking session</div>
                 </div>
+                <div id="act-as-wrap" style="padding:8px 12px; border-bottom:1px solid var(--border);" hidden>
+                  <label for="act-as-role-sel" style="display:block; font-size:0.72rem; color:var(--ink-mute); margin-bottom:4px;">Switch Authority (View As)</label>
+                  <select id="act-as-role-sel" style="width:100%; font-size:0.78rem; padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--ink);"></select>
+                </div>
                 <button class="notch-profile-menu__btn" type="button" id="notch-signout-btn" role="menuitem">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -145,6 +149,7 @@
         </div>
       </header>
 
+      <div id="role-preview-banner" hidden style="margin:10px 24px 0; padding:10px 14px; border-radius:8px; background:rgba(217,119,6,0.12); border:1px solid rgba(217,119,6,0.35); display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:0.82rem;"></div>
       <main class="page-container" id="page-root">
         <div class="empty-box">Loading workspace…</div>
       </main>

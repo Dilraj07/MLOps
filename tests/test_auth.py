@@ -257,3 +257,35 @@ def test_fail_closed_when_auth_required_without_oauth_config(client, temp_regist
     monkeypatch.delenv("GITHUB_CLIENT_SECRET", raising=False)
     resp = client.post("/registry/activate", json={"model_id": "generalist_v3_s33"})
     assert resp.status_code == 503
+
+
+def test_downward_role_preview_allows_downgrade_and_blocks_escalation(client, auth_env):
+    admin_jwt = _mint_user_jwt("Dilraj07", "platform_admin")
+    # Downgrade platform_admin -> viewer
+    down = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {admin_jwt}", "X-Act-As-Role": "viewer"},
+    )
+    assert down.status_code == 200
+    body = down.json()
+    assert body["actual_role"] == "platform_admin"
+    assert body["role"] == "viewer"
+    assert body["is_impersonating"] is True
+    assert "approve_models" in body["extra_permissions"]
+    # Lowered role is blocked from approver endpoint
+    blocked = client.post(
+        "/registry/activate",
+        json={"model_id": "generalist_v3_s33"},
+        headers={"Authorization": f"Bearer {admin_jwt}", "X-Act-As-Role": "viewer"},
+    )
+    assert blocked.status_code == 403
+
+    # Escalation viewer -> platform_admin is ignored
+    viewer_jwt = _mint_user_jwt("ViewerBob", "viewer")
+    esc_resp = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {viewer_jwt}", "X-Act-As-Role": "platform_admin"},
+    )
+    assert esc_resp.status_code == 200
+    assert esc_resp.json()["role"] == "viewer"
+    assert esc_resp.json()["is_impersonating"] is False
