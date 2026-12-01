@@ -229,7 +229,7 @@ def test_approver_identity_overrides_spoofed_approved_by(client, auth_env):
     )
     assert r.status_code == 200
     assert r.json()["approved_by"] == "@Dilraj07"
-    events = client.get("/registry/events").json()["events"]
+    events = client.get("/registry/events", headers={"Authorization": f"Bearer {approver_jwt}"}).json()["events"]
     assert events[0]["by"] == "@Dilraj07"
 
 
