@@ -42,7 +42,7 @@
 | Prefect fallback gives tasks `.fn`, so tests pass with or without Prefect | `src/pipeline/*.py` | `7ee76b7` |
 | Pipeline chapter: each tool step has proof links (live dashboards, API, Grafana, W&B, Prefect, Actions) and its code files on GitHub | `src/serving/demo.py` | `15893a8` |
 | Grafana row "Drift Lab" (verdict, injected mode, PSI, drift share vs Evidently, policy cost, flagged features) | `monitoring/grafana/dashboards/energy_controller.json` | `153964b` |
-| **CD: after CI passes, downloads the Production model from W&B, verifies the container serves it and the dashboard, publishes to GHCR** (`controller-api:production`) | `.github/workflows/cd.yml`, `Dockerfile` | `0edab6c`, `3eef1a1` |
+| **CD: after CI passes, downloads the Production model from W&B, verifies the container serves it and the dashboard, publishes to GHCR** (`controller-api:production`) | `.github/workflows/ci.yml` (job `deliver`), `Dockerfile` | `0edab6c`, `3eef1a1`, merged into one workflow later |
 | Python 3.11 environment with the full pinned stack (`.venv`, see AGENTS.md §2.2) | local | – |
 | Tests: **129 passing** | `tests/` | – |
 
