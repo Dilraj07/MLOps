@@ -203,6 +203,26 @@ jobs:
             raise SystemExit(f"{os.path.basename(target)} not found in {ref}: {os.listdir(folder)}")
         shutil.copy(src, target)
         print(f"Fetched {ref} (digest {art.digest}) -> {target}")
+
+        # Best-effort fetch of measured sibling/rollback models so /registry/activate and
+        # /registry/rollback-previous work inside the published container image.
+        import glob
+        api = wandb.Api()
+        for eval_file in sorted(glob.glob("models/*_eval.json")):
+            cand_id = os.path.basename(eval_file).removesuffix("_eval.json")
+            cand_target = os.path.join("models", f"{cand_id}.zip")
+            if os.path.exists(cand_target):
+                continue
+            try:
+                cand_ref = f"{os.environ['WANDB_ENTITY']}/{os.environ['WANDB_PROJECT']}/{cand_id}:latest"
+                cand_art = api.artifact(cand_ref, type="model")
+                cand_folder = cand_art.download(root=f"wandb_download_{cand_id}")
+                cand_src = os.path.join(cand_folder, f"{cand_id}.zip")
+                if os.path.exists(cand_src):
+                    shutil.copy(cand_src, cand_target)
+                    print(f"Fetched rollback/candidate {cand_ref} -> {cand_target}")
+            except Exception as exc:
+                print(f"Skipping optional candidate {cand_id}: {exc}")
         PY
 
     - name: Set up Docker Buildx

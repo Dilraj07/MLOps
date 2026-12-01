@@ -13,7 +13,7 @@ services:
       - PREFECT_API_URL=${PREFECT_API_URL}
       - SERVE_HOST=${SERVE_HOST:-0.0.0.0}
       - SERVE_PORT=${SERVE_PORT:-8000}
-      - SERVE_MODEL_PATH=${SERVE_MODEL_PATH:-models/generalist_sac.zip}
+      - SERVE_MODEL_PATH=${SERVE_MODEL_PATH:-}
       - API_KEY=${API_KEY}
       - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
       - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
@@ -96,6 +96,7 @@ services:
     command: python scripts/simulate_edge_traffic.py
     environment:
       - SERVE_URL=http://controller-api:8000
+      - API_KEY=${API_KEY:-}
     volumes:
       - ./scripts:/app/scripts
       - ./configs:/app/configs

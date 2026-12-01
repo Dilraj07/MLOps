@@ -69,11 +69,12 @@ class ShadowModeGateway:
     """
 
     def __init__(self, policy_fn=None, max_staleness_seconds: float = 300.0,
-                 sla_latency_ms: float = 50.0):
+                 sla_latency_ms: float = 50.0, expected_obs_dim: Optional[int] = None):
         self.policy_fn = policy_fn
         self.fallback_controller = RuleBasedFallbackController()
         self.max_staleness_seconds = max_staleness_seconds
         self.sla_latency_ms = sla_latency_ms
+        self.expected_obs_dim = expected_obs_dim
 
         # Metrics telemetry ring buffer
         self.latency_history: List[float] = []
@@ -153,6 +154,11 @@ class ShadowModeGateway:
             frame.sensor_readings.get("temperature_c", 25.0) / 100.0,
         ]
         full_obs = np.array(descriptor.to_vector() + obs_features, dtype=np.float32)
+        if self.expected_obs_dim is not None:
+            if full_obs.shape[0] < self.expected_obs_dim:
+                full_obs = np.pad(full_obs, (0, self.expected_obs_dim - full_obs.shape[0]), mode="constant")
+            elif full_obs.shape[0] > self.expected_obs_dim:
+                full_obs = full_obs[: self.expected_obs_dim]
 
         # 5. Compute Policy Action (or simulated policy)
         if self.policy_fn is not None:

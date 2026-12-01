@@ -379,3 +379,40 @@ def test_predict_soc_projection_enforces_bounds():
     data = resp.json()
     assert data["is_safe"] is True
     assert data["action"][0] <= 1e-6
+
+
+def test_metadata_reports_runtime_framework():
+    """Verify /metadata reports actual runtime Stable-Baselines3 and PyTorch versions."""
+    import stable_baselines3
+    import torch
+
+    resp = client.get("/metadata")
+    assert resp.status_code == 200
+    fw = resp.json()["active_model"]["framework"]
+    assert stable_baselines3.__version__ in fw
+    assert torch.__version__ in fw
+
+
+def test_shadow_gateway_pads_to_expected_obs_dim():
+    """Verify ShadowModeGateway pads telemetry vector to expected_obs_dim when wired to RL model."""
+    from src.assets.schema import AssetDescriptor
+    from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
+
+    seen_shapes = []
+
+    def fake_policy(obs):
+        seen_shapes.append(obs.shape)
+        return [0.25]
+
+    gw = ShadowModeGateway(policy_fn=fake_policy, expected_obs_dim=51)
+    desc = AssetDescriptor.load_yaml("configs/descriptors/residential_battery_10kwh.yaml")
+    frame = TelemetryFrame(
+        timestamp=time.time(),
+        asset_id="bat_pad_test",
+        sensor_readings={"soc": 0.5, "electricity_price": 0.15},
+    )
+    res = gw.process_telemetry(frame, desc)
+    assert seen_shapes == [(51,)]
+    assert res.policy_action == [0.25]
+    assert res.is_fallback is False
+

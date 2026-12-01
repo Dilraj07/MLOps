@@ -13,15 +13,24 @@ import urllib.error
 import urllib.request
 
 BASE_URL = os.getenv("SERVE_URL", "http://127.0.0.1:8000")
+API_KEY = os.getenv("API_KEY", "")
+_error_count = 0
 
 def http_post(endpoint: str, payload: dict) -> dict:
+    global _error_count
     url = f"{BASE_URL}{endpoint}"
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if API_KEY:
+        headers["X-API-Key"] = API_KEY
+    req = urllib.request.Request(url, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=3) as r:
             return json.loads(r.read())
-    except Exception:
+    except Exception as exc:
+        _error_count += 1
+        if _error_count == 1 or _error_count % 25 == 0:
+            print(f"[telemetry] Request to {endpoint} failed ({_error_count} errors): {exc}", flush=True)
         return {}
 
 def run_loop():

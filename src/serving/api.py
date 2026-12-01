@@ -266,7 +266,7 @@ def resolve_active_production_model() -> tuple[Optional[str], str, Optional[str]
     # 2. Environment variable override
     env_path = os.getenv("SERVE_MODEL_PATH")
     if env_path and os.path.exists(env_path):
-        return env_path, os.getenv("SERVE_MODEL_ALGO", "SAC"), "env_configured_model"
+        return env_path, os.getenv("SERVE_MODEL_ALGO", "SAC"), os.path.splitext(os.path.basename(env_path))[0]
 
     # 3. Known production checkpoints
     for candidate in ["models/generalist_sac.zip", "models/sac_cz1.zip"]:
@@ -274,6 +274,33 @@ def resolve_active_production_model() -> tuple[Optional[str], str, Optional[str]
             return candidate, "SAC", os.path.splitext(os.path.basename(candidate))[0]
 
     return None, "SAC", None
+
+
+def _runtime_framework_label() -> str:
+    """Return the actual runtime Stable-Baselines3 and PyTorch versions."""
+    sb3_ver = "unknown"
+    torch_ver = "unknown"
+    try:
+        import stable_baselines3
+        sb3_ver = getattr(stable_baselines3, "__version__", "unknown")
+    except Exception:
+        pass
+    try:
+        import torch
+        torch_ver = getattr(torch, "__version__", "unknown")
+    except Exception:
+        pass
+    return f"Stable-Baselines3 {sb3_ver} / PyTorch {torch_ver}"
+
+
+def _shadow_policy_fn(obs: np.ndarray) -> List[float]:
+    """Thread-safe shadow policy adapter backed by the active loaded RL model."""
+    with _model_lock:
+        m = _loaded_model
+    if m is None:
+        return [0.0]
+    act, _ = m.predict(obs, deterministic=True)
+    return act.tolist() if hasattr(act, "tolist") else [float(act)]
 
 
 def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_id: Optional[str] = None):
@@ -313,13 +340,15 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
             "model_id": model_id or os.path.splitext(os.path.basename(model_path))[0],
             "model_path": model_path,
             "algorithm": algorithm,
-            "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
+            "framework": _runtime_framework_label(),
             "description": f"Active production policy ({algorithm}) serving real-time inferences with Box([-1.0, 1.0]) safety projection and fail-closed zero-action fallback safeguards.",
             "action_space": "Continuous Box([-1.0], [1.0])",
             "observation_dim": obs_dim,
             "loaded_at": now_ts,
             "loaded_at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
         })
+    _shadow_gateway.policy_fn = _shadow_policy_fn
+    _shadow_gateway.expected_obs_dim = obs_dim
     return _loaded_model
 
 
@@ -1248,9 +1277,15 @@ async def evaluate_transfer(
     TRANSFER_ATTEMPTS.labels(verdict="attempted").inc()
 
     from src.pipeline.flows import onboard_new_asset
+    with _model_lock:
+        active_model_path = _active_model_info.get("model_path")
+    if not active_model_path or not os.path.exists(active_model_path):
+        resolved_path, _, _ = resolve_active_production_model()
+        active_model_path = resolved_path or "models/generalist_sac.zip"
+
     result = onboard_new_asset(
         descriptor_path=request.descriptor_path,
-        generalist_model_path="models/generalist_sac.zip",
+        generalist_model_path=active_model_path,
         target_scenario=request.target_scenario,
         target_scenario_config=request.target_scenario_config,
         training_descriptors_paths=[
