@@ -36,6 +36,8 @@
       </div>`;
   }
 
+  let pendingProof = null;
+
   UI.registerPage("approvals", async (root) => {
     const [candRes, rbRes, verRes, evRes] = await Promise.allSettled([
       UI.api("/registry/candidates?limit=50"),
@@ -275,11 +277,21 @@
 
     renderCandidates();
 
+    if (pendingProof) {
+      renderProofTable(UI.$("app-proof-slot"), pendingProof);
+      pendingProof = null;
+    }
+
     UI.$("app-cand-seg")?.querySelectorAll("button").forEach((b) =>
       b.addEventListener("click", () => {
         showAllCandidates = b.dataset.view === "all";
         UI.$("app-cand-seg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
         renderCandidates();
+
+    if (pendingProof) {
+      renderProofTable(UI.$("app-proof-slot"), pendingProof);
+      pendingProof = null;
+    }
       })
     );
 
@@ -301,11 +313,12 @@
       try {
         const out = await UI.post("/registry/rollback-previous", { reason: res.reason });
         UI.toast(`Rolled back to ${out.to}`);
-        renderProofTable(UI.$("app-proof-slot"), out);
+        pendingProof = out;
         await UI.refreshTopStatus();
+        await UI.navigate("approvals", false);
+        return;
       } catch (e) {
         UI.toast(`Rollback refused: ${e.message}`);
-      } finally {
         btn.disabled = false;
         btn.textContent = `Roll Back to ${target}`;
       }
@@ -327,11 +340,12 @@
         try {
           const out = await UI.post("/registry/activate", { model_id: mid, reason: res.reason });
           UI.toast(`Activated ${mid} as Production`);
-          renderProofTable(UI.$("app-proof-slot"), out);
+          pendingProof = out;
           await UI.refreshTopStatus();
+          await UI.navigate("approvals", false);
+          return;
         } catch (e) {
           UI.toast(`Activation refused: ${e.message}`);
-        } finally {
           btn.disabled = false;
         }
       })

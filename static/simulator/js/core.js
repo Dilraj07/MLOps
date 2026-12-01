@@ -631,6 +631,8 @@
     }
   }
 
+  let lastServicesSig = "";
+
   async function refreshTopStatus() {
     try {
       const meta = await api("/metadata");
@@ -656,8 +658,19 @@
       } catch { }
     }
 
-    const states = await Promise.all(SERVICES.map(probeService));
+    let states;
+    try {
+      const svcStatus = await api("/ops/services");
+      states = SERVICES.map((s) => Boolean(svcStatus[s.name]));
+    } catch {
+      states = SERVICES.map((s) => (s.same ? false : false));
+    }
     SERVICES.forEach((s, i) => state.services.set(s.name, states[i]));
+    const sig = states.map((v) => (v ? "1" : "0")).join("");
+    if (sig === lastServicesSig && $("services")?.querySelector(".svc-menu")) {
+      return;
+    }
+    lastServicesSig = sig;
     const up = states.filter(Boolean).length;
     const prevOpen = $("services")?.querySelector(".svc-menu")?.open;
     $("services").innerHTML = `

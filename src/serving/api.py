@@ -460,7 +460,7 @@ async def combined_logging_and_security_middleware(request: Request, call_next):
     response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
 
     path = request.url.path
-    if not path.startswith("/static/") and path not in {"/health", "/ready", "/metrics", "/favicon.ico"}:
+    if not path.startswith("/static/") and path not in {"/health", "/ready", "/metrics", "/favicon.ico", "/ops/services"}:
         actor = authed_user.handle if authed_user else ("api_key" if used_api_key else "anonymous")
         role = authed_user.role if authed_user else ("service" if used_api_key else "unauthenticated")
         client_ip = request.client.host if request.client else "unknown"
@@ -585,6 +585,27 @@ async def health():
         model_loaded=_loaded_model is not None,
         model_algorithm=_model_algorithm,
     )
+
+
+@app.get("/ops/services")
+def ops_services() -> Dict[str, bool]:
+    """Server-side health probe for optional local observability stack services."""
+    import urllib.request
+
+    def _probe(url: str) -> bool:
+        try:
+            with urllib.request.urlopen(url, timeout=0.4) as resp:
+                return 200 <= resp.status < 400
+        except Exception:
+            return False
+
+    prom_url = os.environ.get("PROMETHEUS_URL", "http://127.0.0.1:9090").rstrip("/") + "/-/ready"
+    graf_url = os.environ.get("GRAFANA_URL", "http://127.0.0.1:3000").rstrip("/") + "/api/health"
+    return {
+        "API": True,
+        "Prometheus": _probe(prom_url),
+        "Grafana": _probe(graf_url),
+    }
 
 
 @app.get("/ready", response_model=ReadyResponse)
@@ -1577,7 +1598,23 @@ async def observability_summary(user: Optional[AuthUser] = Depends(require_role(
             "pending_approvals": pending_count,
             "production_model": prod_entry,
             "versions_count": len(versions_info.get("versions", [])),
-            "recent_events": gate.events(10) if role_level >= 2 else [],
+            "recent_events": (
+                (
+                    gate.events(10)
+                    or [
+                        {
+                            "event": ev.get("action", "governance_event"),
+                            "model_id": ev.get("target") or "–",
+                            "by": ev.get("actor", "system"),
+                            "reason": ev.get("outcome", ""),
+                            "at_iso": ev.get("timestamp_iso", ""),
+                        }
+                        for ev in audit_store.get_audit_events(limit=10, category="governance")
+                    ]
+                )
+                if role_level >= 2
+                else []
+            ),
         },
     }
 

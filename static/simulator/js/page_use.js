@@ -1037,7 +1037,11 @@
           .map(([k, v]) => `<div style="display:flex; justify-content:space-between; font-size:12px;"><span>${UI.esc(k)}</span><strong class="mono">${Math.round(Number(v) * 100)}%</strong></div>`)
           .join("");
         const curveRows = (ev.few_shot_curve || [])
-          .map((pt) => `<div style="display:flex; justify-content:space-between; font-size:12px;"><span>${pt.step_budget} steps</span><span class="mono">Gen: ${Number(pt.generalist_cost_ratio).toFixed(3)} · Scratch: ${Number(pt.scratch_cost_ratio).toFixed(3)}</span></div>`)
+          .map((pt) => {
+            const costStr = pt.cost_ratio != null ? Number(pt.cost_ratio).toFixed(3) : "–";
+            const gapStr = pt.gap_closure_ratio != null ? `${Math.round(Number(pt.gap_closure_ratio) * 100)}%` : "–";
+            return `<div style="display:flex; justify-content:space-between; font-size:12px;"><span>${pt.step_budget} steps</span><span class="mono">Cost: ${costStr} · Gap closed: ${gapStr}</span></div>`;
+          })
           .join("");
         metricsEl.innerHTML = `
           <div class="card">

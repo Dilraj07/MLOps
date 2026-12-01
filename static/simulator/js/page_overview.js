@@ -248,7 +248,7 @@
         <div class="kpi-card">
           <span class="kpi-card__label">Alerts & Drift</span>
           <span class="kpi-card__value">${UI.esc(driftStatus.last_report?.status || "IDLE")}</span>
-          <span class="kpi-card__meta">${(obs?.errors_and_alerts?.drift_incidents || []).length} recorded incidents</span>
+          <span class="kpi-card__meta">${driftStatus.current_buffer_size || 0}/${driftStatus.window_capacity || 200} buffer · ${(obs?.errors_and_alerts?.drift_incidents || []).length} historical incidents</span>
         </div>`;
     } else if (role === "auditor" || role === "operator") {
       const acc = audit?.access_summary || {};
