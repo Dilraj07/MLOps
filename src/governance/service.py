@@ -74,108 +74,33 @@ def compute_card_completeness(card: Dict[str, Any]) -> tuple[float, List[str]]:
     return score, missing
 
 
-REAL_TEAM_MEMBERS: List[Dict[str, str]] = [
-    {
-        "handle": "@Dilraj07",
-        "display_name": "Dilraj Singh",
-        "role": "platform_admin",
-        "team": "Core Governance & Security",
-        "governance_contribution": "Auth/RBAC, Audit Store, ControlOps UI, Governance Architecture & Hash-Chained Audit Trail",
-    },
-    {
-        "handle": "@Kathan1010",
-        "display_name": "Gajera Kathan",
-        "role": "deployment_approver",
-        "team": "Registry & Release",
-        "governance_contribution": "Model Registry, PromotionGate, Production Switch/Rollback, Drift Lab & CI/CD Delivery",
-    },
-    {
-        "handle": "@dwan-ith",
-        "display_name": "Dwanith",
-        "role": "ml_platform_engineer",
-        "team": "Serving & Infrastructure",
-        "governance_contribution": "Serving API Alignment, Shadow Mode Policy, Runtime Metadata & Container Auth/Permissions",
-    },
-    {
-        "handle": "@gunasagar",
-        "display_name": "Gunasagar",
-        "role": "governance_officer",
-        "team": "Compliance & Risk",
-        "governance_contribution": "Governance Policy Oversight, Risk Assessment, Model Card Documentation & Audit Review",
-    },
-]
-
-REAL_RACI_MAP: Dict[str, tuple[str, str, str, str]] = {
-    "dataset_acquisition": ("Dilraj Singh", "Gajera Kathan", "Dwanith", "Gunasagar"),
-    "data_validation": ("Gajera Kathan", "Dilraj Singh", "Gunasagar", "Dwanith"),
-    "feature_engineering": ("Dilraj Singh", "Dilraj Singh", "Gajera Kathan", "Gunasagar, Dwanith"),
-    "model_development": ("Dilraj Singh, Gajera Kathan", "Dilraj Singh", "Dwanith", "Gunasagar"),
-    "training": ("Dilraj Singh, Gajera Kathan", "Dilraj Singh", "Dwanith", "Gunasagar"),
-    "model_evaluation": ("Gajera Kathan", "Dilraj Singh", "Gunasagar", "Dwanith"),
-    "bias_fairness_assessment": ("Gunasagar", "Dilraj Singh", "Gajera Kathan", "Dwanith"),
-    "security_assessment": ("Dilraj Singh", "Dwanith", "Gunasagar", "Gajera Kathan"),
-    "documentation": ("Gunasagar", "Dilraj Singh", "Gajera Kathan, Dwanith", "Dilraj Singh"),
-    "governance_review": ("Gunasagar", "Dilraj Singh", "Gajera Kathan", "Dwanith"),
-    "model_approval": ("Gajera Kathan", "Gajera Kathan", "Dilraj Singh, Gunasagar", "Dwanith"),
-    "deployment": ("Dwanith", "Gajera Kathan", "Dilraj Singh", "Gunasagar"),
-    "monitoring": ("Gajera Kathan, Dwanith", "Dwanith", "Dilraj Singh", "Gunasagar"),
-    "incident_management": ("Dwanith, Dilraj Singh", "Dilraj Singh", "Gajera Kathan, Gunasagar", "Gunasagar"),
-    "model_retirement": ("Gajera Kathan", "Dilraj Singh", "Gunasagar, Dwanith", "Dwanith"),
-}
-
-
 def bootstrap_governance(db_path: Optional[str] = None) -> None:
-    """Initialize DB schema, seed authoritative policies, real team RACI, and sync repo models."""
+    """Initialize DB schema, seed authoritative policies & RACI, and sync repo models."""
     run_migrations(db_path)
     seed_default_policies(db_path)
     now = time.time()
 
     with get_connection(db_path) as conn:
-        for member in REAL_TEAM_MEMBERS:
+        for stage in RACI_STAGES:
             exists = conn.execute(
-                "SELECT 1 FROM users WHERE lower(handle) = lower(?)", (member["handle"],)
+                "SELECT 1 FROM raci_assignments WHERE model_id = '*' AND stage = ?", (stage,)
             ).fetchone()
             if not exists:
-                conn.execute(
-                    """
-                    INSERT INTO users (user_id, handle, display_name, role, team, active, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, 1, ?, ?)
-                    """,
-                    (
-                        f"usr_{uuid.uuid4().hex[:12]}",
-                        member["handle"],
-                        member["display_name"],
-                        member["role"],
-                        member["team"],
-                        now,
-                        now,
-                    ),
-                )
-
-        generic_placeholders = {"ML Engineer", "Governance Officer", "Model Owner", "Deployment Approver"}
-        for stage in RACI_STAGES:
-            r, a, c, i = REAL_RACI_MAP[stage]
-            row = conn.execute(
-                "SELECT assignment_id, responsible, accountable FROM raci_assignments WHERE model_id = '*' AND stage = ?",
-                (stage,),
-            ).fetchone()
-            if not row:
                 conn.execute(
                     """
                     INSERT INTO raci_assignments (
                         assignment_id, model_id, stage, responsible, accountable, consulted, informed, updated_by, updated_at
                     ) VALUES (?, '*', ?, ?, ?, ?, ?, 'system', ?)
                     """,
-                    (f"raci_{uuid.uuid4().hex[:10]}", stage, r, a, c, i, now),
-                )
-            elif str(row["responsible"]) in generic_placeholders or str(row["accountable"]) in generic_placeholders:
-                conn.execute(
-                    """
-                    UPDATE raci_assignments
-                    SET responsible = ?, accountable = ?, consulted = ?, informed = ?, updated_by = 'system', updated_at = ?
-                    WHERE assignment_id = ?
-                    """,
-                    (r, a, c, i, now, row["assignment_id"]),
+                    (
+                        f"raci_{uuid.uuid4().hex[:10]}",
+                        stage,
+                        "ML Engineer" if stage in {"training", "feature_engineering", "model_development"} else "Governance Officer",
+                        "Model Owner" if stage not in {"model_approval", "deployment"} else "Deployment Approver",
+                        "Security Administrator, Data Scientist",
+                        "Auditor, Platform Admin",
+                        now,
+                    ),
                 )
 
     _sync_existing_repo_models(db_path)
@@ -521,6 +446,12 @@ def transition_model_stage(
         outcome="success",
         db_path=db_path,
     )
+    wandb_res: Dict[str, Any] = {}
+    if db_path is None:
+        from src.governance.wandb_sync import push_stage_to_wandb
+        wandb_res = push_stage_to_wandb(
+            model_id=model_id, stage=target_stage, actor=actor, approval_ref=approval_ref
+        )
     return {
         "allowed": True,
         "model_id": model_id,
@@ -528,6 +459,7 @@ def transition_model_stage(
         "to_stage": target_stage,
         "deployment_status": dep_status,
         "evaluations": policy_result["evaluations"],
+        "wandb_sync": wandb_res,
     }
 
 
@@ -767,7 +699,6 @@ def list_raci(model_id: Optional[str] = None, db_path: Optional[str] = None) -> 
     return {
         "assignments": items,
         "stages": RACI_STAGES,
-        "team_members": REAL_TEAM_MEMBERS,
         "missing_accountability_count": len(missing_accountable),
         "overdue_count": len(overdue),
     }

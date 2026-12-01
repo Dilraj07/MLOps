@@ -27,13 +27,16 @@
   ];
 
   let activeGovTab = "gov_overview";
+  let lastHubRoot = null;
 
   async function renderGovernanceHub(root, initialTab) {
+    if (!root) return;
+    lastHubRoot = root;
     if (initialTab && GOV_TABS.some((t) => t.id === initialTab)) {
       activeGovTab = initialTab;
     }
     root.innerHTML = `
-      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; padding:8px; background:var(--surface, #fff); border:1px solid var(--border); border-radius:10px;" id="gov-tab-bar">
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; margin-bottom:16px; padding:8px; background:var(--surface, #fff); border:1px solid var(--border); border-radius:10px;" id="gov-tab-bar">
         ${GOV_TABS.map((t) => `
           <button type="button" class="btn btn--sm ${t.id === activeGovTab ? "btn--primary" : "btn--ghost"}" data-gov-tab="${t.id}">
             ${UI.esc(t.label)}
@@ -137,8 +140,8 @@
       </section>
     `;
 
-    UI.$("gov-go-models")?.addEventListener("click", () => UI.navigate("gov_models"));
-    UI.$("gov-go-approvals")?.addEventListener("click", () => UI.navigate("gov_approvals"));
+    UI.$("gov-go-models")?.addEventListener("click", () => window.EnergyGovTabs.refreshTab("gov_models"));
+    UI.$("gov-go-approvals")?.addEventListener("click", () => window.EnergyGovTabs.refreshTab("gov_approvals"));
   });
 
   // ── 2. Model Registry & Lifecycle History ──────────────────────────
@@ -159,7 +162,8 @@
           <h1 class="page-header__title">Model Registry & Lifecycle History</h1>
           <p class="page-header__sub">Select any model to reconstruct its full provenance, lineage, approvals, risks, and audit trail.</p>
         </div>
-        <div class="page-header__actions">
+        <div class="page-header__actions" style="display:flex; gap:8px; align-items:center;">
+          <button class="btn btn--ghost" type="button" id="gm-wandb-sync">Sync from W&B</button>
           <input id="gm-search" type="text" placeholder="Search model ID, owner, stage…" style="height:34px; padding:4px 10px; border:1px solid var(--border-strong); border-radius:6px;" />
         </div>
       </div>
@@ -250,7 +254,7 @@
               reason: `Dashboard lifecycle transition to ${target}`,
             });
             UI.toast(`Model ${modelId} transitioned to ${target}.`);
-            await UI.navigate("gov_models", false);
+            await window.EnergyGovTabs.refreshTab("gov_models");
           } catch (err) {
             const msg = err.body?.detail?.failures
               ? err.body.detail.failures.map((f) => `${f.policy_id}: ${f.failure_reason}`).join(" | ")
@@ -265,6 +269,19 @@
     };
 
     UI.$("gm-search")?.addEventListener("input", renderTable);
+    UI.$("gm-wandb-sync")?.addEventListener("click", async () => {
+      try {
+        const res = await UI.post("/governance/wandb/sync", {});
+        if (res.synced) {
+          UI.toast(`W&B Synced: ${res.runs_synced} new run(s) linked from ${res.project}.`);
+          await window.EnergyGovTabs.refreshTab("gov_models");
+        } else {
+          UI.toast(`W&B Sync skipped: ${res.reason}`);
+        }
+      } catch (err) {
+        UI.toast(`W&B Sync failed: ${err.message}`);
+      }
+    });
     renderTable();
   });
 
@@ -473,7 +490,7 @@
           role: UI.$("gr-role").value,
         });
         UI.toast("User role saved.");
-        UI.navigate("gov_rbac", false);
+        window.EnergyGovTabs.refreshTab("gov_rbac");
       } catch (err) {
         UI.toast(`Failed: ${err.message}`);
       }
@@ -484,7 +501,7 @@
         try {
           await UI.post(`/governance/access-requests/${b.dataset.id}/review`, { decision: b.dataset.dec, comment: "Reviewed in Governance UI" });
           UI.toast(`Access request ${b.dataset.dec}.`);
-          UI.navigate("gov_rbac", false);
+          window.EnergyGovTabs.refreshTab("gov_rbac");
         } catch (err) {
           UI.toast(`Error: ${err.message}`);
         }
@@ -532,5 +549,8 @@
     `;
   });
 
-  window.EnergyGovTabs = { registerGovTab };
+  window.EnergyGovTabs = {
+    registerGovTab,
+    refreshTab: (tabId) => renderGovernanceHub(lastHubRoot, tabId || activeGovTab),
+  };
 })();

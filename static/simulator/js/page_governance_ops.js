@@ -122,7 +122,7 @@
           justification: UI.$("ga-req-just").value || "Governance review requested",
         });
         UI.toast("Approval request submitted.");
-        UI.navigate("gov_approvals", false);
+        window.EnergyGovTabs.refreshTab("gov_approvals");
       } catch (err) {
         UI.toast(`Error: ${err.message}`);
       }
@@ -137,7 +137,7 @@
             comments: `Action '${act}' via Governance UI`,
           });
           UI.toast(`Approval ${act} recorded.`);
-          UI.navigate("gov_approvals", false);
+          window.EnergyGovTabs.refreshTab("gov_approvals");
         } catch (err) {
           UI.toast(`Action blocked: ${err.message}`, 6000);
         }
@@ -201,7 +201,7 @@
           purpose_and_use: UI.$("rk-purpose").value || "Simulated building energy dispatch",
         });
         UI.toast("Risk assessment saved.");
-        UI.navigate("gov_risks", false);
+        window.EnergyGovTabs.refreshTab("gov_risks");
       } catch (err) {
         UI.toast(`Error: ${err.message}`);
       }
@@ -275,7 +275,7 @@
               owner: UI.$("gc-own").value,
             });
             UI.toast("Model Card saved.");
-            UI.navigate("gov_cards", false);
+            window.EnergyGovTabs.refreshTab("gov_cards");
           } catch (err) {
             UI.toast(`Error: ${err.message}`);
           }
@@ -369,7 +369,7 @@
           description: "Reported from Governance Incidents console.",
         });
         UI.toast("Incident created.");
-        UI.navigate("gov_incidents", false);
+        window.EnergyGovTabs.refreshTab("gov_incidents");
       } catch (err) {
         UI.toast(`Error: ${err.message}`);
       }
@@ -383,7 +383,7 @@
             remediation_notes: "Remediated and closed via Governance Console.",
           });
           UI.toast("Incident closed.");
-          UI.navigate("gov_incidents", false);
+          window.EnergyGovTabs.refreshTab("gov_incidents");
         } catch (err) {
           UI.toast(`Error: ${err.message}`);
         }

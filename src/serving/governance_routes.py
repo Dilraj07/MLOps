@@ -14,6 +14,7 @@ from src.governance import lineage as gov_lineage
 from src.governance import policies as gov_policies
 from src.governance import rbac as gov_rbac
 from src.governance import service as gov_service
+from src.governance import wandb_sync as gov_wandb
 from src.serving.auth import AuthUser, require_permission
 
 
@@ -712,5 +713,19 @@ def build_governance_router() -> APIRouter:
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
+
+    # ── 12. W&B Governance Sync ─────────────────────────────────────────────────
+    @router.get("/wandb/status")
+    async def wandb_status(user: Optional[AuthUser] = Depends(require_permission("view_governance"))) -> Dict[str, Any]:
+        return gov_wandb.get_wandb_config()
+
+    @router.post("/wandb/sync")
+    async def wandb_sync(
+        limit: int = 25,
+        user: Optional[AuthUser] = Depends(require_permission("register_models")),
+    ) -> Dict[str, Any]:
+        return gov_wandb.sync_from_wandb(
+            actor=_actor_handle(user), actor_role=_actor_role(user), limit=limit
+        )
 
     return router
