@@ -32,6 +32,9 @@
     { name: "Grafana", url: localServiceUrl(3000, "/api/health"), href: GRAFANA_URL },
   ];
   async function probe(s) {
+    if (!s.same && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
+      return false;
+    }
     try {
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), 2500);

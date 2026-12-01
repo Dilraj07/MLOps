@@ -19,7 +19,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import Counter, Histogram, generate_latest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -742,6 +742,7 @@ async def reload_model_endpoint(user: Optional[AuthUser] = Depends(require_role(
 
 class ActivateRequest(BaseModel):
     """Switch Production to a measured version (or roll back), with a named approver."""
+    model_config = ConfigDict(protected_namespaces=())
     model_id: Optional[str] = None
     approved_by: Optional[str] = None
     reason: str = ""

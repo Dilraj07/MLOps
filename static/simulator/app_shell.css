@@ -1199,3 +1199,158 @@ dialog.modal::backdrop { background: rgba(11, 31, 26, 0.55); }
   opacity: 0.5;
   cursor: default;
 }
+
+/* ── Animated Plug & Play Devices Stage ── */
+.pnp-stage {
+  position: relative;
+  background: radial-gradient(circle at 50% 24%, rgba(21, 128, 61, 0.08), transparent 62%),
+              linear-gradient(180deg, #0b1f1a 0%, #102a23 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 18px;
+  color: #eef2f0;
+  overflow: hidden;
+}
+
+.pnp-svg-wrap {
+  width: 100%;
+  min-height: 310px;
+}
+
+.pnp-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.pnp-wire {
+  fill: none;
+  stroke: rgba(238, 242, 240, 0.18);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.pnp-wire--active {
+  stroke: #34d399;
+  stroke-width: 3;
+  stroke-dasharray: 8 7;
+  animation: pnp-flow 1.1s linear infinite;
+}
+
+.pnp-wire--reverse {
+  stroke: #f2a93b;
+  stroke-width: 3;
+  stroke-dasharray: 8 7;
+  animation: pnp-flow-rev 1.1s linear infinite;
+}
+
+.pnp-wire--projected {
+  stroke: #fbbf24;
+  stroke-width: 3;
+  stroke-dasharray: 6 6;
+  animation: pnp-flow 1.4s linear infinite;
+}
+
+.pnp-wire--unplugged {
+  stroke: rgba(238, 242, 240, 0.12);
+  stroke-dasharray: 4 6;
+}
+
+.pnp-hub-pulse {
+  transform-origin: center;
+  animation: pnp-pulse 2.4s ease-in-out infinite;
+}
+
+.pnp-spin {
+  transform-origin: center;
+  animation: pnp-spin 2.2s linear infinite;
+}
+
+@keyframes pnp-flow {
+  from { stroke-dashoffset: 30; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes pnp-flow-rev {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 30; }
+}
+
+@keyframes pnp-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.78; transform: scale(1.04); }
+}
+
+@keyframes pnp-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.pnp-dock {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.pnp-dev {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 12px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+  text-align: left;
+  color: #eef2f0;
+}
+
+.pnp-dev:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.pnp-dev.is-plugged {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.3);
+}
+
+.pnp-dev__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pnp-dev__name {
+  font: 600 13px/1.25 var(--sans);
+}
+
+.pnp-dev__tag {
+  font: 500 10.5px/1 var(--mono);
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #a7f3d0;
+}
+
+.pnp-dev__meta {
+  font: 400 11.5px/1.35 var(--mono);
+  color: rgba(238, 242, 240, 0.72);
+}
+
+.pnp-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.pnp-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #34d399, #f2a93b);
+  transition: width 0.35s ease;
+}

@@ -74,9 +74,25 @@
     let activeTab = "replay";
     let replayTimer = null;
     let feederTimer = null;
+    let pnpTimer = null;
     const replayState = { scenarios: [], data: null, hour: 23, focus: "rl_policy" };
     const transferState = { assets: [], data: null };
     const feederState = { data: null, hour: 18, coord: "on" };
+    const pnpState = {
+      assets: [],
+      activeIdx: 0,
+      plugged: new Set(),
+      policyEnabled: true,
+      soc: 0.55,
+      price: 0.24,
+      lastResult: null,
+      compat: null,
+      evidence: null,
+      transfer: null,
+      modelId: "generalist_sac",
+      obsDim: 51,
+      tick: 0,
+    };
 
     const setStep = (idx) => {
       root.querySelectorAll(".step-pill").forEach((el, i) => el.classList.toggle("is-active", i + 1 === idx));
@@ -100,6 +116,7 @@
 
       <div class="subtabs" role="tablist">
         <button class="subtab is-active" type="button" data-tab="replay">24h Asset Replay</button>
+        <button class="subtab" type="button" data-tab="plugplay">Plug & Play Devices</button>
         <button class="subtab" type="button" data-tab="transfer">Zero-Shot Transfer</button>
         <button class="subtab" type="button" data-tab="predict">Live /predict & Safety Probes</button>
         <button class="subtab" type="button" data-tab="feeder">District Feeder</button>
@@ -299,16 +316,57 @@
           </div>
         </div>
       </section>
+
+      <!-- TAB 5: PLUG & PLAY DEVICES -->
+      <section id="use-tab-plugplay" hidden>
+        <form class="controls-bar" onsubmit="return false">
+          <div class="field">
+            <label for="pnp-soc">Device State / SOC <span id="pnp-soc-val">55%</span></label>
+            <input id="pnp-soc" type="range" min="5" max="98" step="1" value="55" />
+          </div>
+          <div class="field">
+            <label for="pnp-price">Grid Tariff ($/kWh) <span id="pnp-price-val">$0.24</span></label>
+            <input id="pnp-price" type="range" min="0.06" max="0.48" step="0.02" value="0.24" />
+          </div>
+          <div class="field">
+            <label>Policy Mode</label>
+            <div class="segmented" id="pnp-policy-mode">
+              <button type="button" data-pnp-mode="on" class="on">Plug & Play Policy</button>
+              <button type="button" data-pnp-mode="off">No Policy (Usual)</button>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; margin-left:auto;">
+            <button class="btn btn--primary" type="button" id="pnp-dispatch">Dispatch Policy</button>
+            <button class="btn btn--ghost" type="button" id="pnp-auto">Auto-Cycle Devices</button>
+          </div>
+        </form>
+
+        <div class="pnp-stage">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <div>
+              <span class="badge badge--good" id="pnp-live-badge">LIVE /predict</span>
+              <span class="mono" id="pnp-hub-label" style="margin-left:8px; font-size:12px; color:#a7f3d0;">Generalist SAC · 9-dim Descriptor Adapter</span>
+            </div>
+            <div class="mono" id="pnp-telemetry-pill" style="font-size:12px; color:rgba(238,242,240,0.82);">Click any device below to plug/unplug or hot-swap</div>
+          </div>
+          <div class="pnp-svg-wrap" id="pnp-canvas"></div>
+          <div class="pnp-dock" id="pnp-dock"></div>
+        </div>
+
+        <div class="grid-4" style="margin-top:16px;" id="pnp-opt-stats"></div>
+        <div class="grid-3" style="margin-top:12px;" id="pnp-metrics"></div>
+      </section>
     `;
 
     // Tab switching
     const switchTab = async (tab) => {
       activeTab = tab;
       root.querySelectorAll(".subtab").forEach((b) => b.classList.toggle("is-active", b.dataset.tab === tab));
-      ["replay", "transfer", "predict", "feeder"].forEach((t) => {
+      ["replay", "plugplay", "transfer", "predict", "feeder"].forEach((t) => {
         UI.$(`use-tab-${t}`).hidden = t !== tab;
       });
       setStep(2);
+      if (tab === "plugplay") await dispatchPlugPlay();
       if (tab === "transfer" && !transferState.assets.length) await loadAssets();
       if (tab === "feeder" && !feederState.data) await loadFeeder();
       if (tab === "replay") renderReplay();
@@ -764,6 +822,344 @@
         UI.$("u-fd-hr").value = feederState.hour;
         renderFeeder();
       }, 650);
+    });
+
+    // ── Plug & Play Transfer Learning Logic ──
+    const buildDescVec = (a) => [
+      Number(a.capacity || 10),
+      Number(a.power_limit || 5),
+      Number(a.efficiency || 0.92),
+      Number((a.action_range && a.action_range[0]) ?? -1),
+      Number((a.action_range && a.action_range[1]) ?? 1),
+      0.0,
+      a.reversible ? 1.0 : 0.0,
+      1.0,
+      0.0,
+    ];
+
+    const loadPlugPlayAssets = async () => {
+      try {
+        const res = await UI.api("/intel/assets");
+        const seenPaths = new Set();
+        const list = [];
+        for (const a of res.assets || []) {
+          if (seenPaths.has(a.descriptor_path)) continue;
+          seenPaths.add(a.descriptor_path);
+          list.push(a);
+        }
+        pnpState.assets = list.slice(0, 6);
+        pnpState.plugged = new Set(pnpState.assets.map((_, i) => i));
+        const unseenIdx = pnpState.assets.findIndex((a) => !a.in_training_set);
+        pnpState.activeIdx = unseenIdx >= 0 ? unseenIdx : 0;
+      } catch (e) {
+        UI.toast(`Could not load asset catalogue: ${e.message}`);
+      }
+    };
+
+    const renderPlugPlay = () => {
+      const canvas = UI.$("pnp-canvas");
+      const dock = UI.$("pnp-dock");
+      const metricsEl = UI.$("pnp-metrics");
+      if (!canvas || !dock) return;
+
+      const list = pnpState.assets;
+      if (!list.length) {
+        canvas.innerHTML = `<div class="empty-box">Loading real asset catalogue…</div>`;
+        return;
+      }
+
+      const activeDev = list[pnpState.activeIdx] || list[0];
+      const isOptimized = pnpState.policyEnabled && pnpState.plugged.has(pnpState.activeIdx);
+      const res = isOptimized
+        ? (pnpState.lastResult || { action: [0], raw_action: [0], is_safe: true, was_projected: false, latency_ms: 0, explanation: "Ready" })
+        : { action: [0], raw_action: [0], is_safe: true, was_projected: false, latency_ms: 0, explanation: "No policy attached — running usual baseline." };
+      const actVal = Number((res.action && res.action[0]) || 0);
+      const rawVal = Number((res.raw_action && res.raw_action[0]) || 0);
+      const isDischarging = isOptimized && actVal < -0.02;
+      const compat = pnpState.compat || {};
+      const ev = pnpState.evidence || {};
+      const tr = pnpState.transfer || {};
+
+      const displayDevs = list.slice(0, 4);
+      const xPositions = [130, 375, 620, 865];
+
+      const wireCls = (idx) => {
+        if (!pnpState.policyEnabled || !pnpState.plugged.has(idx)) return "pnp-wire pnp-wire--unplugged";
+        if (idx === pnpState.activeIdx && res.was_projected) return "pnp-wire pnp-wire--projected";
+        if (idx === pnpState.activeIdx && isDischarging) return "pnp-wire pnp-wire--reverse";
+        return "pnp-wire pnp-wire--active";
+      };
+
+      const devNodes = displayDevs.map((d, i) => {
+        const x = xPositions[i];
+        const plugged = pnpState.policyEnabled && pnpState.plugged.has(i);
+        const isSel = i === pnpState.activeIdx;
+        const unseen = !d.in_training_set;
+        const stroke = isSel ? (isOptimized ? "#f2a93b" : "#94a3b8") : unseen ? "#60a5fa" : plugged ? "#34d399" : "rgba(238,242,240,0.22)";
+        const fill = isSel ? (isOptimized ? "rgba(242,169,59,0.18)" : "rgba(148,163,184,0.14)") : unseen ? "rgba(96,165,250,0.10)" : plugged ? "rgba(16,185,129,0.12)" : "rgba(255,255,255,0.04)";
+        const kw = isSel ? (isOptimized ? `${(actVal * Number(d.power_limit || 5)).toFixed(2)} kW` : "Usual (0.00 kW)") : plugged ? "Plugged" : "Unplugged";
+        return `
+          <g class="pnp-svg-node" data-pnp-idx="${i}" style="cursor:pointer;">
+            <path class="${wireCls(i)}" d="M 500 132 C 500 182, ${x} 164, ${x} 214" />
+            <circle cx="${x}" cy="214" r="5.5" fill="${plugged ? (unseen ? "#60a5fa" : "#34d399") : "#64748b"}" />
+            <rect x="${x - 95}" y="218" width="190" height="84" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 2.2 : 1.3}" />
+            <rect x="${x - 84}" y="226" width="${unseen ? 92 : 66}" height="16" rx="8" fill="${unseen ? "rgba(96,165,250,0.24)" : "rgba(52,211,153,0.22)"}" />
+            <text x="${x - 76}" y="238" fill="${unseen ? "#93c5fd" : "#a7f3d0"}" font-size="9.5" font-weight="700" font-family="IBM Plex Mono, monospace">${unseen ? "UNSEEN TARGET" : "SEEN TRAIN"}</text>
+            <text x="${x - 84}" y="260" fill="#eef2f0" font-size="12.5" font-weight="600" font-family="IBM Plex Sans, sans-serif">${UI.esc((d.label || d.asset_id).slice(0, 22))}</text>
+            <text x="${x - 84}" y="276" fill="rgba(238,242,240,0.72)" font-size="10.5" font-family="IBM Plex Mono, monospace">${UI.esc(d.family)} · ${d.power_limit} kW</text>
+            <text x="${x - 84}" y="294" fill="${isSel ? "#f2a93b" : "#a7f3d0"}" font-size="11" font-weight="600" font-family="IBM Plex Mono, monospace">${isSel ? `Zero-Shot: ${kw}` : kw}</text>
+          </g>`;
+      }).join("");
+
+      const compatPct = compat.overall_score != null ? `${Math.round(compat.overall_score * 100)}%` : "–";
+      const verdictTxt = compat.verdict_label || compat.verdict || "Checking…";
+
+      canvas.innerHTML = `
+        <svg class="pnp-svg" viewBox="0 0 1000 318" role="img" aria-label="Animated transfer learning plug and play policy">
+          <!-- Training Source Fleet -->
+          <rect x="34" y="24" width="195" height="76" rx="11" fill="rgba(52,211,153,0.10)" stroke="#34d399" stroke-width="1.3" />
+          <text x="50" y="46" fill="#a7f3d0" font-size="10" font-weight="700" font-family="IBM Plex Mono, monospace">SOURCE TRAINING FLEET</text>
+          <text x="50" y="65" fill="#eef2f0" font-size="12.5" font-weight="600" font-family="IBM Plex Sans, sans-serif">3 Seen Asset Families</text>
+          <text x="50" y="84" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="IBM Plex Mono, monospace">Nearest: ${UI.esc(compat.nearest_train_asset || "–")}</text>
+          <path class="pnp-wire pnp-wire--active" d="M 229 62 H 356" />
+
+          <!-- Central Generalist Transfer Policy Hub -->
+          <rect class="pnp-hub-pulse" x="350" y="16" width="300" height="114" rx="16" fill="rgba(21,128,61,0.18)" stroke="#34d399" stroke-width="1.6" />
+          <rect x="358" y="22" width="284" height="102" rx="13" fill="#0f2922" stroke="#34d399" stroke-width="1.5" />
+          <text x="500" y="44" text-anchor="middle" fill="#a7f3d0" font-size="10.5" font-weight="600" font-family="IBM Plex Mono, monospace">GENERALIST TRANSFER POLICY</text>
+          <text x="500" y="66" text-anchor="middle" fill="#ffffff" font-size="15" font-weight="700" font-family="Space Grotesk, sans-serif">${UI.esc(pnpState.modelId)} (${pnpState.obsDim}-dim)</text>
+          <text x="500" y="86" text-anchor="middle" fill="#f2a93b" font-size="11" font-family="IBM Plex Mono, monospace">${activeDev.in_training_set ? "Seen Asset" : "Zero-Shot Transfer"} · raw ${rawVal.toFixed(3)} → ${actVal.toFixed(3)}</text>
+          <text x="500" y="106" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-family="IBM Plex Mono, monospace">5-Dim Compatibility: ${compatPct} (${UI.esc(verdictTxt)})</text>
+
+          <!-- Safety Projection Shield -->
+          <path class="pnp-wire ${res.was_projected ? "pnp-wire--projected" : "pnp-wire--active"}" d="M 642 62 H 772" />
+          <rect x="772" y="24" width="195" height="76" rx="11" fill="${res.was_projected ? "rgba(242,169,59,0.16)" : "rgba(16,185,129,0.14)"}" stroke="${res.was_projected ? "#f2a93b" : "#34d399"}" />
+          <text x="788" y="46" fill="#eef2f0" font-size="12.5" font-weight="600" font-family="IBM Plex Sans, sans-serif">Safety Projection</text>
+          <text x="788" y="66" fill="${res.was_projected ? "#f2a93b" : "#a7f3d0"}" font-size="11" font-family="IBM Plex Mono, monospace">${res.was_projected ? "Clamped to asset bounds" : "0 Violations (Safe)"}</text>
+          <text x="788" y="85" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="IBM Plex Mono, monospace">Latency: ${Number(res.latency_ms || 0).toFixed(2)} ms</text>
+
+          ${devNodes}
+        </svg>`;
+
+      canvas.querySelectorAll("[data-pnp-idx]").forEach((el) => {
+        el.addEventListener("click", () => {
+          pnpState.activeIdx = Number(el.dataset.pnpIdx);
+          pnpState.plugged.add(pnpState.activeIdx);
+          dispatchPlugPlay();
+        });
+      });
+
+      dock.innerHTML = displayDevs.map((d, i) => {
+        const plugged = pnpState.plugged.has(i);
+        const isSel = i === pnpState.activeIdx;
+        const pct = Math.round(pnpState.soc * 100);
+        const unseen = !d.in_training_set;
+        return `
+          <div class="pnp-dev ${plugged ? "is-plugged" : ""}" data-dock-idx="${i}" style="${isSel ? "outline:2px solid #f2a93b;" : ""}">
+            <div class="pnp-dev__top">
+              <span class="pnp-dev__name">${UI.esc(d.label || d.asset_id)}</span>
+              <span class="pnp-dev__tag" style="${unseen ? "color:#93c5fd;" : ""}">${unseen ? "UNSEEN" : "SEEN"}</span>
+            </div>
+            <div class="pnp-dev__meta">${UI.esc(d.family)} · ${d.capacity} kWh · ${d.power_limit} kW</div>
+            <div class="pnp-bar"><div class="pnp-bar__fill" style="width:${plugged ? pct : 0}%;"></div></div>
+            <div style="display:flex; gap:6px; margin-top:10px;">
+              <button class="btn btn--sm btn--primary" type="button" data-pnp-select="${i}">Transfer & Dispatch</button>
+              <button class="btn btn--sm btn--ghost" type="button" data-pnp-toggle="${i}" style="color:#eef2f0; border-color:rgba(255,255,255,0.22);">${plugged ? "Unplug" : "Plug In"}</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      dock.querySelectorAll("[data-pnp-select]").forEach((b) =>
+        b.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          pnpState.activeIdx = Number(b.dataset.pnpSelect);
+          pnpState.plugged.add(pnpState.activeIdx);
+          dispatchPlugPlay();
+        })
+      );
+      dock.querySelectorAll("[data-pnp-toggle]").forEach((b) =>
+        b.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const idx = Number(b.dataset.pnpToggle);
+          if (pnpState.plugged.has(idx)) {
+            pnpState.plugged.delete(idx);
+          } else {
+            pnpState.plugged.add(idx);
+            pnpState.activeIdx = idx;
+          }
+          dispatchPlugPlay();
+        })
+      );
+
+      const optStatsEl = UI.$("pnp-opt-stats");
+      const rlSummary = tr.controllers && tr.controllers.rl_policy ? tr.controllers.rl_policy.summary : null;
+      const rbcSummary = tr.controllers && tr.controllers.tou_rbc ? tr.controllers.tou_rbc.summary : null;
+      const baseSummary = tr.controllers && (tr.controllers.no_control || tr.controllers.plug_and_charge) ? (tr.controllers.no_control || tr.controllers.plug_and_charge).summary : null;
+      const baseCost = baseSummary ? Number(baseSummary.cost_ratio) : 1.0;
+      const basePeak = baseSummary ? Number(baseSummary.peak_ratio) : 1.0;
+      const activeCost = isOptimized && rlSummary ? Number(rlSummary.cost_ratio) : baseCost;
+      const activePeak = isOptimized && rlSummary ? Number(rlSummary.peak_ratio) : basePeak;
+      const costSavedPct = ((baseCost - activeCost) / Math.max(1e-6, baseCost)) * 100;
+      const peakSavedPct = ((basePeak - activePeak) / Math.max(1e-6, basePeak)) * 100;
+
+      const badgeEl = UI.$("pnp-live-badge");
+      if (badgeEl) {
+        badgeEl.className = `badge ${isOptimized ? "badge--good" : "badge--amber"}`;
+        badgeEl.textContent = isOptimized ? "OPTIMIZED (Plug & Play)" : "USUAL BASELINE (No Policy)";
+      }
+
+      if (optStatsEl) {
+        optStatsEl.innerHTML = `
+          <div class="card">
+            <div class="kpi-tile__label">Operating Mode</div>
+            <div class="kpi-tile__val" style="font-size:1.15rem; color:${isOptimized ? "var(--good)" : "var(--ink-mute)"};">${isOptimized ? "Optimized (Transfer Policy)" : "Usual (No Policy)"}</div>
+            <div class="kpi-tile__sub">${isOptimized ? `Active policy on ${UI.esc(activeDev.label)}` : "Unplugged or disabled — reverted to baseline"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-tile__label">Cost Ratio & Savings</div>
+            <div class="kpi-tile__val">${activeCost.toFixed(3)}×</div>
+            <div class="kpi-tile__sub">${isOptimized ? `${costSavedPct >= 0 ? "-" : "+"}${Math.abs(costSavedPct).toFixed(1)}% vs. usual (${baseCost.toFixed(3)}×)` : "0.0% savings (usual baseline)"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-tile__label">Peak Demand Ratio</div>
+            <div class="kpi-tile__val">${activePeak.toFixed(3)}×</div>
+            <div class="kpi-tile__sub">${isOptimized ? `${peakSavedPct >= 0 ? "-" : "+"}${Math.abs(peakSavedPct).toFixed(1)}% peak vs. usual (${basePeak.toFixed(3)}×)` : "0.0% reduction (usual baseline)"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-tile__label">Safety & Violations</div>
+            <div class="kpi-tile__val">${isOptimized ? (res.was_projected ? "Clamped" : "0 Violations") : "Baseline"}</div>
+            <div class="kpi-tile__sub">${isOptimized ? `Latency ${Number(res.latency_ms || 0).toFixed(2)} ms · ${res.is_safe ? "Safe" : "Fallback"}` : "No RL control signals applied"}</div>
+          </div>`;
+      }
+
+      if (metricsEl) {
+        const dimRows = Object.entries(compat.dimension_scores || {})
+          .map(([k, v]) => `<div style="display:flex; justify-content:space-between; font-size:12px;"><span>${UI.esc(k)}</span><strong class="mono">${Math.round(Number(v) * 100)}%</strong></div>`)
+          .join("");
+        const curveRows = (ev.few_shot_curve || [])
+          .map((pt) => `<div style="display:flex; justify-content:space-between; font-size:12px;"><span>${pt.step_budget} steps</span><span class="mono">Gen: ${Number(pt.generalist_cost_ratio).toFixed(3)} · Scratch: ${Number(pt.scratch_cost_ratio).toFixed(3)}</span></div>`)
+          .join("");
+        metricsEl.innerHTML = `
+          <div class="card">
+            <div class="kpi-tile__label">5-Dim Compatibility (${compatPct})</div>
+            <div style="margin-top:8px; display:grid; gap:4px;">${dimRows || "<span class='card__sub'>Loading…</span>"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-tile__label">Live Zero-Shot 24h Transfer</div>
+            <div class="kpi-tile__val">${activeCost.toFixed(3)}</div>
+            <div class="kpi-tile__sub">${isOptimized && rlSummary && rbcSummary ? `Generalist RL vs. Price Rule ${Number(rbcSummary.cost_ratio).toFixed(3)} (Peak ${Number(rlSummary.peak_ratio).toFixed(3)})` : "Returned to usual baseline (no policy active)"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-tile__label">Empirical Few-Shot Curve (E3)</div>
+            <div style="margin-top:8px; display:grid; gap:4px;">${curveRows || `<span class="card__sub">No recorded E3 curve for ${UI.esc(activeDev.family)}; live zero-shot replay used.</span>`}</div>
+          </div>`;
+      }
+    };
+
+    const dispatchPlugPlay = async () => {
+      if (!pnpState.assets.length) await loadPlugPlayAssets();
+      const activeDev = pnpState.assets[pnpState.activeIdx] || pnpState.assets[0];
+      if (!activeDev) return;
+      const isOptimized = pnpState.policyEnabled && pnpState.plugged.has(pnpState.activeIdx);
+      const descVec = buildDescVec(activeDev);
+      try {
+        if (!pnpState.tick) {
+          const meta = await UI.api("/metadata");
+          const am = meta.active_model || {};
+          pnpState.modelId = am.model_id || "generalist_sac";
+          pnpState.obsDim = am.observation_dim || 51;
+        }
+        pnpState.tick += 1;
+        const obsLen = Math.max(1, pnpState.obsDim - descVec.length);
+        const observation = Array.from({ length: obsLen }, (_, i) => {
+          if (i === 0) return Number(pnpState.soc.toFixed(3));
+          if (i === 1) return Number(pnpState.price.toFixed(3));
+          return Number((0.15 * Math.sin((pnpState.tick + i) * 0.4)).toFixed(4));
+        });
+
+        const [compatRes, evRes, transferRes, predRes] = await Promise.all([
+          UI.post("/intel/compatibility", {
+            descriptor_path: activeDev.descriptor_path,
+            model_id: pnpState.modelId,
+          }),
+          UI.post("/intel/transfer/evidence", {
+            descriptor_path: activeDev.descriptor_path,
+          }),
+          UI.post("/demo/transfer", {
+            descriptor_path: activeDev.descriptor_path,
+            scenario_id: "heatwave_peak",
+          }),
+          isOptimized
+            ? UI.post("/predict", {
+                observation,
+                asset_descriptor: descVec,
+                asset_family: activeDev.family,
+                soc: pnpState.soc,
+              })
+            : Promise.resolve({
+                action: [0.0],
+                raw_action: [0.0],
+                is_safe: true,
+                was_projected: false,
+                latency_ms: 0.0,
+                explanation: "No policy active — returned to usual baseline.",
+              }),
+        ]);
+
+        pnpState.lastResult = predRes;
+        pnpState.compat = compatRes;
+        pnpState.evidence = evRes;
+        pnpState.transfer = transferRes;
+        const pill = UI.$("pnp-telemetry-pill");
+        if (pill) {
+          const tag = isOptimized ? (activeDev.in_training_set ? "Seen Asset" : "Unseen Zero-Shot Transfer") : "Returned to Usual (No Policy)";
+          pill.textContent = `${tag}: ${activeDev.label}${isOptimized ? ` · ${predRes.latency_ms} ms` : ""}`;
+        }
+      } catch (e) {
+        UI.toast(`Plug & Play transfer failed: ${e.message}`);
+      }
+      renderPlugPlay();
+    };
+
+    UI.$("pnp-policy-mode").querySelectorAll("button").forEach((b) =>
+      b.addEventListener("click", () => {
+        pnpState.policyEnabled = b.dataset.pnpMode === "on";
+        UI.$("pnp-policy-mode").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        dispatchPlugPlay();
+      })
+    );
+
+    UI.$("pnp-soc").addEventListener("input", () => {
+      pnpState.soc = Number(UI.$("pnp-soc").value) / 100;
+      UI.$("pnp-soc-val").textContent = `${UI.$("pnp-soc").value}%`;
+    });
+    UI.$("pnp-soc").addEventListener("change", dispatchPlugPlay);
+    UI.$("pnp-price").addEventListener("input", () => {
+      pnpState.price = Number(UI.$("pnp-price").value);
+      UI.$("pnp-price-val").textContent = `$${pnpState.price.toFixed(2)}`;
+    });
+    UI.$("pnp-price").addEventListener("change", dispatchPlugPlay);
+    UI.$("pnp-dispatch").addEventListener("click", dispatchPlugPlay);
+    UI.$("pnp-auto").addEventListener("click", () => {
+      if (pnpTimer) {
+        clearInterval(pnpTimer);
+        pnpTimer = null;
+        UI.$("pnp-auto").textContent = "Auto-Cycle Devices";
+        return;
+      }
+      UI.$("pnp-auto").textContent = "Stop Auto-Cycle";
+      pnpTimer = setInterval(() => {
+        if (!UI.$("pnp-canvas")) {
+          clearInterval(pnpTimer);
+          pnpTimer = null;
+          return;
+        }
+        const total = Math.min(4, pnpState.assets.length);
+        if (!total) return;
+        pnpState.activeIdx = (pnpState.activeIdx + 1) % total;
+        pnpState.plugged.add(pnpState.activeIdx);
+        dispatchPlugPlay();
+      }, 2200);
     });
 
     // Boot Replay tab immediately

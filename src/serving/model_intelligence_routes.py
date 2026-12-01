@@ -10,7 +10,7 @@ import os
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.serving import model_intelligence as mi
 from src.serving.audit_store import audit_store
@@ -19,6 +19,7 @@ from src.serving.auth import AuthUser, require_role
 
 class CompatibilityRequest(BaseModel):
     """Run the live compatibility checker for one target descriptor."""
+    model_config = ConfigDict(protected_namespaces=())
     descriptor_path: str
     model_id: Optional[str] = None
 

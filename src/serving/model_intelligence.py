@@ -700,9 +700,9 @@ def register_transferred_model(source_model_id: str, descriptor_path: str, strat
         "compatibility_score": compat["overall_score"],
         "based_on_recorded_run": evidence["sources"],
         "empirical_final_suitability": evidence["final_suitability"],
-        "weights_trained": evidence["live_training"]["available"],
-        "provenance": ("live_fine_tune" if evidence["live_training"]["available"]
-                       else "recorded_empirical_lineage"),
+        "weights_trained": False,
+        "live_training_available": evidence["live_training"]["available"],
+        "provenance": "recorded_empirical_lineage",
         "created_at": ts,
         "note": note,
     }

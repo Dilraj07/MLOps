@@ -2,6 +2,7 @@
 Prefect flows for the generalist RL controller pipeline.
 Orchestrates: training -> compatibility check -> transfer -> diagnosis -> promotion.
 """
+import json
 import os
 from typing import Dict, List, Optional
 
@@ -326,7 +327,7 @@ def explain_decisions_task(descriptor, action_log=None):
 @flow(name="production-asset-onboarding-pipeline", log_prints=True)
 def run_production_pipeline(
     descriptor_path: str = "configs/descriptors/residential_battery_10kwh.yaml",
-    generalist_model_path: str = "models/sac_cz1.zip",
+    generalist_model_path: Optional[str] = None,
     target_scenario: str = "smoke_2023",
 ):
     """
@@ -340,6 +341,23 @@ def run_production_pipeline(
     """
     entity = os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e")
     project = os.getenv("WANDB_PROJECT", "energy-rl-controller")
+
+    if generalist_model_path is None:
+        reg_file = os.getenv("REGISTRY_FILE", "models/registry_state.json")
+        if os.path.exists(reg_file):
+            try:
+                with open(reg_file, "r", encoding="utf-8") as fh:
+                    prod_path = (json.load(fh).get("production") or {}).get("model_path")
+                    if prod_path and os.path.exists(prod_path):
+                        generalist_model_path = prod_path
+            except Exception:
+                pass
+        if generalist_model_path is None:
+            for candidate in ("models/generalist_sac.zip", "models/sac_cz1.zip"):
+                if os.path.exists(candidate):
+                    generalist_model_path = candidate
+                    break
+        generalist_model_path = generalist_model_path or "models/generalist_sac.zip"
 
     if wandb is not None and os.getenv("WANDB_API_KEY"):
         try:
