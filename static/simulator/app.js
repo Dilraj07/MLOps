@@ -10,15 +10,22 @@
   const API = new URLSearchParams(location.search).get("api") || "";
   const CTRL = {
     no_control: { label: "No control", color: "var(--c-none)", dash: true },
-    tou_rbc: { label: "TOU rule-based", color: "var(--c-rbc)" },
-    rl_policy: { label: "RL policy", color: "var(--c-rl)" },
+    tou_rbc: { label: "Price rule", color: "var(--c-rbc)" },
+    rl_policy: { label: "Trained model", color: "var(--c-rl)" },
     plug_and_charge: { label: "Plug-and-charge", color: "var(--c-none)", dash: true },
   };
   const VERDICT = {
-    direct_transfer: { label: "Direct transfer", color: "var(--good)" },
-    adapter_based_transfer: { label: "Adapter needed", color: "var(--accent)" },
-    few_shot_adaptation: { label: "Few-shot required", color: "var(--warn)" },
-    rejected: { label: "Rejected", color: "var(--bad)" },
+    direct_transfer: { label: "Works as-is", color: "var(--good)" },
+    adapter_based_transfer: { label: "May need scaling", color: "var(--accent)" },
+    few_shot_adaptation: { label: "Needs more examples", color: "var(--warn)" },
+    rejected: { label: "Not suitable", color: "var(--bad)" },
+  };
+  const FIT_DIMENSIONS = {
+    observation: "Input readings",
+    action_space: "Available actions",
+    dynamics: "Asset behavior",
+    constraints: "Safety limits",
+    timescale: "Response time",
   };
   const $ = (id) => document.getElementById(id);
   const hh = (h) => String(((h % 24) + 24) % 24).padStart(2, "0") + ":00";
@@ -226,14 +233,14 @@
       return;
     }
     if (!replay.data.controllers.rl_policy) {
-      toast("No compatible RL policy is loaded (needs the 51-dim generalist). Showing baselines only.");
+      toast("The trained model is not available. Showing the two reference controls instead.");
       if (replay.focus === "rl_policy") setFocus("tou_rbc");
     }
     const m = replay.data.model;
     $("replayNote").innerHTML =
       `Each row comes from stepping <code>BatteryStorageEnv</code> (${replay.data.asset.capacity} kWh, ${replay.data.asset.power_limit} kW) through the same 24 synthetic hours. ` +
-      `RL policy: <code>${m.model_id || "none"}</code>, applied with the same [-1, 1] clamp as <code>/predict</code>. ` +
-      `"Safety projections" counts hours where the battery's state-of-charge limits cut the requested power.`;
+      `Model in use: <code>${m.model_id || "none"}</code>. Its requested action is limited before it reaches the battery. ` +
+      `"Safety limits reached" counts hours when the battery could not safely follow the requested action.`;
     replay.hour = -1;
     renderReplay();
   }
@@ -313,12 +320,12 @@
 
     // Chart 3: SOC
     drawChart($("chartSoc"), {
-      hours, playhead: H, leftLabel: "SOC %", yRange: [0, 100], yFmt: (v) => v.toFixed(0),
+      hours, playhead: H, leftLabel: "Battery %", yRange: [0, 100], yFmt: (v) => v.toFixed(0),
       series: ctrls.map((c) => ({
         values: d.controllers[c].series.map((r) => r.soc * 100), color: CTRL[c].color, dash: CTRL[c].dash,
         upto: showUpto, dots: true,
       })),
-      refs: [{ y: 95, color: "var(--muted)", label: "SOC max 95%" }, { y: 10, color: "var(--muted)", label: "SOC min 10%" }],
+      refs: [{ y: 95, color: "var(--muted)", label: "Max 95%" }, { y: 10, color: "var(--muted)", label: "Min 10%" }],
       aria: "Battery state of charge",
     });
     legend($("legendSoc"), ctrls.map((c) => ({ label: CTRL[c].label, color: CTRL[c].color, dash: CTRL[c].dash })));
@@ -344,7 +351,7 @@
       const cls = r === null || Math.abs(r - 1) < 1e-6 ? "" : r < 1 ? "good" : "bad";
       return `<td>${unit}${fmt(val, digits)}</td><td class="${cls}">${r === null ? "-" : pct(r)}</td>`;
     };
-    let html = `<tr><th>Controller</th><th>Cost</th><th>vs none</th><th>Peak kW</th><th>vs none</th><th>Safety projections</th></tr>`;
+    let html = `<tr><th>Control method</th><th>Cost</th><th>vs doing nothing</th><th>Peak power</th><th>vs doing nothing</th><th>Safety limits reached</th></tr>`;
     for (const [c, a] of Object.entries(agg)) {
       html += `<tr><td><span class="swatch" style="background:${CTRL[c].color}"></span>${CTRL[c].label}</td>` +
         cell(a.cost, base.cost, 2, "$") + cell(a.peak, base.peak, 2, "") +
@@ -383,8 +390,8 @@
         <div class="a-meta">${a.family.replaceAll("_", " ")} &middot; ${a.capacity} kWh &middot; ${a.power_limit} kW${a.replay_supported ? "" : " &middot; compatibility only"}</div>
       </button>`;
     $("assetList").innerHTML =
-      `<div class="asset-group">In training set</div>` + transfer.assets.filter((a) => a.in_training_set).map(card).join("") +
-      `<div class="asset-group">Unseen by the policy</div>` + transfer.assets.filter((a) => !a.in_training_set).map(card).join("");
+      `<div class="asset-group">Used in training</div>` + transfer.assets.filter((a) => a.in_training_set).map(card).join("") +
+      `<div class="asset-group">Not used in training</div>` + transfer.assets.filter((a) => !a.in_training_set).map(card).join("");
     $("assetList").querySelectorAll(".asset").forEach((b) => b.addEventListener("click", () => runTransfer(b.dataset.path)));
     const replayable = transfer.assets.filter((a) => a.replay_supported);
     $("variantBase").innerHTML = replayable.map((a) => `<option value="${a.descriptor_path}">${a.asset_id.replaceAll("_", " ")}</option>`).join("");
@@ -407,21 +414,22 @@
     if (!t) return;
     $("transferTitle").textContent = t.asset.asset_id.replaceAll("_", " ");
     const badge = $("transferBadge");
-    badge.textContent = t.in_training_set ? "In training set" : "Unseen asset · 0 fine-tuning steps";
+    badge.textContent = t.in_training_set ? "Used in training" : "New to model · no retraining";
     badge.className = `badge ${t.in_training_set ? "seen" : "unseen"}`;
     drawGauge($("gauge"), t.compatibility.overall_score, t.compatibility.verdict);
     $("dims").innerHTML = Object.entries(t.compatibility.dimension_scores)
-      .map(([k, v]) => `<div class="dim-row"><span>${k.replaceAll("_", " ")}</span><div class="dim-bar"><div style="width:${Math.max(0, Math.min(1, v)) * 100}%"></div></div><span>${fmt(v, 2)}</span></div>`)
+      .map(([k, v]) => `<div class="dim-row"><span>${FIT_DIMENSIONS[k] || k.replaceAll("_", " ")}</span><div class="dim-bar"><div style="width:${Math.max(0, Math.min(1, v)) * 100}%"></div></div><span>${fmt(v, 2)}</span></div>`)
       .join("");
     $("compatNote").textContent =
-      `Nearest training asset: ${t.compatibility.nearest_train_asset}. Predicted transfer gap: ${fmt(t.compatibility.predicted_transfer_gap, 3)}. ` +
+      `Fit score ${fmt(t.compatibility.overall_score, 2)} out of 1 (higher means a closer match). ` +
+      `Closest training example: ${t.compatibility.nearest_train_asset}. Estimated performance gap: ${fmt(t.compatibility.predicted_transfer_gap, 3)}. ` +
       (t.compatibility.warnings || []).slice(0, 2).join(" ");
 
     const chart = $("chartTransfer");
     if (t.replay_kind === "ev") renderEv(t);
     else if (t.replay_kind === "storage") renderStorageTransfer(t);
     else {
-      $("transferChartTitle").textContent = "Zero-shot replay";
+      $("transferChartTitle").textContent = "Test without retraining";
       chart.innerHTML = `<p class="muted" style="padding:20px">There is no simulator for the "${t.asset.family}" family in this demo, so only the compatibility assessment is shown.</p>`;
       $("legendTransfer").innerHTML = "";
       $("transferTable").innerHTML = "";
@@ -435,13 +443,13 @@
     const hours = any.map((x) => x.hour);
     $("transferChartTitle").textContent = `Overnight charging: arrives ${hh(r.session.arrival_hour)}, departs ${hh(r.session.departure_hour)}`;
     drawChart($("chartTransfer"), {
-      hours, yRange: [0, 100], leftLabel: "EV SOC %", yFmt: (v) => v.toFixed(0),
+      hours, yRange: [0, 100], leftLabel: "Battery %", yFmt: (v) => v.toFixed(0),
       series: ctrls.map((c) => ({ values: r.controllers[c].series.map((x) => x.soc * 100), color: CTRL[c].color, dash: CTRL[c].dash, dots: true })),
       refs: [{ y: r.session.target_soc * 100, color: "var(--good)", label: `Target ${Math.round(r.session.target_soc * 100)}% at departure` }],
       aria: "EV state of charge",
     });
     legend($("legendTransfer"), ctrls.map((c) => ({ label: CTRL[c].label, color: CTRL[c].color, dash: CTRL[c].dash })));
-    let html = `<tr><th>Controller</th><th>SOC at departure</th><th>Unserved kWh</th><th>Cost</th><th>Peak kW</th></tr>`;
+    let html = `<tr><th>Control method</th><th>Battery at departure</th><th>Energy still needed</th><th>Cost</th><th>Peak power</th></tr>`;
     for (const c of ctrls) {
       const s = r.controllers[c].summary;
       html += `<tr><td><span class="swatch" style="background:${CTRL[c].color}"></span>${CTRL[c].label}</td>` +
@@ -463,7 +471,7 @@
       aria: "Grid import",
     });
     legend($("legendTransfer"), ctrls.map((c) => ({ label: CTRL[c].label, color: CTRL[c].color, dash: CTRL[c].dash })));
-    let html = `<tr><th>Controller</th><th>Cost ratio</th><th>Peak ratio</th><th>Safety projections</th></tr>`;
+    let html = `<tr><th>Control method</th><th>Cost vs doing nothing</th><th>Peak vs doing nothing</th><th>Safety limits reached</th></tr>`;
     for (const c of ctrls) {
       const s = r.controllers[c].summary;
       const cls = (v) => (v === null || Math.abs(v - 1) < 1e-6 ? "" : v < 1 ? "good" : "bad");
@@ -530,7 +538,7 @@
     const r = await res.json();
     if (!res.ok) throw new Error(`/predict returned ${res.status}: ${r.detail}`);
     logEvent(r.is_safe ? "warn" : "alert",
-      `<strong>${r.is_safe ? "Policy answered" : "FAIL-CLOSED FALLBACK ENGAGED"}</strong> &middot; action ${JSON.stringify(r.action)} &middot; ${r.explanation} (${fmt(r.latency_ms, 1)} ms)`);
+      `<strong>${r.is_safe ? "Action returned" : "Safe fallback used"}</strong> &middot; action ${JSON.stringify(r.action)} &middot; ${r.explanation} (${fmt(r.latency_ms, 1)} ms)`);
   }));
 
   $("staleBtn").addEventListener("click", () => withBusy($("staleBtn"), async () => {
@@ -540,7 +548,7 @@
       sensor_readings: { soc: 0.5, electricity_price: 0.28, power_kw: 3.1 },
     });
     logEvent(r.is_fallback ? "alert" : "warn",
-      `<strong>${r.is_fallback ? "FAIL-CLOSED RBC ENGAGED" : "No fallback"}</strong> &middot; ${r.fallback_reason || "telemetry accepted"} &middot; safe action ${JSON.stringify(r.policy_action)}`);
+      `<strong>${r.is_fallback ? "Safe fallback used" : "Sensor data accepted"}</strong> &middot; ${r.fallback_reason || "No safety issue found"} &middot; safe action ${JSON.stringify(r.policy_action)}`);
   }));
 
   const syncProbeLabels = () => {
@@ -554,14 +562,14 @@
   $("projectBtn").addEventListener("click", () => withBusy($("projectBtn"), async () => {
     const r = await post("/demo/safety/project", { soc: Number($("pSoc").value) / 100, requested_action: Number($("pAct").value) });
     const stage = (name, val, hit) => `<div class="stage-row ${hit ? "hit" : ""}"><span>${name}</span><span class="s-val">${val}</span></div>`;
-    $("pipeline").innerHTML =
-      stage("Raw controller output", `${r.raw_action >= 0 ? "+" : ""}${fmt(r.raw_action, 2)}`, false) +
-      stage(r.output_bound_engaged ? "Output bound [-1, 1]: clamped" : "Output bound [-1, 1]: ok", `${fmt(r.bounded_action, 2)} = ${fmt(r.requested_kw, 2)} kW`, r.output_bound_engaged) +
-      stage(r.feasibility_projection_engaged ? `SOC limits ${r.soc_limits[0] * 100}-${r.soc_limits[1] * 100}%: projected` : "SOC feasibility: ok", `${fmt(r.executed_kw, 2)} kW executed`, r.feasibility_projection_engaged) +
-      stage("Battery SOC", `${fmt(r.soc_before * 100, 1)}% to ${fmt(r.soc_after * 100, 1)}%`, false);
+    $("projection-out").innerHTML =
+      stage("Requested action", `${r.raw_action >= 0 ? "+" : ""}${fmt(r.raw_action, 2)}`, false) +
+      stage(r.output_bound_engaged ? "Controller limit: reduced" : "Controller limit: ok", `${fmt(r.bounded_action, 2)} = ${fmt(r.requested_kw, 2)} kW`, r.output_bound_engaged) +
+      stage(r.feasibility_projection_engaged ? `Battery limit ${r.soc_limits[0] * 100}-${r.soc_limits[1] * 100}%: reduced` : "Battery limit: ok", `${fmt(r.executed_kw, 2)} kW allowed`, r.feasibility_projection_engaged) +
+      stage("Battery level", `${fmt(r.soc_before * 100, 1)}% to ${fmt(r.soc_after * 100, 1)}%`, false);
     const engaged = r.output_bound_engaged || r.feasibility_projection_engaged;
     logEvent(engaged ? "warn" : "ok",
-      `<strong>${engaged ? "SAFETY SHIELD ENGAGED" : "Action within limits"}</strong> &middot; requested ${fmt(r.raw_action, 2)}, executed ${fmt(r.executed_kw, 2)} kW (${fmt(r.curtailed_kw, 2)} kW curtailed)`);
+      `<strong>${engaged ? "Safety limit applied" : "Request within safe limits"}</strong> &middot; requested ${fmt(r.raw_action, 2)}, allowed ${fmt(r.executed_kw, 2)} kW (${fmt(r.curtailed_kw, 2)} kW reduced)`);
   }));
 
   // ═══════════════════ C. Neighbourhood feeder ═══════════════════
@@ -626,18 +634,18 @@
       el("text", { x: bxC, y: byC + 2, "text-anchor": "middle", "font-size": 20, "font-weight": 700, fill: "var(--text)" }, svg).textContent = `${fmt(kw, 1)} kW`;
       const asset = bd.requested_asset_kw || 0;
       const sub = on && overload === false && r.is_constrained && asset > 0
-        ? `flex load scaled from ${fmt(asset, 1)} kW`
-        : `asset request ${asset >= 0 ? "+" : ""}${fmt(asset, 1)} kW`;
+        ? `reduced from ${fmt(asset, 1)} kW`
+        : `requested ${asset >= 0 ? "+" : ""}${fmt(asset, 1)} kW`;
       el("text", { x: bxC, y: byC + 26, "text-anchor": "middle", "font-size": 11, fill: "var(--muted)" }, svg).textContent = sub;
     });
     el("text", { x: 12, y: H - 10, "font-size": 11, fill: "var(--muted)" }, svg).textContent =
-      `Voltage ${fmt(r.voltage_stability_pu, 3)} pu · curtailed ${fmt(r.curtailment_kw, 1)} kW · tariff period ${h >= 17 && h <= 21 ? "peak" : h >= 6 && h <= 9 ? "peak" : h >= 10 && h <= 16 ? "solar" : "off-peak"}`;
+      `Voltage ${fmt(r.voltage_stability_pu, 3)} pu · power reduced ${fmt(r.curtailment_kw, 1)} kW · ${h >= 17 && h <= 21 ? "peak-price period" : h >= 6 && h <= 9 ? "peak-price period" : h >= 10 && h <= 16 ? "daytime price period" : "off-peak period"}`;
     $("schematic").replaceChildren(svg);
 
     // chart
     const hours = d.map((x) => x.hour);
     drawChart($("chartFeeder"), {
-      hours, playhead: h, leftLabel: "feeder kW",
+      hours, playhead: h, leftLabel: "Grid power (kW)",
       yRange: niceRange(d.flatMap((x) => [x.uncoordinated_demand_kw, x.coordinated_demand_kw, cap]), 0.1, true),
       series: [
         { values: d.map((x) => x.uncoordinated_demand_kw), color: "var(--bad)", dash: true, width: on ? 1.6 : 2.6 },

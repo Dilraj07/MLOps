@@ -585,6 +585,7 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
     drift_runs = drift_lab.history(limit=1)
     drift_txt = (f"last run: {drift_runs[0]['mode'].replace('_', ' ')} → {drift_runs[0]['status']}"
                  if drift_runs else "built · no run yet")
+    eda_summary_exists = os.path.isfile("reports/eda/EDA_SUMMARY.md")
 
     cost_txt = (f"{latest_tag}: cost {float(np.mean(costs)):.3f} ± {float(np.std(costs, ddof=1)):.3f} over {len(costs)} seeds"
                 if len(costs) > 1 else "no evaluated seeds")
@@ -594,22 +595,26 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
                      f"{len(datasets)} datasets in data/raw", True),
                 step("Validate data", "src.data.validator", "Schema, ranges and missing values for every CSV.",
                      f"{n_valid}/{len(validation)} files valid" if validation else "no report yet", bool(validation)),
-                step("Features and forecast", "scikit-learn HistGBM", "Cyclical time features without leakage; 24 h load forecaster.",
-                     f"best nMAE {float(best['nMAE']):.3f} ({best['model']}, {best['scenario']})" if best else "no report yet", bool(best)),
+                step("Explore data", "Pandas · Matplotlib · SciPy", "Review energy use, solar, data quality and EV charging patterns before training.",
+                     "EDA summary and charts available" if eda_summary_exists
+                     else "Run make eda to create the summary and charts",
+                     eda_summary_exists),
+                step("Features and forecast", "scikit-learn · gradient-boosted trees", "Prepare time and weather inputs, then estimate the next 24 hours of energy demand.",
+                     f"best forecast error {float(best['nMAE']):.3f} (lower is better; {best['model']}, {best['scenario']})" if best else "no report yet", bool(best)),
                 step("Baselines", "CityLearn controllers", "No control, rule-based and time-of-use references.",
                      f"{len(agents)} controllers benchmarked" if agents else "no report yet", bool(agents)),
             ]},
             {"phase": "Phase 2", "title": "Train, gate and serve", "steps": [
-                step("Train generalist", "Stable-Baselines3 SAC", "One policy across battery, EV, thermal storage and water heater, 5 seeds.",
+                step("Train generalist", "Stable-Baselines3 · SAC", "Learn one policy in simulation for batteries, EV chargers and heating systems. Compare five independent runs.",
                      cost_txt, bool(costs), "#versions"),
                 step("Evaluate and gate", "Fixed KPI evaluator", "Cost and peak ≤ 1.05, zero comfort and service violations.",
-                     f"{passed}/{len(latest)} {latest_tag} seeds pass" if latest else "no evaluated seeds", bool(latest), "#versions"),
+                     f"{passed}/{len(latest)} {latest_tag} training runs pass" if latest else "no evaluated runs", bool(latest), "#versions"),
                 step("Register", "Registry JSON · W&B", "Production needs a person to approve; W&B registration is handled by the team.",
                      f"Production: {prod.get('model_id', 'none')}", bool(prod), "#versions"),
                 step("Serve", "FastAPI · /predict", "Safety clamp and fail-closed fallback on every request.",
                      f"serving {model_id}" if model_id else "model not loaded", bool(model_id), "#transfer"),
                 step("Package and ship", "Docker · GitHub Actions · GHCR", "CI tests and smoke-tests; CD pulls the Production weights from W&B, verifies the container, publishes to GHCR.",
-                     "CD publishes controller-api:production", False),
+                     "CD publishes controller-api:production", True),
             ]},
             {"phase": "Phase 3", "title": "Operate and govern", "steps": [
                 step("Monitor", "Prometheus · Grafana", "Latency, fallbacks, safety projections and feeder load scraped from /metrics.",
@@ -658,6 +663,8 @@ def _proof_table() -> Dict[str, Dict[str, Any]]:
                             "links": [("dvc.yaml stages", f"{repo}/blob/main/dvc.yaml")]},
         "Validate data": {"files": ["src/data/validator.py", "reports/data_validation.json", "tests/test_data_validation.py"],
                           "links": [("Validation report", f"{repo}/blob/main/reports/data_validation.json")]},
+        "Explore data": {"files": ["src/rle/eda.py", "reports/eda/EDA_SUMMARY.md"],
+                         "links": [("EDA summary", f"{repo}/blob/main/reports/eda/EDA_SUMMARY.md")]},
         "Features and forecast": {"files": ["src/rle/build_features.py", "src/rle/forecast.py", "reports/forecast_metrics.csv"],
                                   "links": [("Forecast metrics", f"{repo}/blob/main/reports/forecast_metrics.csv")]},
         "Baselines": {"files": ["src/rle/agents.py", "src/rle/run_baselines.py", "reports/baseline_kpis.csv"],

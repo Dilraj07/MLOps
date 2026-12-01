@@ -146,6 +146,11 @@ def test_pipeline_overview_marks_live_and_unbuilt_steps():
     steps = [s for ph in out["phases"] for s in ph["steps"]]
     assert [ph["phase"] for ph in out["phases"]] == ["Phase 1", "Phase 2", "Phase 3"]
     assert all(s["name"] and s["tool"] and s["metric"] for s in steps)
+    eda = next(s for s in steps if s["name"] == "Explore data")
+    assert "Matplotlib" in eda["tool"] and "solar" in eda["what"]
+    assert eda["live"] == (demo.os.path.isfile("reports/eda/EDA_SUMMARY.md"))
+    release = next(s for s in steps if s["name"] == "Package and ship")
+    assert release["live"] is True and "Production weights" in release["what"]
     drift = next(s for s in steps if s["name"] == "Detect drift")
     assert drift["metric"]
     serve = next(s for s in steps if s["name"] == "Serve")
