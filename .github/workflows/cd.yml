@@ -1,0 +1,133 @@
+name: MLOps Production CD Pipeline
+
+# Runs after CI passes on main (or by hand). Ships the model that the registry marks as
+# Production, taking its weights from the W&B artifact with the "production" alias.
+on:
+  workflow_run:
+    workflows: ["MLOps Production CI Pipeline"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+env:
+  WANDB_ENTITY: dilraj07-r-v-c-e
+  WANDB_PROJECT: energy-rl-controller
+
+jobs:
+  deliver:
+    name: Build, Verify & Publish Production Image
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout the commit that passed CI
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+    - name: Free Disk Space on Runner
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+        sudo docker image prune --all --force
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Read the Production model from the registry
+      id: prod
+      run: |
+        MODEL_ID=$(python -c "import json; print(json.load(open('models/registry_state.json'))['production']['model_id'])")
+        MODEL_PATH=$(python -c "import json; print(json.load(open('models/registry_state.json'))['production']['model_path'])")
+        echo "Production model: $MODEL_ID ($MODEL_PATH)"
+        echo "model_id=$MODEL_ID" >> "$GITHUB_OUTPUT"
+        echo "model_path=$MODEL_PATH" >> "$GITHUB_OUTPUT"
+
+    - name: Download Production weights from W&B
+      env:
+        WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
+        WANDB_BASE_URL: ${{ secrets.WANDB_BASE_URL }}
+      run: |
+        if [ -z "$WANDB_API_KEY" ]; then
+          echo "::error::WANDB_API_KEY secret is not set; cannot fetch the Production model." && exit 1
+        fi
+        pip install --quiet "wandb>=0.16.0"
+        python - <<'PY'
+        import os, shutil, wandb
+        model_id = "${{ steps.prod.outputs.model_id }}"
+        target = "${{ steps.prod.outputs.model_path }}"
+        ref = f"{os.environ['WANDB_ENTITY']}/{os.environ['WANDB_PROJECT']}/{model_id}:production"
+        art = wandb.Api().artifact(ref, type="model")
+        if "production" not in art.aliases:
+            raise SystemExit(f"{ref} does not carry the 'production' alias")
+        folder = art.download(root="wandb_download")
+        src = os.path.join(folder, os.path.basename(target))
+        if not os.path.exists(src):
+            raise SystemExit(f"{os.path.basename(target)} not found in {ref}: {os.listdir(folder)}")
+        shutil.copy(src, target)
+        print(f"Fetched {ref} (digest {art.digest}) -> {target}")
+        PY
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build image with the Production model
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        load: true
+        tags: energy-controller-api:candidate
+
+    - name: Verify the container serves the Production model
+      run: |
+        docker run -d --name prod-api -p 8000:8000 energy-controller-api:candidate
+        for i in $(seq 1 60); do
+          curl -s -f http://localhost:8000/ready >/dev/null && break
+          sleep 2
+        done
+        SERVED=$(curl -s http://localhost:8000/metadata | python -c "import json,sys; print(json.load(sys.stdin)['active_model']['model_id'])")
+        echo "Container serves: $SERVED"
+        test "$SERVED" = "${{ steps.prod.outputs.model_id }}" || { docker logs prod-api; echo "::error::Container serves $SERVED, expected ${{ steps.prod.outputs.model_id }}"; exit 1; }
+        curl -s -f -o /dev/null http://localhost:8000/sim || { echo "::error::/sim dashboard not served"; exit 1; }
+        curl -s -f -o /dev/null http://localhost:8000/demo/pipeline
+        docker stop prod-api
+
+    - name: Compute lowercase image name
+      run: echo "IMAGE_REPO=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')/controller-api" >> "$GITHUB_ENV"
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Publish verified image
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        push: true
+        tags: |
+          ${{ env.IMAGE_REPO }}:${{ github.event.workflow_run.head_sha || github.sha }}
+          ${{ env.IMAGE_REPO }}:production
+        labels: |
+          org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha || github.sha }}
+          ml.model.id=${{ steps.prod.outputs.model_id }}
+
+    - name: Summary
+      run: |
+        {
+          echo "### Production delivery"
+          echo "- Model: \`${{ steps.prod.outputs.model_id }}\` (W&B alias \`production\`)"
+          echo "- Image: \`${{ env.IMAGE_REPO }}:production\`"
+          echo "- Verified: /ready, active model matches registry, /sim dashboard served"
+        } >> "$GITHUB_STEP_SUMMARY"

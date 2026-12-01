@@ -28,6 +28,10 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY src/ src/
 COPY configs/ configs/
 COPY params.yaml .
+# Dashboard assets and the model registry. In CD the Production weights are downloaded
+# from W&B into models/ before the build; without them the API falls back to its bootstrap model.
+COPY static/ static/
+COPY models/ models/
 
 # Create unprivileged production user and ensure operational directories exist
 RUN mkdir -p /app/models /app/reports /app/data /app/configs /app/logs && \
