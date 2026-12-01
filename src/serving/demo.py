@@ -628,7 +628,31 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
             ]},
         ]
     _attach_proof(phases)
-    return {"phases": phases, "repo_url": _repo_url()}
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+    repo = _repo_url() or "https://github.com/Dilraj07/MLPOS"
+    entity = os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e")
+    project = os.getenv("WANDB_PROJECT", "energy-rl-controller")
+    wandb_ui = (os.getenv("WANDB_UI_URL") or f"https://wandb.ai/{entity}/{project}").rstrip("/")
+    prefect_raw = (os.getenv("PREFECT_UI_URL") or "").rstrip("/")
+    if prefect_raw:
+        prefect_runs = prefect_raw if prefect_raw.endswith("/runs") else f"{prefect_raw}/runs"
+    else:
+        prefect_runs = "https://app.prefect.cloud"
+    urls = {
+        "repo": repo,
+        "actions": f"{repo}/actions",
+        "docker": f"{repo}/pkgs/container/controller-api",
+        "wandb_runs": wandb_ui,
+        "wandb_artifacts": f"{wandb_ui}/artifacts",
+        "prefect_runs": prefect_runs,
+        "grafana_tunnel": os.getenv("GRAFANA_TUNNEL", "").rstrip("/"),
+        "api_docs": "/docs",
+    }
+    return {"phases": phases, "repo_url": repo, "urls": urls}
 
 
 def _repo_url() -> Optional[str]:
