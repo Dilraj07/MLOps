@@ -55,7 +55,7 @@ jobs:
     - name: Download Production weights from W&B
       env:
         WANDB_API_KEY: ${{ secrets.WANDB_API_KEY }}
-        WANDB_BASE_URL: ${{ secrets.WANDB_BASE_URL }}
+        WANDB_BASE_URL: ${{ secrets.WANDB_BASE_URL || 'https://api.forge.coreweave.com' }}
       run: |
         if [ -z "$WANDB_API_KEY" ]; then
           echo "::error::WANDB_API_KEY secret is not set; cannot fetch the Production model." && exit 1
