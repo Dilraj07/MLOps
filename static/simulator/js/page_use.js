@@ -105,7 +105,7 @@
             <div class="card__head"><h3 class="card__title">Power Drawn from Grid</h3><div class="legend" id="u-leg-grid"></div></div>
             <div class="chart" id="u-ch-grid"></div>
           </div>
-          <div class="card">
+          <div class="card" style="grid-column: 1 / -1;">
             <div class="card__head"><h3 class="card__title">Battery State of Charge (%)</h3><div class="legend" id="u-leg-soc"></div></div>
             <div class="chart" id="u-ch-soc"></div>
           </div>
@@ -251,10 +251,11 @@
         renderReplay();
       };
 
+      const activePlayhead = H >= 0 && H < 23 ? H : null;
       UI.drawChart(UI.$("u-ch-act"), {
         hours,
         bands,
-        playhead: H,
+        playhead: activePlayhead,
         yRange: [-kwMax, kwMax],
         leftLabel: "battery kW",
         rightLabel: "$/kWh",
@@ -275,7 +276,7 @@
       UI.drawChart(UI.$("u-ch-grid"), {
         hours,
         bands,
-        playhead: H,
+        playhead: activePlayhead,
         leftLabel: "grid kW",
         onHourClick: jumpHour,
         yRange: UI.niceRange(gridVals, 0.12, true),
@@ -292,7 +293,7 @@
 
       UI.drawChart(UI.$("u-ch-soc"), {
         hours,
-        playhead: H,
+        playhead: activePlayhead,
         leftLabel: "Battery %",
         onHourClick: jumpHour,
         yRange: [0, 100],

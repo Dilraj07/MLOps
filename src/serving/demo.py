@@ -201,14 +201,14 @@ def make_policy_fn(model: Any) -> PolicyFn:
     return _fn
 
 
-def _tou_rbc_storage(hour: int, price: float, net_load_kw: float, prices: List[float]) -> float:
-    """Time-of-use rule-based controller for storage: charge cheap/surplus, discharge at peak."""
-    if net_load_kw < 0:
-        return 1.0  # absorb PV surplus
-    if price <= min(prices) + 1e-9:
-        return 0.3  # moderate rate so night charging does not create a new peak
+def _tou_rbc_storage(hour: int, price: float, net_load_kw: float, prices: List[float], power_limit: float = 5.0) -> float:
+    """Time-of-use rule-based controller for storage: discharge at peak, absorb surplus, charge cheap."""
     if price >= max(prices) - 1e-9:
         return -1.0
+    if net_load_kw < 0:
+        return float(min(1.0, (-net_load_kw) / max(power_limit, 1e-6)))  # absorb only actual PV surplus
+    if price <= min(prices) + 1e-9:
+        return 0.3  # moderate rate so night charging does not create a new peak
     return 0.0
 
 
@@ -289,7 +289,7 @@ def replay_storage(
     desc_vec = np.array(descriptor.to_vector(), dtype=np.float32)
     controllers: Dict[str, Optional[Callable[[int, float, float, np.ndarray], float]]] = {
         "no_control": lambda h, p, n, o: 0.0,
-        "tou_rbc": lambda h, p, n, o: _tou_rbc_storage(h, p, n, scenario["price"]),
+        "tou_rbc": lambda h, p, n, o: _tou_rbc_storage(h, p, n, scenario["price"], descriptor.power_limit),
     }
     if policy_fn is not None:
         controllers["rl_policy"] = lambda h, p, n, o: policy_fn(np.concatenate([desc_vec, _pad_state(o)]))
@@ -943,7 +943,7 @@ def _proof_table() -> Dict[str, Dict[str, Any]]:
         "Detect drift": {"files": ["src/monitor/drift_lab.py", "docs/DRIFT_LAB.md", "tests/test_drift_lab.py"],
                          "links": [("Drift lab", "#drift"), ("Evidently report", "/demo/drift/evidently-report"),
                                    ("Grafana drift row", grafana)]},
-        "Govern and audit": {"files": ["src/registry/gate.py", "AGENTS.md", "PROJECT_STATUS_REVIEW.md"],
+        "Govern and audit": {"files": ["src/registry/gate.py", "docs/AGENTS.md", "docs/PROJECT_STATUS_REVIEW.md"],
                              "links": [("Governance", "#governance")]},
     }
 
