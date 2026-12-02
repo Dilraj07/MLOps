@@ -283,6 +283,10 @@
               <label>Window Seed</label>
               <input id="drift-seed-in" type="number" min="0" value="42" ${canRun ? "" : "disabled"} />
             </div>
+            <label style="display:flex; align-items:center; gap:8px; cursor:${canRun ? "pointer" : "not-allowed"}; font-size:0.84rem; font-weight:600; height:36px; padding:0 12px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface);">
+              <input type="checkbox" id="drift-auto-retrain" ${canRun ? "" : "disabled"} />
+              <span>Auto-retrain if drift detected</span>
+            </label>
             <div id="drift-run-status" class="mono" style="font-size:0.8rem; color:var(--ink-mute); flex:1;"></div>
             <button class="btn btn--primary" type="submit" id="drift-go-btn" ${canRun ? "" : "disabled"}>Run Drift Detection</button>
           </div>
@@ -410,6 +414,28 @@
             UI.navigate(a.dataset.nav);
           })
         );
+        const driftDetected = report.status === "alarm" || report.status === "warning" || (report.signals && Object.values(report.signals).some(Boolean));
+        const autoRetrain = Boolean(UI.$("drift-auto-retrain")?.checked);
+        let retrainResult = null;
+        if (driftDetected && autoRetrain) {
+          if (statusEl) statusEl.textContent = `Drift detected (${report.status.toUpperCase()}) · Retraining model…`;
+          btn.textContent = "Retraining…";
+          const driftedFeats = (report.features || []).filter((f) => f.drifted).map((f) => f.feature);
+          const alertResp = await UI.post("/alerts/drift", {
+            alert_source: "drift_lab",
+            dataset_name: injections.map((x) => x.mode).join("+"),
+            drifted_features: driftedFeats,
+            n_drifted_columns: driftedFeats.length,
+            severity: report.status,
+            trigger_retrain: true,
+          });
+          retrainResult = alertResp.retrain_result || null;
+          await UI.refreshTopStatus();
+          if (statusEl && retrainResult) {
+            statusEl.textContent = `Retrained ${retrainResult.candidate_id} · Gate: ${retrainResult.gate_decision}`;
+          }
+        }
+
         const h = await UI.api("/demo/drift/history?limit=15");
         UI.$("drift-hist-body").innerHTML = (h.runs || [])
           .map((r) => `<tr><td>${UI.esc(r.mode.replace(/_/g, " "))}</td><td class="num">${Math.round(r.severity * 100)}%</td><td><span class="badge">${UI.esc(r.status)}</span></td><td class="num">${UI.fmt(r.domain_auc, 2)}</td><td>${UI.esc(r.action.replace(/_/g, " "))}</td></tr>`)
@@ -423,6 +449,37 @@
               : `<tr><td colspan="4" style="text-align:center; color:var(--ink-mute);">No drift incidents logged.</td></tr>`;
           }
         } catch {}
+
+        if (retrainResult && retrainResult.candidate_id) {
+          const cid = retrainResult.candidate_id;
+          const gate = retrainResult.gate_decision || "UNKNOWN";
+          const k = retrainResult.kpis || {};
+          const canApprove = UI.can("approve_models");
+          if (canApprove && gate === "PASS") {
+            const dec = await UI.confirmModal({
+              eyebrow: "Retrained Model Ready",
+              title: `Send ${cid} to Production?`,
+              body: `Drift triggered autonomous retraining. Safety Gate: PASS · Cost Ratio ${UI.fmt(k.cost_total, 3)} · Peak Ratio ${UI.fmt(k.daily_peak_average, 3)}. Confirm to promote to Production now, or Cancel to keep it staged in Approvals.`,
+              okLabel: "Send to Production",
+            });
+            if (dec.confirmed) {
+              await UI.post("/registry/approve", { candidate_id: cid });
+              UI.toast(`Promoted ${cid} to Production!`);
+              await UI.refreshTopStatus();
+            } else {
+              UI.toast(`${cid} kept in Staging (Approvals).`);
+            }
+          } else {
+            await UI.confirmModal({
+              eyebrow: "Retrained Model Staged",
+              title: `${cid} · Gate ${gate}`,
+              body: gate !== "PASS"
+                ? `Safety Gate returned ${gate} (Cost ${UI.fmt(k.cost_total, 3)}, Peak ${UI.fmt(k.daily_peak_average, 3)}). This model was NOT promoted and remains staged for review.`
+                : `Retrained ${cid} passed the Safety Gate and is staged in Approvals (Approver role required to promote to Production).`,
+              okLabel: "OK",
+            });
+          }
+        }
       } catch (e) {
         if (statusEl) statusEl.textContent = `Failed: ${e.message}`;
         UI.toast(`Drift run failed: ${e.message}`);
