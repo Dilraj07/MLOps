@@ -49,6 +49,7 @@ htmlcov/
 !data/processed/.gitkeep
 !data/trajectories/.gitkeep
 models/*.zip
+!models/generalist_sac.zip
 models/*.pt
 models/*.pth
 models/*.joblib
