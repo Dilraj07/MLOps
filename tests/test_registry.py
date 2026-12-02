@@ -1,4 +1,4 @@
-import os
+import json
 
 import pytest
 
@@ -53,7 +53,9 @@ def test_stage_candidate_does_not_touch_production(tmp_path):
 def test_approve_candidate_requires_pending_status(tmp_path):
     reg_file = str(tmp_path / "registry.json")
     gate = PromotionGate(registry_file=reg_file)
-    gate.stage_candidate("cand_good", {"cost": 0.9, "daily_peak": 0.9})
+    checkpoint = tmp_path / "candidate.zip"
+    checkpoint.touch()
+    gate.stage_candidate("cand_good", {"cost": 0.9, "daily_peak": 0.9}, str(checkpoint))
     gate.stage_candidate("cand_bad", {"cost": 1.3, "daily_peak": 1.0})
 
     assert gate.approve_candidate("cand_good", "")["status"] == "APPROVAL_FAILED"
@@ -66,3 +68,32 @@ def test_approve_candidate_requires_pending_status(tmp_path):
     assert prod["model_id"] == "cand_good"
     assert prod["metadata"]["approved_by"] == "operator"
     assert gate.approve_candidate("cand_good", "operator")["status"] == "APPROVAL_FAILED"
+
+
+def test_candidate_listing_rechecks_checkpoint_and_gate(tmp_path):
+    registry = tmp_path / "registry.json"
+    gate = PromotionGate(registry_file=str(registry))
+    checkpoint = tmp_path / "ready.zip"
+    checkpoint.touch()
+    passing = {"cost": 0.9, "daily_peak": 0.95}
+    gate.stage_candidate("ready", passing, str(checkpoint))
+    gate.stage_candidate("missing", passing, str(tmp_path / "missing.zip"))
+    gate.stage_candidate("no_path", passing)
+    gate.stage_candidate("directory", passing, str(tmp_path))
+    gate.stage_candidate("stale_pass", passing, str(checkpoint))
+
+    state = json.loads(registry.read_text(encoding="utf-8"))
+    state["candidates"][-1]["kpis"] = {"cost": 0.9, "daily_peak": 1.054, "discomfort_cold": 0.15}
+    registry.write_text(json.dumps(state), encoding="utf-8")
+
+    candidates = {entry["model_id"]: entry for entry in gate.list_candidates()}
+    assert candidates["ready"]["can_approve"] is True
+    for candidate_id in ("missing", "no_path", "directory"):
+        assert candidates[candidate_id]["gate_decision"] == "PASS"
+        assert candidates[candidate_id]["checkpoint_available"] is False
+        assert candidates[candidate_id]["can_approve"] is False
+        assert gate.approve_candidate(candidate_id, "operator")["status"] == "APPROVAL_FAILED"
+    assert candidates["stale_pass"]["gate_decision"] == "FAIL"
+    assert candidates["stale_pass"]["can_approve"] is False
+    assert len(candidates["stale_pass"]["violations"]) == 2
+    assert gate.get_production_model() is None

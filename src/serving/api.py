@@ -724,7 +724,7 @@ async def list_candidates_endpoint(
     limit: int = 100,
     user: Optional[AuthUser] = Depends(require_role("auditor")),
 ):
-    """Return staged retraining candidates (pending, approved, rejected), newest first."""
+    """Return staged candidates with current approval eligibility, newest first."""
     gate = PromotionGate()
     return {"candidates": gate.list_candidates(limit=limit)}
 
@@ -736,10 +736,18 @@ async def approve_candidate_endpoint(
 ):
     """
     Promote a PENDING_APPROVAL candidate to Production after explicit human approval,
-    then hot-reload it. The candidate's KPIs are re-audited by the PromotionGate.
+    then hot-reload it and return the serving fingerprints before and after approval.
     """
+    def capture_fingerprint() -> Dict[str, Any]:
+        try:
+            return serving_fingerprint()
+        except Exception:
+            logger.warning("Could not capture serving fingerprint for approval", exc_info=True)
+            return {}
+
     approver = user.handle if user is not None else (request.approved_by or "")
     gate = PromotionGate()
+    before = capture_fingerprint()
     result = gate.approve_candidate(request.candidate_id, approver)
     if result.get("status") == "APPROVAL_FAILED":
         raise HTTPException(status_code=400, detail=result.get("reason", "Approval failed"))
@@ -753,6 +761,7 @@ async def approve_candidate_endpoint(
     except Exception as e:
         logger.error(f"Approved candidate {request.candidate_id} promoted but reload failed: {e}")
         raise HTTPException(status_code=500, detail=f"Promoted but failed to load model: {e}")
+    after = capture_fingerprint()
     audit_store.record_audit_event(
         category="governance",
         action="candidate_approved",
@@ -766,7 +775,17 @@ async def approve_candidate_endpoint(
         f"Candidate {request.candidate_id} promoted to Production by {approver}",
         extra={"extra_data": {"candidate_id": request.candidate_id, "approved_by": approver}},
     )
-    return {"status": "APPROVED_AND_PROMOTED", "active_model": _active_model_info, "promotion": result}
+    return {
+        "status": "APPROVED_AND_PROMOTED",
+        "active_model": _active_model_info,
+        "promotion": result,
+        "action": "approve",
+        "approved_by": approver.strip(),
+        "from": before.get("model_id"),
+        "to": request.candidate_id,
+        "before": before,
+        "after": after,
+    }
 
 
 @app.post("/registry/reject")

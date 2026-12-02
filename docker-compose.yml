@@ -31,6 +31,7 @@ services:
       - OPENBLAS_NUM_THREADS=2
     volumes:
       - ./src:/app/src
+      - ./static:/app/static:ro
       - ./models:/app/models
       - ./configs:/app/configs
       - ./data:/app/data

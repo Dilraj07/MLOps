@@ -102,6 +102,7 @@ def test_retrain_stages_candidate_without_promoting(tmp_path, monkeypatch, clien
     assert result["gate_decision"] == "PASS"
     assert "retrained_sac_" in result["model_id"]
     assert api._active_model_info.get("model_id") == model_before
+    fingerprint_before = api.serving_fingerprint()
 
     with open(reg_file, encoding="utf-8") as f:
         state = json.load(f)
@@ -115,7 +116,16 @@ def test_retrain_stages_candidate_without_promoting(tmp_path, monkeypatch, clien
 
     resp = client.post("/registry/approve", json={"candidate_id": result["model_id"], "approved_by": "operator"})
     assert resp.status_code == 200
-    assert resp.json()["status"] == "APPROVED_AND_PROMOTED"
+    approval = resp.json()
+    assert approval["status"] == "APPROVED_AND_PROMOTED"
+    assert approval["action"] == "approve"
+    assert approval["approved_by"] == "operator"
+    assert approval["before"] == fingerprint_before
+    assert approval["from"] == fingerprint_before.get("model_id")
+    assert approval["to"] == approval["after"]["model_id"] == result["model_id"]
+    assert approval["after"]["loaded"] is True
+    assert len(approval["after"]["sha256"]) == 64
+    assert len(approval["after"]["probe_actions"]) == 8
     assert api._active_model_info["model_id"] == result["model_id"]
     assert api._loaded_model is not None
 

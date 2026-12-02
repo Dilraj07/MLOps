@@ -278,6 +278,7 @@
     const prodVer = versions.find((v) => v.model_id === prodId) || prod;
     const candidates = candRes.status === "fulfilled" ? candRes.value.candidates || [] : [];
     const pendingCands = candidates.filter((c) => c.status === "PENDING_APPROVAL");
+    const pendingIds = new Set(pendingCands.map((c) => c.model_id));
 
     // Build selectable pool of non-production models (pending candidates first, then measured versions)
     const pool = [
@@ -287,18 +288,22 @@
         label: `${c.model_id} [PENDING · ${c.gate_decision}]`,
         kpis: c.kpis || {},
         gate_decision: c.gate_decision,
+        can_promote: c.can_approve,
+        checkpoint_available: c.checkpoint_available,
         steps: c.metadata?.steps || c.steps || null,
         seed: c.metadata?.seed ?? c.seed ?? "–",
         source: c.metadata?.reason || "Staged retraining candidate",
       })),
       ...versions
-        .filter((v) => v.model_id !== prodId)
+        .filter((v) => v.model_id !== prodId && !pendingIds.has(v.model_id))
         .map((v) => ({
           kind: "version",
           model_id: v.model_id,
           label: `${v.model_id} [${v.gate_decision || "–"} · cost ${fmt(v.kpis?.cost_total, 3)}]`,
           kpis: v.kpis || {},
           gate_decision: v.gate_decision,
+          can_promote: v.weights_present && v.gate_decision === "PASS",
+          checkpoint_available: v.weights_present,
           steps: v.steps,
           seed: v.seed,
           source: `Evaluated ${v.tag || "model"} checkpoint`,
@@ -340,7 +345,7 @@
       const pk = prodVer.kpis || {};
       const ck = cand.kpis || {};
       const gatePass = cand.gate_decision === "PASS";
-      if (canApprove) promoteBtn.disabled = !gatePass;
+      promoteBtn.disabled = !canApprove || !cand.can_promote;
 
       const deltaHtml = (a, b, lowerBetter = true) => {
         if (a == null || b == null) return "–";
@@ -358,6 +363,7 @@
           <div>
             <div class="card__title">Production vs. New Model</div>
             <div class="card__sub">${esc(cand.source)} · Safety gate requires Cost ≤ 1.05, Peak ≤ 1.05, 0 Discomfort, 0 Unserved EV</div>
+            ${cand.checkpoint_available ? "" : '<div class="card__sub">Checkpoint missing on the serving host.</div>'}
           </div>
           <span class="badge ${gatePass ? "badge--ok" : "badge--bad"}">Gate: ${esc(cand.gate_decision || "–")}</span>
         </div>
@@ -434,7 +440,7 @@
         await refreshFn();
       } catch (e) {
         toast(`Promotion failed: ${e.message}`);
-        promoteBtn.disabled = false;
+        renderComparison();
       }
     });
 

@@ -275,10 +275,14 @@ class PromotionGate:
                 "reason": f"Candidate '{candidate_id}' has status '{entry.get('status')}', not PENDING_APPROVAL.",
             }
         model_path = entry.get("model_path")
-        if model_path and not os.path.exists(model_path):
+        if not model_path or not os.path.isfile(model_path):
+            reason = (
+                f"Checkpoint for '{candidate_id}' not found on disk at '{model_path}'."
+                if model_path else f"No checkpoint path recorded for '{candidate_id}'."
+            )
             return {
                 "status": "APPROVAL_FAILED",
-                "reason": f"Checkpoint for '{candidate_id}' not found on disk at '{model_path}'.",
+                "reason": reason,
             }
 
         result = self.promote_candidate(
@@ -355,9 +359,19 @@ class PromotionGate:
             "reviewed_at_iso": entry["reviewed_at_iso"],
         }
 
-    def list_candidates(self, limit: int = 100) -> list:
-        """Return staged candidates newest first."""
-        return list(reversed(self._read().get("candidates", [])))[:limit]
+    def list_candidates(self, limit: int = 100) -> list[Dict[str, Any]]:
+        """Return candidates newest first with checkpoint availability and pending gate checks."""
+        candidates = list(reversed(self._read().get("candidates", [])))[:limit]
+        for entry in candidates:
+            path = entry.get("model_path")
+            entry["checkpoint_available"] = bool(path and os.path.isfile(path))
+            pending = entry.get("status") == "PENDING_APPROVAL"
+            if pending:
+                audit = self.evaluate_candidate(entry["model_id"], entry.get("kpis") or {})
+                entry["gate_decision"] = audit["decision"]
+                entry["violations"] = audit["violations"]
+            entry["can_approve"] = pending and entry["checkpoint_available"] and entry["gate_decision"] == "PASS"
+        return candidates
 
     def rollback(self) -> Dict[str, Any]:
         """Rollback production model to the immediately preceding version."""

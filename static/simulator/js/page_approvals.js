@@ -11,16 +11,21 @@
     if (!box || !res) return;
     const b = res.before || {};
     const a = res.after || {};
+    const verified = Boolean(res.from && res.to && b.loaded && a.loaded &&
+      b.model_id === res.from && a.model_id === res.to);
+    const heading = verified ? "Verified production switch" : "Production switch evidence unavailable";
+    const transition = res.to ? ` · ${UI.esc(res.from || "Unknown")} → ${UI.esc(res.to)}` : "";
     const row = (label, fn) => `<tr><td>${label}</td><td class="mono">${fn(b)}</td><td class="mono">${fn(a)}</td></tr>`;
     box.innerHTML = `
       <div class="card" style="border-color:var(--amber); margin-bottom:16px;">
         <div class="card__head">
           <div>
-            <h2 class="card__title">Verified Production Switch: ${UI.esc(res.from || "–")} → ${UI.esc(res.to || "–")}</h2>
-            <p class="card__sub">Action: <strong>${UI.esc(res.action)}</strong> · Approved by <code>${UI.esc(res.approved_by)}</code> · Live memory proof from <code>/serving/fingerprint</code></p>
+            <h2 class="card__title">${heading}${transition}</h2>
+            <p class="card__sub">${UI.esc(res.action || "Release")} · Approved by <code>${UI.esc(res.approved_by || "Unavailable")}</code></p>
           </div>
-          <span class="badge badge--ok">Verified in Memory</span>
+          <span class="badge ${verified ? "badge--ok" : "badge--warn"}">${verified ? "Verified in Memory" : "Verification unavailable"}</span>
         </div>
+        ${verified ? "" : '<p class="card__sub">Complete before and after fingerprints are required to verify the switch.</p>'}
         <div class="table-wrap">
           <table class="data">
             <thead><tr><th>Verification Check</th><th>Before</th><th>After</th></tr></thead>
@@ -89,15 +94,17 @@
                     <td><strong class="mono">${UI.esc(c.model_id)}</strong><div class="card__sub">${UI.esc(actorNote)}</div></td>
                     <td>${UI.esc(c.metadata?.reason || "retrain")}<div class="card__sub">${UI.esc((c.metadata?.drifted_features || []).join(", ") || "–")}</div></td>
                     <td class="mono">cost ${UI.fmt(k.cost_total, 3)} · peak ${UI.fmt(k.daily_peak_average, 3)}<div class="card__sub">disc ${UI.fmt((k.discomfort_cold || 0) + (k.discomfort_hot || 0), 2)} · EV ${UI.fmt(k.unserved_energy, 1)}</div></td>
-                    <td><span class="badge ${c.gate_decision === "PASS" ? "badge--ok" : "badge--bad"}">${UI.esc(c.gate_decision)}</span></td>
+                    <td><span class="badge ${c.gate_decision === "PASS" ? "badge--ok" : "badge--bad"}">${UI.esc(c.gate_decision)}</span>
+                      ${(c.violations || []).map((violation) => `<div class="card__sub">${UI.esc(violation)}</div>`).join("")}</td>
                     <td><span class="badge ${statusBadge}">${UI.esc(c.status)}</span></td>
                     <td>
                       ${
                         c.status === "PENDING_APPROVAL"
                           ? `<div style="display:flex; gap:6px;">
-                              <button class="btn btn--primary btn--sm app-approve-btn" data-id="${UI.esc(c.model_id)}">Approve</button>
+                              <button class="btn btn--primary btn--sm app-approve-btn" data-id="${UI.esc(c.model_id)}" ${c.can_approve ? "" : "disabled"}>Approve</button>
                               <button class="btn btn--danger btn--sm app-reject-btn" data-id="${UI.esc(c.model_id)}">Reject</button>
-                            </div>`
+                            </div>
+                            ${c.checkpoint_available ? "" : '<div class="card__sub">Checkpoint missing on the serving host.</div>'}`
                           : `<span class="card__sub">Reviewed</span>`
                       }
                     </td>
@@ -122,7 +129,9 @@
           try {
             const out = await UI.post("/registry/approve", { candidate_id: cid });
             pendingProof = out;
-            UI.toast(`Promoted ${cid} to Production!`);
+            UI.toast(out.after?.loaded && out.after.model_id === cid
+              ? `Promoted ${cid} to Production`
+              : `Approved ${cid}. Serving confirmation is unavailable.`);
             await UI.refreshTopStatus();
             await UI.navigate("approvals", false);
           } catch (e) {

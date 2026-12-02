@@ -304,6 +304,13 @@ A standalone page (`static/simulator/`) served by the API, separate from the Str
 
 Backend: `src/serving/demo.py` and `/demo/*` routes in `src/serving/demo_routes.py`. Scenario inputs are synthetic; all results come from the environment physics and the loaded model, and demo traffic does not enter the drift-monitor buffer.
 
+Approvals recheck pending candidates against the safety gate. Approval also requires
+the original checkpoint file at the candidate's registered `model_path` on the
+serving host. Evaluation JSON files contain metrics only.
+After approval, the dashboard shows the serving model fingerprints captured before
+and after the reload. The verification badge requires both fingerprints to identify
+the expected models.
+
 ---
 
 ## 7. Research Evaluation & Empirical Hypotheses
