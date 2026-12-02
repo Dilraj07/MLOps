@@ -23,7 +23,13 @@ import numpy as np
 
 from src.assets.schema import AssetDescriptor
 from src.compatibility.checker import CompatibilityChecker
-from src.envs.custom_assets import BatteryStorageEnv, EVChargingEnv
+from src.envs.custom_assets import (
+    BatteryStorageEnv,
+    DeferrableLoadEnv,
+    EVChargingEnv,
+    ThermalStorageEnv,
+    WaterHeaterEnv,
+)
 
 DESCRIPTOR_DIR = "configs/descriptors"
 
@@ -38,6 +44,8 @@ TRAINING_DESCRIPTORS: List[str] = [
 #: Asset families the simulator can replay, mapped to the environment that models them.
 STORAGE_FAMILIES = {"electrical_storage", "supercapacitor_buffer"}
 EV_FAMILIES = {"electric_vehicle_storage"}
+THERMAL_FAMILIES = {"thermal_storage", "cooling_device", "water_heater"}
+DEFERRABLE_FAMILIES = {"deferrable_load", "agricultural_pump", "solar_pv", "pv"}
 
 #: Width of the per-asset state block in the 51-dim serving observation (9 descriptor + 42 state).
 STATE_DIM = 42
@@ -47,7 +55,7 @@ PolicyFn = Callable[[np.ndarray], float]
 
 # ── Scenario days (synthetic, deterministic inputs) ─────────────────────────────
 
-def _tou_price(hour: int, peak: float = 0.28, mid: float = 0.14, off: float = 0.07) -> float:
+def _tou_price(hour: int, peak: float = 0.8, mid: float = 0.2, off: float = 0.10) -> float:
     """Return the time-of-use tariff in $/kWh used by the project environments."""
     if 6 <= hour <= 9 or 17 <= hour <= 21:
         return peak
@@ -81,7 +89,7 @@ def _build_scenarios() -> Dict[str, Dict[str, Any]]:
         "heatwave_peak": {
             "label": "Heatwave evening peak",
             "description": "Air-conditioning pushes the evening load up and the peak tariff rises to $0.40/kWh.",
-            "price": [_tou_price(h, peak=0.40) for h in hours],
+            "price": [_tou_price(h, peak=0.5) for h in hours],
             "load_kw": [
                 round(_env_load(h) + (3.0 * np.sin(np.pi * (h - 13) / 10) if 13 <= h <= 23 else 0.0), 3)
                 for h in hours
@@ -424,6 +432,109 @@ def build_descriptor(descriptor_path: str, overrides: Optional[Dict[str, float]]
     return desc, in_training
 
 
+def replay_thermal(
+    descriptor: AssetDescriptor,
+    scenario_id: str,
+    policy_fn: Optional[PolicyFn],
+) -> Dict[str, Any]:
+    """Replay a 24 h scenario for thermal storage, cooling, or water heater assets."""
+    scenario = SCENARIOS[scenario_id]
+    desc_vec = np.array(descriptor.to_vector(), dtype=np.float32)
+    is_wh = descriptor.family == "water_heater"
+    controllers: Dict[str, Optional[Callable[[int, float, np.ndarray], float]]] = {
+        "no_control": lambda h, p, o: 0.0,
+        "tou_rbc": lambda h, p, o: 0.8 if p <= min(scenario["price"]) + 1e-9 else (-0.8 if (p >= max(scenario["price"]) - 1e-9 and descriptor.reversible) else 0.2),
+    }
+    if policy_fn is not None:
+        controllers["rl_policy"] = lambda h, p, o: policy_fn(np.concatenate([desc_vec, _pad_state(o)]))
+
+    results: Dict[str, Any] = {}
+    for name, ctrl in controllers.items():
+        if is_wh:
+            env = WaterHeaterEnv(tank_volume_liters=max(50.0, descriptor.capacity * 20.0), max_power_kw=descriptor.power_limit, episode_length=24, seed=0)
+        else:
+            env = ThermalStorageEnv(capacity_kwh_th=max(5.0, descriptor.capacity), power_limit_kw=descriptor.power_limit, efficiency=descriptor.efficiency, episode_length=24, seed=0)
+        obs, _ = env.reset(seed=0)
+        rows: List[Dict[str, float]] = []
+        for h in range(24):
+            price = float(scenario["price"][h])
+            act = float(ctrl(h, price, obs))
+            bounded = float(np.clip(act, descriptor.action_min, descriptor.action_max))
+            obs, _, _, _, info = env.step(np.array([bounded], dtype=np.float32))
+            grid_kw = float(info.get("chiller_kw", info.get("heating_kw", max(0.0, bounded) * descriptor.power_limit)))
+            rows.append({
+                "hour": h,
+                "price": price,
+                "action": round(bounded, 4),
+                "projected": abs(act - bounded) > 1e-6,
+                "grid_kw": round(grid_kw, 3),
+                "cost_usd": round(max(0.0, grid_kw) * price, 4),
+            })
+        results[name] = {"series": rows, "summary": _summarise(rows)}
+
+    base = results["no_control"]["summary"]
+    for res in results.values():
+        s = res["summary"]
+        s["cost_ratio"] = round(s["total_cost_usd"] / base["total_cost_usd"], 4) if base["total_cost_usd"] else 1.0
+        s["peak_ratio"] = round(s["peak_grid_kw"] / base["peak_grid_kw"], 4) if base["peak_grid_kw"] else 1.0
+
+    return {"scenario": {"id": scenario_id, **scenario, "synthetic": True}, "asset": descriptor.to_dict(), "controllers": results}
+
+
+def replay_deferrable_or_pv(
+    descriptor: AssetDescriptor,
+    scenario_id: str,
+    policy_fn: Optional[PolicyFn],
+) -> Dict[str, Any]:
+    """Replay a 24 h scenario for deferrable/agricultural pumps or PV assets."""
+    scenario = SCENARIOS[scenario_id]
+    desc_vec = np.array(descriptor.to_vector(), dtype=np.float32)
+    is_pv = descriptor.family in {"solar_pv", "pv"}
+    controllers: Dict[str, Optional[Callable[[int, float, np.ndarray], float]]] = {
+        "no_control": lambda h, p, o: 0.0 if is_pv else 1.0,
+        "tou_rbc": lambda h, p, o: 0.0 if is_pv else (1.0 if p <= 0.14 else 0.0),
+    }
+    if policy_fn is not None:
+        controllers["rl_policy"] = lambda h, p, o: policy_fn(np.concatenate([desc_vec, _pad_state(o)]))
+
+    results: Dict[str, Any] = {}
+    for name, ctrl in controllers.items():
+        env = DeferrableLoadEnv(power_kw=descriptor.power_limit, episode_length=24, seed=0)
+        obs, _ = env.reset(seed=0)
+        rows: List[Dict[str, float]] = []
+        for h in range(24):
+            price = float(scenario["price"][h])
+            if is_pv:
+                pv_gen = _solar_kw(h, descriptor.power_limit)
+                act = float(ctrl(h, price, obs))
+                curtail = 0.0 if name == "no_control" else max(0.0, min(1.0, abs(act))) * 0.15
+                grid_kw = max(0.0, float(scenario["load_kw"][h]) - pv_gen * (1.0 - curtail))
+                projected = curtail > 0.0
+            else:
+                act = float(ctrl(h, price, obs))
+                bounded = float(np.clip(act, max(0.0, descriptor.action_min), descriptor.action_max))
+                obs, _, _, _, _ = env.step(np.array([bounded], dtype=np.float32))
+                grid_kw = bounded * descriptor.power_limit
+                projected = abs(act - bounded) > 1e-6
+            rows.append({
+                "hour": h,
+                "price": price,
+                "action": round(act, 4),
+                "projected": projected,
+                "grid_kw": round(grid_kw, 3),
+                "cost_usd": round(max(0.0, grid_kw) * price, 4),
+            })
+        results[name] = {"series": rows, "summary": _summarise(rows)}
+
+    base = results["no_control"]["summary"]
+    for res in results.values():
+        s = res["summary"]
+        s["cost_ratio"] = round(s["total_cost_usd"] / base["total_cost_usd"], 4) if base["total_cost_usd"] else 1.0
+        s["peak_ratio"] = round(s["peak_grid_kw"] / base["peak_grid_kw"], 4) if base["peak_grid_kw"] else 1.0
+
+    return {"scenario": {"id": scenario_id, **scenario, "synthetic": True}, "asset": descriptor.to_dict(), "controllers": results}
+
+
 def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Optional[PolicyFn],
                   scenario_id: str = "training_day") -> Dict[str, Any]:
     """Compatibility assessment plus a zero-shot replay (no fine-tuning) for one asset.
@@ -452,6 +563,10 @@ def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Opt
         kind, replay = "storage", replay_storage(descriptor, scenario_id, policy_fn)
     elif descriptor.family in EV_FAMILIES:
         kind, replay = "ev", replay_ev(descriptor, policy_fn)
+    elif descriptor.family in THERMAL_FAMILIES:
+        kind, replay = "storage", replay_thermal(descriptor, scenario_id, policy_fn)
+    elif descriptor.family in DEFERRABLE_FAMILIES:
+        kind, replay = "storage", replay_deferrable_or_pv(descriptor, scenario_id, policy_fn)
     else:
         kind, replay = "none", None
     return {

@@ -459,6 +459,9 @@ def asset_catalogue() -> Dict[str, Any]:
             "action_range": [desc.action_min, desc.action_max],
             "reversible": desc.reversible,
             "response_time": desc.response_time,
+            "service_requirement": desc.service_requirement,
+            "deadline": desc.deadline,
+            "descriptor_vector": desc.to_vector(),
             "in_training_set": _descriptor_in_training(entry["descriptor_path"]),
             "notes": desc.notes,
         })

@@ -322,11 +322,19 @@
         };
       }
       const base = agg.no_control;
-      let tbl = `<tr><th>Controller</th><th class="num">Cost</th><th class="num">vs Ref</th><th class="num">Peak kW</th><th class="num">Projected</th></tr>`;
+      let tbl = `<tr><th>Controller</th><th class="num">Cost</th><th class="num">vs Ref</th><th class="num">Peak kW</th><th class="num">Peak Gate</th></tr>`;
       for (const [c, a] of Object.entries(agg)) {
         const r = showUpto >= 0 && base.cost ? a.cost / base.cost : null;
         const cls = r === null || Math.abs(r - 1) < 1e-6 ? "" : r < 1 ? "good" : "bad";
-        tbl += `<tr><td>${CTRL[c].label}</td><td class="num">$${UI.fmt(a.cost, 2)}</td><td class="num ${cls}">${r === null ? "–" : UI.pct(r)}</td><td class="num">${UI.fmt(a.peak, 2)}</td><td class="num">${showUpto < 0 ? "–" : a.proj}</td></tr>`;
+        const pr = showUpto >= 0 && base.peak > 0 ? a.peak / base.peak : null;
+        const gateCell = c === "no_control"
+          ? `<td class="num">baseline</td>`
+          : pr === null
+            ? `<td class="num">–</td>`
+            : pr <= 1.05
+              ? `<td class="num good">PASS (${pr.toFixed(2)}×)</td>`
+              : `<td class="num bad">FAIL (${pr.toFixed(2)}×)</td>`;
+        tbl += `<tr><td>${CTRL[c].label}</td><td class="num">$${UI.fmt(a.cost, 2)}</td><td class="num ${cls}">${r === null ? "–" : UI.pct(r)}</td><td class="num">${UI.fmt(a.peak, 2)}</td>${gateCell}</tr>`;
       }
       UI.$("u-score-tbl").innerHTML = tbl;
     };
@@ -338,7 +346,9 @@
       const scenario_id = UI.$("u-scen").value;
       const initial_soc = Number(UI.$("u-soc").value) / 100;
       const sc = replayState.scenarios.find((s) => s.id === scenario_id);
-      UI.$("u-scen-desc").textContent = sc ? `${sc.description} (Synthetic deterministic day)` : "";
+      UI.$("u-scen-desc").textContent = sc
+        ? `Asset: Residential Battery Storage (10 kWh / 5 kW) · ${sc.description} (Synthetic deterministic day)`
+        : "Asset: Residential Battery Storage (10 kWh / 5 kW)";
       try {
         replayState.data = await UI.post("/demo/replay", { scenario_id, initial_soc });
         replayState.hour = 23;
@@ -388,17 +398,23 @@
     });
 
     // ── Tab 2: Plug & Play Transfer Logic ──────────────────────────────
-    const buildDescVec = (a, capOverride = null, powOverride = null) => [
-      Number(capOverride ?? a.capacity ?? 10),
-      Number(powOverride ?? a.power_limit ?? 5),
-      Number(a.efficiency || 0.92),
-      Number((a.action_range && a.action_range[0]) ?? -1),
-      Number((a.action_range && a.action_range[1]) ?? 1),
-      0.0,
-      a.reversible ? 1.0 : 0.0,
-      1.0,
-      0.0,
-    ];
+    const buildDescVec = (a, capOverride = null, powOverride = null) => {
+      if (Array.isArray(a.descriptor_vector) && a.descriptor_vector.length === 9 && capOverride === null && powOverride === null) {
+        return a.descriptor_vector.map(Number);
+      }
+      const rtMap = { fast: 0.0, medium: 0.5, slow: 1.0 };
+      return [
+        Number(capOverride ?? a.capacity ?? 10),
+        Number(powOverride ?? a.power_limit ?? 5),
+        Number(a.efficiency ?? 0.92),
+        Number((a.action_range && a.action_range[0]) ?? -1),
+        Number((a.action_range && a.action_range[1]) ?? 1),
+        a.service_requirement != null ? Number(a.service_requirement) : 0.0,
+        a.deadline != null ? Number(a.deadline) : -1.0,
+        rtMap[a.response_time] ?? 0.0,
+        a.reversible ? 1.0 : 0.0,
+      ];
+    };
 
     const loadPlugPlayAssets = async () => {
       try {
@@ -410,6 +426,18 @@
           seenPaths.add(a.descriptor_path);
           list.push(a);
         }
+        const preferredOrder = [
+          "configs/descriptors/residential_battery_10kwh.yaml",
+          "configs/descriptors/fleet_ev_charger_7kw.yaml",
+          "configs/descriptors/unseen_supercapacitor_buffer.yaml",
+          "configs/descriptors/agricultural_irrigation_pump_15kw.yaml",
+        ];
+        list.sort((a, b) => {
+          const ia = preferredOrder.indexOf(a.descriptor_path);
+          const ib = preferredOrder.indexOf(b.descriptor_path);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+        pnpState.allAssets = list;
         pnpState.assets = list.slice(0, 6);
         pnpState.plugged = new Set(pnpState.assets.map((_, i) => i));
         const unseenIdx = pnpState.assets.findIndex((a) => !a.in_training_set);
@@ -473,10 +501,16 @@
         });
         UI.legend(leg, ctrls.map((k) => ({ label: CTRL[k].label, color: CTRL[k].color, dash: CTRL[k].dash })));
         tbl.innerHTML =
-          `<tr><th>Controller</th><th class="num">Cost Ratio</th><th class="num">Peak Ratio</th><th class="num">Projected</th></tr>` +
+          `<tr><th>Controller</th><th class="num">Cost Ratio</th><th class="num">Peak Ratio</th><th class="num">Peak Gate</th></tr>` +
           ctrls.map((k) => {
             const s = r.controllers[k].summary;
-            return `<tr><td>${CTRL[k].label}</td><td class="num">${UI.fmt(s.cost_ratio, 3)}</td><td class="num">${UI.fmt(s.peak_ratio, 3)}</td><td class="num">${s.projected_steps}</td></tr>`;
+            const pr = Number(s.peak_ratio);
+            const gateCell = k === "no_control"
+              ? `<td class="num">baseline</td>`
+              : pr <= 1.05
+                ? `<td class="num good">PASS</td>`
+                : `<td class="num bad">FAIL</td>`;
+            return `<tr><td>${CTRL[k].label}</td><td class="num">${UI.fmt(s.cost_ratio, 3)}</td><td class="num">${UI.fmt(s.peak_ratio, 3)}</td>${gateCell}</tr>`;
           }).join("");
       } else {
         titleEl.textContent = "Compatibility Assessment";
@@ -512,23 +546,31 @@
       const tr = pnpState.transfer || {};
 
       const displayDevs = list.slice(0, 4);
+      const customIdx = isCustom ? displayDevs.findIndex((d) => d.descriptor_path === custom.descriptor_path) : -1;
       const xPositions = [130, 375, 620, 865];
 
       const wireCls = (idx) => {
         if (!pnpState.policyEnabled || !pnpState.plugged.has(idx)) return "pnp-wire pnp-wire--unplugged";
-        if (!isCustom && idx === pnpState.activeIdx && res.was_projected) return "pnp-wire pnp-wire--projected";
-        if (!isCustom && idx === pnpState.activeIdx && isDischarging) return "pnp-wire pnp-wire--reverse";
+        const isTarget = isCustom ? (idx === customIdx) : (idx === pnpState.activeIdx);
+        if (isTarget && res.was_projected) return "pnp-wire pnp-wire--projected";
+        if (isTarget && isDischarging) return "pnp-wire pnp-wire--reverse";
         return "pnp-wire pnp-wire--active";
       };
 
       const devNodes = displayDevs.map((d, i) => {
         const x = xPositions[i];
         const plugged = pnpState.policyEnabled && pnpState.plugged.has(i);
-        const isSel = !isCustom && i === pnpState.activeIdx;
+        const isSel = isCustom ? (i === customIdx) : (i === pnpState.activeIdx);
         const unseen = !d.in_training_set;
         const stroke = isSel ? (isOptimized ? "#f2a93b" : "#94a3b8") : unseen ? "#60a5fa" : plugged ? "#34d399" : "rgba(238,242,240,0.22)";
         const fill = isSel ? (isOptimized ? "rgba(242,169,59,0.18)" : "rgba(148,163,184,0.14)") : unseen ? "rgba(96,165,250,0.10)" : plugged ? "rgba(16,185,129,0.12)" : "rgba(255,255,255,0.04)";
-        const kw = isSel ? (isOptimized ? `${(actVal * Number(d.power_limit || 5)).toFixed(2)} kW` : "Usual (0.00 kW)") : plugged ? "Plugged" : "Unplugged";
+        const nodePower = Number((isCustom && isSel ? custom.power_limit : d.power_limit) || 5);
+        const rawKw = actVal * nodePower;
+        const kw = isSel
+          ? (isOptimized
+              ? (rawKw < -0.05 ? `Discharge ${Math.abs(rawKw).toFixed(2)} kW` : rawKw > 0.05 ? `Charge +${rawKw.toFixed(2)} kW` : "Idle 0.00 kW")
+              : "Usual (0.00 kW)")
+          : plugged ? "Plugged" : "Unplugged";
         const rawLabel = String(d.label || d.asset_id || "");
         const shortLabel = rawLabel.length > 22 ? `${rawLabel.slice(0, 21)}…` : rawLabel;
         return `
@@ -539,8 +581,8 @@
             <rect x="${x - 86}" y="227" width="${unseen ? 94 : 68}" height="17" rx="8.5" fill="${unseen ? "rgba(96,165,250,0.24)" : "rgba(52,211,153,0.22)"}" />
             <text x="${x - 78}" y="239" fill="${unseen ? "#93c5fd" : "#a7f3d0"}" font-size="9.5" font-weight="700" font-family="var(--mono)">${unseen ? "UNSEEN TARGET" : "SEEN TRAIN"}</text>
             <text x="${x - 86}" y="261" fill="#eef2f0" font-size="12" font-weight="600" font-family="var(--sans)">${UI.esc(shortLabel)}</text>
-            <text x="${x - 86}" y="278" fill="rgba(238,242,240,0.72)" font-size="10.5" font-family="var(--mono)">${UI.esc(d.family)} · ${d.power_limit} kW</text>
-            <text x="${x - 86}" y="295" fill="${isSel ? "#f2a93b" : "#a7f3d0"}" font-size="11" font-weight="600" font-family="var(--mono)">${isSel ? `Zero-Shot: ${kw}` : kw}</text>
+            <text x="${x - 86}" y="278" fill="rgba(238,242,240,0.72)" font-size="10.5" font-family="var(--mono)">${UI.esc(d.family)} · ${nodePower} kW</text>
+            <text x="${x - 86}" y="295" fill="${isSel ? "#f2a93b" : "#a7f3d0"}" font-size="11" font-weight="600" font-family="var(--mono)">${kw}</text>
           </g>`;
       }).join("");
 
@@ -548,7 +590,12 @@
       const verdictTxt = compat.verdict_label || compat.verdict || "Checking…";
       const nearestRaw = String(compat.nearest_train_asset || "–");
       const nearestShort = nearestRaw.length > 18 ? `${nearestRaw.slice(0, 17)}…` : nearestRaw;
-      const modeTag = isCustom ? "Custom Variant (0-Shot)" : (activeDev.in_training_set ? "Seen Asset" : "Zero-Shot Transfer");
+      const effPow = Number((isCustom ? custom.power_limit : activeDev.power_limit) || 5);
+      const effKw = actVal * effPow;
+      const effKwTxt = isOptimized
+        ? (effKw < -0.05 ? `-${Math.abs(effKw).toFixed(2)} kW` : effKw > 0.05 ? `+${effKw.toFixed(2)} kW` : "0.00 kW")
+        : "0.00 kW";
+      const modeTag = isCustom ? `Custom ${custom.capacity}kWh/${custom.power_limit}kW` : (activeDev.in_training_set ? "Seen Asset" : "Zero-Shot Transfer");
 
       canvas.innerHTML = `
         <svg class="pnp-svg" viewBox="0 0 1000 320" role="img" aria-label="Animated transfer learning plug and play policy">
@@ -562,7 +609,7 @@
           <rect x="332" y="18" width="336" height="112" rx="13" fill="#0f2922" stroke="#34d399" stroke-width="1.5" />
           <text x="500" y="41" text-anchor="middle" fill="#a7f3d0" font-size="10" font-weight="600" font-family="var(--mono)">2 · GENERALIST TRANSFER POLICY</text>
           <text x="500" y="65" text-anchor="middle" fill="#ffffff" font-size="15.5" font-weight="700" font-family="var(--serif)">${UI.esc(pnpState.modelId)} (${pnpState.obsDim}-dim)</text>
-          <text x="500" y="87" text-anchor="middle" fill="#f2a93b" font-size="11" font-family="var(--mono)">${modeTag} · raw ${rawVal.toFixed(3)} → ${actVal.toFixed(3)}</text>
+          <text x="500" y="87" text-anchor="middle" fill="#f2a93b" font-size="11" font-family="var(--mono)">${UI.esc(modeTag)} · ${effKwTxt} (act ${actVal.toFixed(2)})</text>
           <text x="500" y="110" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-family="var(--mono)">5-Dim Compat: ${compatPct} · ${UI.esc(verdictTxt)}</text>
 
           <path class="pnp-wire ${res.was_projected ? "pnp-wire--projected" : "pnp-wire--active"}" d="M 668 63 H 764" />
@@ -681,12 +728,19 @@
       if (!activeDev) return;
 
       const custom = pnpState.customVariant;
-      const targetPath = custom ? custom.descriptor_path : activeDev.descriptor_path;
+      const baseDev = custom
+        ? ((pnpState.allAssets || pnpState.assets).find((a) => a.descriptor_path === custom.descriptor_path) || activeDev)
+        : activeDev;
+      if (custom) {
+        const matchIdx = pnpState.assets.slice(0, 4).findIndex((a) => a.descriptor_path === custom.descriptor_path);
+        if (matchIdx >= 0) pnpState.activeIdx = matchIdx;
+      }
+      const targetPath = custom ? custom.descriptor_path : baseDev.descriptor_path;
       const overrides = custom ? { capacity: custom.capacity, power_limit: custom.power_limit } : null;
       const isOptimized = pnpState.policyEnabled && (Boolean(custom) || pnpState.plugged.has(pnpState.activeIdx));
       const descVec = custom
-        ? buildDescVec(activeDev, custom.capacity, custom.power_limit)
-        : buildDescVec(activeDev);
+        ? buildDescVec(baseDev, custom.capacity, custom.power_limit)
+        : buildDescVec(baseDev);
 
       try {
         if (!pnpState.tick) {
@@ -697,11 +751,14 @@
         }
         pnpState.tick += 1;
         const obsLen = Math.max(1, pnpState.obsDim - descVec.length);
-        const observation = Array.from({ length: obsLen }, (_, i) => {
-          if (i === 0) return Number(pnpState.soc.toFixed(3));
-          if (i === 1) return Number(pnpState.price.toFixed(3));
-          return Number((0.15 * Math.sin((pnpState.tick + i) * 0.4)).toFixed(4));
-        });
+        const simHour = (18 + pnpState.tick) % 24;
+        const observation = new Array(obsLen).fill(0);
+        observation[0] = Number(pnpState.soc.toFixed(3));
+        observation[1] = Number(pnpState.price.toFixed(3));
+        observation[2] = Number((2.5 + 1.5 * Math.sin((Math.PI * simHour) / 12)).toFixed(3));
+        observation[3] = Number(Math.sin((2 * Math.PI * simHour) / 24).toFixed(4));
+        observation[4] = Number(Math.cos((2 * Math.PI * simHour) / 24).toFixed(4));
+        observation[5] = 1.0;
 
         const [transferRes, predRes] = await Promise.all([
           UI.post("/demo/transfer", {
@@ -713,7 +770,7 @@
             ? UI.post("/predict", {
                 observation,
                 asset_descriptor: descVec,
-                asset_family: activeDev.family,
+                asset_family: baseDev.family,
                 soc: pnpState.soc,
               })
             : Promise.resolve({
@@ -731,8 +788,8 @@
 
         const pill = UI.$("pnp-telemetry-pill");
         if (pill) {
-          const targetLabel = custom ? `${custom.capacity} kWh / ${custom.power_limit} kW Variant` : activeDev.label;
-          const tag = isOptimized ? (custom || !activeDev.in_training_set ? "Unseen Zero-Shot" : "Seen Asset") : "Usual Baseline";
+          const targetLabel = custom ? `${baseDev.label} (${custom.capacity} kWh / ${custom.power_limit} kW)` : activeDev.label;
+          const tag = isOptimized ? (custom || !baseDev.in_training_set ? "Unseen Zero-Shot" : "Seen Asset") : "Usual Baseline";
           pill.textContent = `${tag}: ${targetLabel}${isOptimized ? ` · ${predRes.latency_ms} ms` : ""}`;
         }
       } catch (e) {
