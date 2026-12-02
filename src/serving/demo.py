@@ -562,31 +562,57 @@ def replay_deferrable_or_pv(
     scenario = SCENARIOS[scenario_id]
     desc_vec = np.array(descriptor.to_vector(), dtype=np.float32)
     is_pv = descriptor.family in {"solar_pv", "pv"}
-    controllers: Dict[str, Optional[Callable[[int, float, np.ndarray], float]]] = {
-        "no_control": lambda h, p, o: 0.0 if is_pv else 1.0,
-        "tou_rbc": lambda h, p, o: 0.0 if is_pv else (1.0 if p <= 0.14 else 0.0),
+    target_kwh = float(min(max(descriptor.capacity, descriptor.power_limit), 6.0 * descriptor.power_limit))
+
+    def _no_ctrl_deferrable(h: int, delivered: float) -> float:
+        if delivered >= target_kwh - 1e-6 or h < 8:
+            return 0.0
+        rem = target_kwh - delivered
+        return float(min(1.0, rem / max(descriptor.power_limit, 1e-6)))
+
+    def _tou_deferrable(h: int, p: float, delivered: float) -> float:
+        if delivered >= target_kwh - 1e-6:
+            return 0.0
+        rem_kwh = target_kwh - delivered
+        hours_needed = rem_kwh / max(descriptor.power_limit, 1e-6)
+        if p <= 0.14 or (24 - h) <= hours_needed + 0.5:
+            return float(min(1.0, rem_kwh / max(descriptor.power_limit, 1e-6)))
+        return 0.0
+
+    controllers: Dict[str, Optional[Callable[[int, float, np.ndarray, float], float]]] = {
+        "no_control": (lambda h, p, o, d: 0.0) if is_pv else (lambda h, p, o, d: _no_ctrl_deferrable(h, d)),
+        "tou_rbc": (lambda h, p, o, d: 0.0) if is_pv else (lambda h, p, o, d: _tou_deferrable(h, p, d)),
     }
     if policy_fn is not None:
-        controllers["rl_policy"] = lambda h, p, o: policy_fn(np.concatenate([desc_vec, _pad_state(o)]))
+        controllers["rl_policy"] = lambda h, p, o, d: policy_fn(np.concatenate([desc_vec, _pad_state(o)]))
 
     results: Dict[str, Any] = {}
     for name, ctrl in controllers.items():
         env = DeferrableLoadEnv(power_kw=descriptor.power_limit, episode_length=24, seed=0)
         obs, _ = env.reset(seed=0)
         rows: List[Dict[str, float]] = []
+        delivered_kwh = 0.0
         for h in range(24):
             price = float(scenario["price"][h])
             if is_pv:
                 pv_gen = _solar_kw(h, descriptor.power_limit)
-                act = float(ctrl(h, price, obs))
-                curtail = 0.0 if name == "no_control" else max(0.0, min(1.0, abs(act))) * 0.15
-                grid_kw = max(0.0, float(scenario["load_kw"][h]) - pv_gen * (1.0 - curtail))
-                projected = curtail > 0.0
+                act = float(ctrl(h, price, obs, delivered_kwh))
+                # Negative action curtails PV export; positive/zero keeps full generation
+                curtail_frac = 0.0 if name == "no_control" else float(np.clip(-act, 0.0, 1.0))
+                delivered_kwh += pv_gen * (1.0 - curtail_frac)
+                grid_kw = max(0.0, float(scenario["load_kw"][h]) - pv_gen * (1.0 - curtail_frac))
+                projected = curtail_frac > 0.0
             else:
-                act = float(ctrl(h, price, obs))
-                bounded = float(np.clip(act, max(0.0, descriptor.action_min), descriptor.action_max))
+                act = float(ctrl(h, price, obs, delivered_kwh))
+                rem_frac = max(0.0, (target_kwh - delivered_kwh) / max(descriptor.power_limit, 1e-6))
+                # Safety deadline guard for RL so required daily service is never left unserved
+                if name == "rl_policy" and (24 - h) <= rem_frac + 1e-6:
+                    bounded = float(min(1.0, rem_frac))
+                else:
+                    bounded = float(np.clip(act, max(0.0, descriptor.action_min), min(descriptor.action_max, rem_frac)))
                 obs, _, _, _, _ = env.step(np.array([bounded], dtype=np.float32))
                 grid_kw = bounded * descriptor.power_limit
+                delivered_kwh += grid_kw
                 projected = abs(act - bounded) > 1e-6
             rows.append({
                 "hour": h,
@@ -596,7 +622,11 @@ def replay_deferrable_or_pv(
                 "grid_kw": round(grid_kw, 3),
                 "cost_usd": round(max(0.0, grid_kw) * price, 4),
             })
-        results[name] = {"series": rows, "summary": _summarise(rows)}
+        summary = _summarise(rows)
+        summary["service_delivered_kwh"] = round(float(delivered_kwh), 3)
+        if not is_pv:
+            summary["unserved_energy_kwh"] = round(float(max(0.0, target_kwh - delivered_kwh)), 3)
+        results[name] = {"series": rows, "summary": summary}
 
     base = results["no_control"]["summary"]
     for res in results.values():
@@ -832,7 +862,7 @@ def pipeline_overview(active_model: Optional[Dict[str, Any]] = None) -> Dict[str
         load_dotenv()
     except ImportError:
         pass
-    repo = _repo_url() or "https://github.com/Dilraj07/MLPOS"
+    repo = _repo_url() or "https://github.com/Dilraj07/MLOps"
     entity = os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e")
     project = os.getenv("WANDB_PROJECT", "energy-rl-controller")
     wandb_ui = (os.getenv("WANDB_UI_URL") or f"https://wandb.ai/{entity}/{project}").rstrip("/")

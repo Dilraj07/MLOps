@@ -742,21 +742,6 @@
     { name: "Grafana", url: localServiceUrl(3000, "/api/health"), href: localServiceUrl(3000, "/d/energy-rl-controller") },
   ];
 
-  async function probeService(s) {
-    if (!s.same && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
-      return false;
-    }
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 2200);
-      const r = await fetch(s.url, { mode: s.same ? "same-origin" : "no-cors", signal: ctrl.signal, cache: "no-store" });
-      clearTimeout(t);
-      return s.same ? r.ok : true;
-    } catch {
-      return false;
-    }
-  }
-
   let lastServicesSig = "";
 
   async function refreshTopStatus() {
@@ -789,7 +774,7 @@
       const svcStatus = await api("/ops/services");
       states = SERVICES.map((s) => Boolean(svcStatus[s.name]));
     } catch {
-      states = SERVICES.map((s) => (s.same ? false : false));
+      states = SERVICES.map(() => false);
     }
     SERVICES.forEach((s, i) => state.services.set(s.name, states[i]));
     const sig = states.map((v) => (v ? "1" : "0")).join("");

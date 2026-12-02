@@ -77,13 +77,16 @@ def compute_psi(reference: np.ndarray, current: np.ndarray, num_buckets: int = 1
     if len(ref) < 10 or len(curr) < 10:
         return 0.0
     percentiles = np.linspace(0, 100, num_buckets + 1)
-    bins = np.percentile(ref, percentiles)
+    bins = np.unique(np.percentile(ref, percentiles))
+    if len(bins) < 2:
+        return 0.0
     bins[0] -= 1e-5
     bins[-1] += 1e-5
     ref_counts, _ = np.histogram(ref, bins=bins)
     curr_counts, _ = np.histogram(curr, bins=bins)
-    ref_pct = (ref_counts + 1e-4) / (len(ref) + 1e-4 * num_buckets)
-    curr_pct = (curr_counts + 1e-4) / (len(curr) + 1e-4 * num_buckets)
+    n_bins = len(bins) - 1
+    ref_pct = (ref_counts + 1e-4) / (len(ref) + 1e-4 * n_bins)
+    curr_pct = (curr_counts + 1e-4) / (len(curr) + 1e-4 * n_bins)
     psi_val = np.sum((curr_pct - ref_pct) * np.log(curr_pct / ref_pct))
     return float(np.clip(psi_val, 0.0, 10.0))
 

@@ -88,7 +88,7 @@ def _iso_mtime(path: str) -> Optional[str]:
         return None
     import datetime
     ts = os.path.getmtime(path)
-    return datetime.datetime.utcfromtimestamp(ts).replace(microsecond=0).isoformat() + "Z"
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _to_float(val: Any) -> Optional[float]:

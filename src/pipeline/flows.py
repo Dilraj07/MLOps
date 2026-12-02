@@ -276,6 +276,17 @@ def onboard_new_asset(
                 print(f"Optimized descriptor: power_limit={active_descriptor.power_limit}kW, capacity={active_descriptor.capacity}")
 
         # 8. Few-shot fine-tuning (using active/optimized descriptor)
+        if diagnosis.retrain_budget <= 0:
+            print(f"Skipping few-shot fine-tuning (budget=0 for {diagnosis.primary_failure.value}); returning diagnosis.")
+            tracker.publish_prefect_artifacts(final_status="COMPLETED")
+            return {
+                "status": "requires_adapter_or_manual_review",
+                "diagnosis": diagnosis,
+                "kpis": zero_shot_kpis,
+                "active_descriptor": active_descriptor.to_dict(),
+                "wandb_run_id": tracker.wandb_run_id,
+            }
+
         print(f"Applying fix: few-shot with {diagnosis.retrain_budget} steps")
         finetuned = tracker.run_stage(
             "few_shot_model_adaptation",
@@ -346,9 +357,11 @@ def train_generalist_flow(params_path: str = "params.yaml",
 
     scenarios = config.get("scenarios", {})
     pairs = []
-    for sc_name, sc_cfg in scenarios.items():
-        if descriptors:
-            pairs.append((sc_name, sc_cfg, descriptors[0]))
+    if scenarios and descriptors:
+        sc_items = list(scenarios.items())
+        for idx, desc in enumerate(descriptors):
+            sc_name, sc_cfg = sc_items[idx % len(sc_items)]
+            pairs.append((sc_name, sc_cfg, desc))
 
     gen_config = {**config.get("sac", {}), **config.get("generalist", {})}
     trainer = GeneralistTrainer(gen_config)

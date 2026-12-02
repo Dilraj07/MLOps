@@ -62,10 +62,12 @@
   }
 
   function dimBars(scores, factors) {
+    const alias = { observation: "observation_space", dynamics: "asset_dynamics", timescale: "response_timescale" };
     return Object.entries(scores || {}).map(([k, v]) => {
       const pctv = Math.round(v * 100);
       const color = v >= 0.8 ? "var(--good)" : v >= 0.5 ? "var(--amber-ink)" : "var(--bad)";
-      const factor = factors && factors[k] ? `<div style="font-size:0.72rem; color:var(--ink-mute); margin-top:2px;">${esc(factors[k])}</div>` : "";
+      const factorText = factors && (factors[k] || factors[alias[k]]);
+      const factor = factorText ? `<div style="font-size:0.72rem; color:var(--ink-mute); margin-top:2px;">${esc(factorText)}</div>` : "";
       return `<div style="margin-bottom:10px;">
         <div style="display:flex; justify-content:space-between; font-size:0.78rem; margin-bottom:3px;">
           <span>${esc(DIM_LABEL[k] || k)}</span><span style="font-family:var(--mono); color:${color};">${fmt(v, 2)}</span>

@@ -100,10 +100,11 @@ def audit_telemetry_drift(window_size: int = 100) -> Dict[str, Any]:
             for line in reversed(lines[-200:]):
                 try:
                     obj = json.loads(line)
-                    # Look for sensor telemetry payloads
+                    # logger.py flattens extra_data into top-level JSON; support both layouts
                     extra = obj.get("extra_data", {})
-                    if "temperature" in extra:
-                        curr_temps.append(float(extra["temperature"]))
+                    temp_val = obj.get("temperature", extra.get("temperature") if isinstance(extra, dict) else None)
+                    if temp_val is not None:
+                        curr_temps.append(float(temp_val))
                 except Exception:
                     continue
         except Exception as e:

@@ -39,11 +39,13 @@ class MultiAssetEnv(gym.Env):
 
         self._obs_dim = max(len(x) for x in obs_lows)
         self._act_dim = max(len(x) for x in act_lows)
-        unified_obs_low = np.full(self._obs_dim, -np.inf, dtype=np.float32)
-        unified_obs_high = np.full(self._obs_dim, np.inf, dtype=np.float32)
+        unified_obs_low = np.full(self._obs_dim, np.inf, dtype=np.float32)
+        unified_obs_high = np.full(self._obs_dim, -np.inf, dtype=np.float32)
         for lo, hi in zip(obs_lows, obs_highs):
-            unified_obs_low[:len(lo)] = np.minimum(unified_obs_low[:len(lo)], lo) if np.isfinite(lo).all() else -np.inf
-            unified_obs_high[:len(hi)] = np.maximum(unified_obs_high[:len(hi)], hi) if np.isfinite(hi).all() else np.inf
+            unified_obs_low[:len(lo)] = np.minimum(unified_obs_low[:len(lo)], lo)
+            unified_obs_high[:len(hi)] = np.maximum(unified_obs_high[:len(hi)], hi)
+        unified_obs_low = np.where(np.isinf(unified_obs_low) & (unified_obs_low > 0), -np.inf, unified_obs_low)
+        unified_obs_high = np.where(np.isinf(unified_obs_high) & (unified_obs_high < 0), np.inf, unified_obs_high)
 
         act_low = np.min([np.pad(a, (0, self._act_dim - len(a))) for a in act_lows], axis=0).astype(np.float32)
         act_high = np.max([np.pad(a, (0, self._act_dim - len(a))) for a in act_highs], axis=0).astype(np.float32)

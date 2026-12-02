@@ -8,7 +8,7 @@ production inference metrics.
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.serving import demo
 from src.serving.audit_store import audit_store
@@ -24,6 +24,7 @@ class ReplayRequest(BaseModel):
 
 class TransferDemoRequest(BaseModel):
     """Zero-shot asset swap request; overrides create an unseen variant of a descriptor."""
+    model_config = ConfigDict(protected_namespaces=())
     descriptor_path: str
     overrides: Optional[Dict[str, float]] = None
     scenario_id: str = "training_day"
@@ -63,6 +64,19 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
             import os
             cand_path = os.path.join("models", f"{model_id}.zip")
             if not os.path.exists(cand_path):
+                # Gracefully fall back to the active loaded model when a historical/DVC checkpoint is absent
+                try:
+                    fallback_model = get_model()
+                except Exception:
+                    fallback_model = None
+                if fallback_model is not None and getattr(fallback_model.observation_space, "shape", (0,))[0] == 9 + demo.STATE_DIM:
+                    return demo.make_policy_fn(fallback_model), {
+                        "model_id": info.get("model_id"),
+                        "requested_model_id": model_id,
+                        "model_path": info.get("model_path"),
+                        "available": True,
+                        "warning": f"Checkpoint '{cand_path}' not on disk; using active '{info.get('model_id')}'.",
+                    }
                 return None, {
                     "model_id": model_id,
                     "model_path": cand_path,

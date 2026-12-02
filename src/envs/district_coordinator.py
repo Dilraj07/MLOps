@@ -134,7 +134,7 @@ class DistrictGridCoordinator:
 
         total_coordinated = 0.0
         for b_id, d in building_demands.items():
-            net_inelastic = max(0.0, d["base_kw"] - d["pv_kw"])
+            net_inelastic = d["base_kw"] - d["pv_kw"]
             if is_constrained:
                 if d["requested_asset_kw"] > 0:
                     adjusted_asset = allocated_flexible.get(b_id, 0.0)

@@ -220,7 +220,8 @@
                   ? roleEntries.map(([r, perms]) => `<tr><td><strong>${esc(r)}</strong></td><td class="mono" style="font-size:0.78rem;">${esc(Array.isArray(perms) ? perms.join(", ") : JSON.stringify(perms))}</td></tr>`).join("")
                   : `<tr><td><strong>Viewer</strong></td><td class="mono">use_model, view_observability, view_drift</td></tr>
                      <tr><td><strong>Auditor</strong></td><td class="mono">+ run_drift_lab, view_audit, export_reports</td></tr>
-                     <tr><td><strong>Approver</strong></td><td class="mono">+ approve_models, reject_models, rollback_models, manage_serving</td></tr>`}
+                     <tr><td><strong>Approver</strong></td><td class="mono">+ approve_models, reject_models, rollback_models, manage_serving</td></tr>
+                     <tr><td><strong>Platform Admin</strong></td><td class="mono">Full platform &amp; governance administration</td></tr>`}
               </tbody>
             </table>
           </div>

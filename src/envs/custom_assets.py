@@ -535,14 +535,24 @@ class FleetVPPEnv(gym.Env):
         self._step_count = 0
         self.seed_val = seed
 
+    def _composite_price(self) -> float:
+        for env in self.sub_envs:
+            if hasattr(env, "_get_price"):
+                try:
+                    return float(env._get_price())
+                except Exception:
+                    pass
+        return 0.15
+
     def reset(self, seed=None, options=None):
         self._step_count = 0
+        eff_seed = self.seed_val if seed is None else seed
         obs_list = []
         for i, env in enumerate(self.sub_envs):
-            s = (seed + i) if seed is not None else None
+            s = (eff_seed + i) if eff_seed is not None else None
             o, _ = env.reset(seed=s)
             obs_list.append(o)
-        composite = np.concatenate(obs_list + [np.array([0.0, 0.15], dtype=np.float32)])
+        composite = np.concatenate(obs_list + [np.array([0.0, self._composite_price()], dtype=np.float32)])
         return composite, {}
 
     def step(self, action):
@@ -583,7 +593,7 @@ class FleetVPPEnv(gym.Env):
 
         self._step_count += 1
         terminated = self._step_count >= self.episode_length
-        composite_obs = np.concatenate(obs_list + [np.array([actual_total_kw, 0.15], dtype=np.float32)])
+        composite_obs = np.concatenate(obs_list + [np.array([actual_total_kw, self._composite_price()], dtype=np.float32)])
         all_info["total_fleet_kw"] = actual_total_kw
         all_info["substation_headroom_kw"] = max(0.0, self.max_substation_kw - actual_total_kw)
         all_info["grid_curtailment_active"] = curtailment_ratio < 1.0

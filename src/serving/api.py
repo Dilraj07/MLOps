@@ -320,10 +320,11 @@ def _shadow_policy_fn(obs: np.ndarray) -> List[float]:
 def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_id: Optional[str] = None):
     """Load a trained model for serving, with dynamic resolution fallback and thread-safety."""
     global _loaded_model, _model_algorithm, _active_model_info
+    is_bootstrap = False
     if model_path is None:
         resolved_path, resolved_algo, resolved_id = resolve_active_production_model()
         if resolved_path is None or not os.path.exists(resolved_path):
-            print("[serving] No model checkpoint found on disk. Bootstrapping baseline production policy...")
+            logger.warning("No model checkpoint found on disk; bootstrapping 300-step fallback policy.")
             os.makedirs("models", exist_ok=True)
             from src.training.train_generalist_runner import train_and_save_generalist
             bootstrap_path = "models/generalist_sac.zip"
@@ -331,6 +332,7 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
             resolved_path = bootstrap_path
             resolved_algo = "SAC"
             resolved_id = "generalist_sac"
+            is_bootstrap = True
         model_path = resolved_path
         algorithm = resolved_algo
         model_id = resolved_id
@@ -358,6 +360,7 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
             "description": f"Active production policy ({algorithm}) serving real-time inferences with Box([-1.0, 1.0]) safety projection and fail-closed zero-action fallback safeguards.",
             "action_space": "Continuous Box([-1.0], [1.0])",
             "observation_dim": obs_dim,
+            "is_bootstrap": is_bootstrap,
             "loaded_at": now_ts,
             "loaded_at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts)),
         })
@@ -951,6 +954,8 @@ async def rollback_model_endpoint(user: Optional[AuthUser] = Depends(require_rol
     gate = PromotionGate()
     result = gate.rollback()
     if result.get("status") == "ROLLBACK_SUCCESSFUL":
+        reload_ok = True
+        reload_err = None
         try:
             load_model()
             audit_store.record_audit_event(
@@ -967,18 +972,27 @@ async def rollback_model_endpoint(user: Optional[AuthUser] = Depends(require_rol
                 extra={"extra_data": result},
             )
         except Exception as e:
+            reload_ok = False
+            reload_err = str(e)
             logger.warning(f"Warning loading rolled-back model: {e}")
-        return {
+        resp_body = {
             "status": "ROLLBACK_SUCCESSFUL",
+            "reloaded": reload_ok,
             "active_model": _active_model_info,
             "registry_rollback_result": result,
         }
+        if reload_err:
+            resp_body["reload_warning"] = reload_err
+        return resp_body
     else:
         raise HTTPException(status_code=400, detail=result.get("reason", "Rollback failed"))
 
 
 @app.post("/alerts/drift")
-async def drift_alert_webhook(raw_request: Request):
+async def drift_alert_webhook(
+    raw_request: Request,
+    user: Optional[AuthUser] = Depends(require_role_or_api_key("auditor")),
+):
     """
     Automated feedback loop receiver: handles incoming drift notifications
     from Evidently, continuous traffic monitor, or Prometheus Alertmanager,
@@ -1272,8 +1286,8 @@ async def check_compatibility(
     from src.compatibility.checker import CompatibilityChecker
     from src.compatibility.report import format_report
 
-    target = AssetDescriptor.load_yaml(request.descriptor_path)
-    train_descs = [AssetDescriptor.load_yaml(p) for p in request.training_descriptor_paths]
+    target = AssetDescriptor.load_yaml(_validate_safe_path(request.descriptor_path, ("configs",)))
+    train_descs = [AssetDescriptor.load_yaml(_validate_safe_path(p, ("configs",))) for p in request.training_descriptor_paths]
 
     checker = CompatibilityChecker(train_descs)
     report = checker.assess(target)
@@ -1301,8 +1315,8 @@ async def diagnose_transfer_failure(
     from src.compatibility.checker import CompatibilityChecker
     from src.transfer.diagnosis import TransferFailureDiagnoser
 
-    target = AssetDescriptor.load_yaml(request.descriptor_path)
-    train_descs = [AssetDescriptor.load_yaml(p) for p in request.training_descriptor_paths]
+    target = AssetDescriptor.load_yaml(_validate_safe_path(request.descriptor_path, ("configs",)))
+    train_descs = [AssetDescriptor.load_yaml(_validate_safe_path(p, ("configs",))) for p in request.training_descriptor_paths]
 
     checker = CompatibilityChecker(train_descs)
     compat_report = checker.assess(target)
@@ -1363,9 +1377,10 @@ async def load_model_endpoint(
     user: Optional[AuthUser] = Depends(require_role("approver")),
 ):
     """Load or reload a model for serving."""
+    safe_path = _validate_safe_path(model_path, ("models",))
     try:
-        load_model(model_path, algorithm)
-        return {"status": "loaded", "model_path": model_path, "algorithm": algorithm}
+        load_model(safe_path, algorithm)
+        return {"status": "loaded", "model_path": safe_path, "algorithm": algorithm}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to load model: {e}")
 
@@ -1380,7 +1395,7 @@ async def shadow_telemetry_endpoint(
     Enforces freshness (>300s), NaN check, fail-closed RBC, and latency SLA (<50ms).
     """
     from src.assets.schema import AssetDescriptor
-    desc = AssetDescriptor.load_yaml(request.descriptor_path)
+    desc = AssetDescriptor.load_yaml(_validate_safe_path(request.descriptor_path, ("configs",)))
 
     frame = TelemetryFrame(
         timestamp=request.timestamp,
@@ -1826,11 +1841,26 @@ async def record_page_view(
     return {"allowed": True, "page": page}
 
 
+def _validate_safe_path(user_path: str, allowed_roots: tuple[str, ...]) -> str:
+    """Resolve a user-supplied relative path and ensure it stays within allowed workspace directories."""
+    if not user_path or os.path.isabs(user_path):
+        raise HTTPException(status_code=400, detail=f"Path must be relative to workspace: '{user_path}'")
+    base = os.path.abspath(".")
+    resolved = os.path.abspath(os.path.join(base, user_path))
+    for root in allowed_roots:
+        root_abs = os.path.abspath(os.path.join(base, root))
+        if resolved == root_abs or resolved.startswith(root_abs + os.sep):
+            return user_path
+    raise HTTPException(status_code=403, detail=f"Access denied: path '{user_path}' is outside allowed directories.")
+
+
 def _demo_get_model():
     """Return the loaded serving model for the presentation simulator, loading it if needed."""
-    if _loaded_model is None:
-        load_model()
-    return _loaded_model
+    with _model_lock:
+        m = _loaded_model
+    if m is None:
+        m = load_model()
+    return m
 
 
 app.include_router(build_auth_router())

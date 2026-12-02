@@ -7,7 +7,7 @@ action_type: continuous
 action_min: -1.0
 action_max: 1.0
 service_requirement: 0.20
-deadline: -1.0
+deadline: null
 response_time: medium
 reversible: true
 notes: Phase-change material (PCM) latent heat storage buffer for HVAC pre-cooling

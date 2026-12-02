@@ -7,7 +7,7 @@ action_type: continuous
 action_min: 0.0
 action_max: 1.0
 service_requirement: 0.0
-deadline: -1.0
+deadline: null
 response_time: fast
 reversible: false
 notes: Commercial rooftop solar array with smart inverter curtailment capability

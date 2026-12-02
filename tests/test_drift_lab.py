@@ -74,7 +74,10 @@ def test_drift_routes_and_prometheus_metrics():
 
 def test_evidently_agrees_with_our_feature_flags(tmp_path):
     """Evidently's DataDriftPreset runs on the same windows and flags the same columns."""
-    pytest.importorskip("evidently")
+    try:
+        import evidently  # noqa: F401
+    except Exception as exc:
+        pytest.skip(f"evidently unavailable on this Python runtime: {exc}")
     html = tmp_path / "ev.html"
     ref = dl.reference()
     window = dl.inject(dl.generate(dl.WINDOW_DAYS, seed=43), "heatwave", 0.6, 42)

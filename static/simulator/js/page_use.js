@@ -570,11 +570,19 @@
       const dims = compat.dimension_scores || {};
       const factors = compat.dimension_factors || {};
       const labels = {
+        observation: "Observation Space",
         observation_space: "Observation Space",
         action_space: "Action Space",
+        dynamics: "Asset Dynamics",
         asset_dynamics: "Asset Dynamics",
         constraints: "Constraints",
+        timescale: "Response Timescale",
         response_timescale: "Response Timescale",
+      };
+      const factorAlias = {
+        observation: "observation_space",
+        dynamics: "asset_dynamics",
+        timescale: "response_timescale",
       };
       if (sub) {
         sub.textContent = `Verdict: ${compat.verdict_label || compat.verdict} (${Math.round((compat.overall_score || 0) * 100)}%) · Nearest: ${compat.nearest_train_asset || "–"} · Predicted gap: ${UI.fmt(compat.predicted_transfer_gap, 3)}`;
@@ -595,7 +603,7 @@
               <div style="height:5px; background:var(--border); border-radius:3px; overflow:hidden; margin-bottom:6px;">
                 <div style="height:100%; width:${pctv}%; background:${col};"></div>
               </div>
-              <div style="font-size:0.72rem; color:var(--ink-mute);">${UI.esc(factors[k] || "Evaluated against training fleet")}</div>
+              <div style="font-size:0.72rem; color:var(--ink-mute);">${UI.esc(factors[k] || factors[factorAlias[k]] || "Evaluated against training fleet")}</div>
             </div>`;
           }).join("")}
         </div>`;
@@ -974,7 +982,7 @@
         ? ((pnpState.allAssets || pnpState.assets).find((a) => a.descriptor_path === custom.descriptor_path) || activeDev)
         : activeDev;
       if (custom) {
-        const matchIdx = pnpState.assets.slice(0, 4).findIndex((a) => a.descriptor_path === custom.descriptor_path);
+        const matchIdx = pnpState.assets.findIndex((a) => a.descriptor_path === custom.descriptor_path);
         if (matchIdx >= 0) pnpState.activeIdx = matchIdx;
       }
       const targetPath = custom ? custom.descriptor_path : baseDev.descriptor_path;

@@ -118,10 +118,6 @@ def run_aif360_bias_audit(
         Structured dictionary with before/after Disparate Impact, Statistical Parity
         Difference, group positive rates, and AIF360 ``Reweighing`` sample weights.
     """
-    from aif360.algorithms.preprocessing import Reweighing
-    from aif360.datasets import BinaryLabelDataset
-    from aif360.metrics import BinaryLabelDatasetMetric
-
     if custom_rows is not None:
         rows = list(custom_rows)
         data_source = "custom_dataset"
@@ -140,40 +136,80 @@ def run_aif360_bias_audit(
             "data_source": data_source,
         }
 
-    # Ensure both favorable (1.0) and unfavorable (0.0) labels exist for Reweighing
     feat_df = df[["is_privileged_asset", "cost_ratio", "favorable_outcome"]].astype(float)
-    privileged_groups = [{"is_privileged_asset": 1.0}]
-    unprivileged_groups = [{"is_privileged_asset": 0.0}]
-
-    dataset = BinaryLabelDataset(
-        df=feat_df,
-        label_names=["favorable_outcome"],
-        protected_attribute_names=["is_privileged_asset"],
-        favorable_label=1.0,
-        unfavorable_label=0.0,
-    )
-
-    metric_before = BinaryLabelDatasetMetric(
-        dataset,
-        unprivileged_groups=unprivileged_groups,
-        privileged_groups=privileged_groups,
-    )
-
-    rw = Reweighing(
-        unprivileged_groups=unprivileged_groups,
-        privileged_groups=privileged_groups,
-    )
-    debiased = rw.fit_transform(dataset)
-    metric_after = BinaryLabelDatasetMetric(
-        debiased,
-        unprivileged_groups=unprivileged_groups,
-        privileged_groups=privileged_groups,
-    )
 
     def _safe_float(val: float, default: float = 0.0) -> float:
         return round(float(val), 4) if np.isfinite(val) else default
 
-    df["debiased_weight"] = np.round(debiased.instance_weights, 4)
+    try:
+        from aif360.algorithms.preprocessing import Reweighing
+        from aif360.datasets import BinaryLabelDataset
+        from aif360.metrics import BinaryLabelDatasetMetric
+
+        privileged_groups = [{"is_privileged_asset": 1.0}]
+        unprivileged_groups = [{"is_privileged_asset": 0.0}]
+
+        dataset = BinaryLabelDataset(
+            df=feat_df,
+            label_names=["favorable_outcome"],
+            protected_attribute_names=["is_privileged_asset"],
+            favorable_label=1.0,
+            unfavorable_label=0.0,
+        )
+        metric_before = BinaryLabelDatasetMetric(
+            dataset,
+            unprivileged_groups=unprivileged_groups,
+            privileged_groups=privileged_groups,
+        )
+        rw = Reweighing(
+            unprivileged_groups=unprivileged_groups,
+            privileged_groups=privileged_groups,
+        )
+        debiased = rw.fit_transform(dataset)
+        metric_after = BinaryLabelDatasetMetric(
+            debiased,
+            unprivileged_groups=unprivileged_groups,
+            privileged_groups=privileged_groups,
+        )
+        weights = np.asarray(debiased.instance_weights, dtype=float)
+        priv_rate_before = _safe_float(metric_before.base_rate(privileged=True))
+        unpriv_rate_before = _safe_float(metric_before.base_rate(privileged=False))
+        spd_before = _safe_float(metric_before.statistical_parity_difference())
+        di_before = _safe_float(metric_before.disparate_impact(), 1.0)
+        priv_rate_after = _safe_float(metric_after.base_rate(privileged=True))
+        unpriv_rate_after = _safe_float(metric_after.base_rate(privileged=False))
+        spd_after = _safe_float(metric_after.statistical_parity_difference())
+        di_after = _safe_float(metric_after.disparate_impact(), 1.0)
+        lib_label = "IBM AI Fairness 360 (aif360)"
+    except ImportError:
+        # Pure-NumPy Kamiran & Calders (2012) Reweighing fallback when aif360 is not installed
+        a = feat_df["is_privileged_asset"].to_numpy()
+        y = feat_df["favorable_outcome"].to_numpy()
+        n = float(len(a))
+        weights = np.ones(len(a), dtype=float)
+        for a_val in (0.0, 1.0):
+            p_a = float(np.sum(a == a_val)) / n
+            for y_val in (0.0, 1.0):
+                p_y = float(np.sum(y == y_val)) / n
+                mask = (a == a_val) & (y == y_val)
+                p_ay = float(np.sum(mask)) / n
+                if p_ay > 0.0:
+                    weights[mask] = (p_a * p_y) / p_ay
+
+        def _rates(w: np.ndarray) -> tuple[float, float, float, float]:
+            p_w = w[a == 1.0]
+            u_w = w[a == 0.0]
+            p_rate = float(np.sum(p_w * y[a == 1.0]) / np.sum(p_w)) if np.sum(p_w) > 0 else 0.0
+            u_rate = float(np.sum(u_w * y[a == 0.0]) / np.sum(u_w)) if np.sum(u_w) > 0 else 0.0
+            spd = u_rate - p_rate
+            di = (u_rate / p_rate) if p_rate > 0 else 1.0
+            return _safe_float(p_rate), _safe_float(u_rate), _safe_float(spd), _safe_float(di, 1.0)
+
+        priv_rate_before, unpriv_rate_before, spd_before, di_before = _rates(np.ones_like(weights))
+        priv_rate_after, unpriv_rate_after, spd_after, di_after = _rates(weights)
+        lib_label = "Kamiran-Calders Reweighing (NumPy fallback; aif360 unavailable)"
+
+    df["debiased_weight"] = np.round(weights, 4)
     group_weights: List[Dict[str, Any]] = []
     for (priv_val, fav_val), grp in df.groupby(["is_privileged_asset", "favorable_outcome"]):
         group_weights.append({
@@ -183,13 +219,8 @@ def run_aif360_bias_audit(
             "reweighing_weight": round(float(grp["debiased_weight"].mean()), 4),
         })
 
-    spd_before = _safe_float(metric_before.statistical_parity_difference())
-    di_before = _safe_float(metric_before.disparate_impact(), 1.0)
-    spd_after = _safe_float(metric_after.statistical_parity_difference())
-    di_after = _safe_float(metric_after.disparate_impact(), 1.0)
-
     return {
-        "library": "IBM AI Fairness 360 (aif360)",
+        "library": lib_label,
         "algorithm": "Reweighing (Preprocessing Bias Mitigation)",
         "data_source": data_source,
         "sample_count": int(len(df)),
@@ -198,14 +229,14 @@ def run_aif360_bias_audit(
         "before": {
             "statistical_parity_difference": spd_before,
             "disparate_impact": di_before,
-            "privileged_positive_rate": _safe_float(metric_before.base_rate(privileged=True)),
-            "unprivileged_positive_rate": _safe_float(metric_before.base_rate(privileged=False)),
+            "privileged_positive_rate": priv_rate_before,
+            "unprivileged_positive_rate": unpriv_rate_before,
         },
         "after": {
             "statistical_parity_difference": spd_after,
             "disparate_impact": di_after,
-            "privileged_positive_rate": _safe_float(metric_after.base_rate(privileged=True)),
-            "unprivileged_positive_rate": _safe_float(metric_after.base_rate(privileged=False)),
+            "privileged_positive_rate": priv_rate_after,
+            "unprivileged_positive_rate": unpriv_rate_after,
         },
         "bias_removed": abs(spd_after) <= abs(spd_before) and abs(spd_after) < 0.05,
         "group_weights": group_weights,

@@ -95,6 +95,16 @@ class LiveTrafficDriftMonitor:
         """Ingest a live observation vector into the rolling traffic window."""
         arr = np.asarray(obs, dtype=np.float32).ravel()
         with self._lock:
+            target_len = None
+            if self.baseline_data is not None and self.baseline_data.ndim > 1:
+                target_len = self.baseline_data.shape[1]
+            elif self._buffer:
+                target_len = len(self._buffer[0])
+            if target_len is not None and len(arr) != target_len:
+                if len(arr) > target_len:
+                    arr = arr[:target_len]
+                else:
+                    arr = np.pad(arr, (0, target_len - len(arr)))
             self._buffer.append(arr)
             self._total_inferences += 1
             if self.auto_baseline_from_live and self.baseline_data is None and len(self._buffer) >= self.min_samples:

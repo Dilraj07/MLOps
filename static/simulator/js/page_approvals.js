@@ -121,6 +121,7 @@
           btn.disabled = true;
           try {
             const out = await UI.post("/registry/approve", { candidate_id: cid });
+            pendingProof = out;
             UI.toast(`Promoted ${cid} to Production!`);
             await UI.refreshTopStatus();
             await UI.navigate("approvals", false);

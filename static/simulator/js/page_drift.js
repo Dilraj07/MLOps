@@ -9,8 +9,8 @@
   const pval = (p) => (p < 0.0001 ? "< 0.0001" : Number(p).toFixed(4));
 
   const SIGNALS = [
-    ["evidently", "Evidently DataDrift", (r) => (r.evidently?.available ? `${Math.round(r.evidently.drift_share * 6)}/6 cols` : "not installed"), (t) => `drift at ≥ ${t.evidently_dataset_share * 100}%`],
-    ["feature_drift", "Feature Drift", (r) => `${Math.round(r.drift_share * 6)}/6 features`, (t) => `alarm at ≥ ${Math.round(t.drift_share_alarm * 6)} of 6`],
+    ["evidently", "Evidently DataDrift", (r) => { const n = r.features?.length || 6; return r.evidently?.available ? `${Math.round(r.evidently.drift_share * n)}/${n} cols` : "not installed"; }, (t) => `drift at ≥ ${t.evidently_dataset_share * 100}%`],
+    ["feature_drift", "Feature Drift", (r) => { const n = r.features?.length || 6; return `${Math.round(r.drift_share * n)}/${n} features`; }, (t, r) => { const n = r?.features?.length || 6; return `alarm at ≥ ${Math.round(t.drift_share_alarm * n)} of ${n}`; }],
     ["domain_classifier", "Window vs Ref AUC", (r) => `AUC ${UI.fmt(r.domain_auc, 2)}`, (t) => `warn ≥ ${t.auc_warning} · alarm ≥ ${t.auc_alarm}`],
     ["data_quality", "Data Quality", (r) => { const bad = r.features.filter((f) => f.out_of_range >= r.thresholds.quality_alarm || f.stuck_increase >= r.thresholds.stuck_alarm); return bad.length ? bad.map((f) => f.label).join(", ") : "all in range"; }, (t) => `alarm ≥ ${t.quality_alarm * 100}% out-of-range`],
     ["policy_impact", "Policy Cost Impact", (r) => (r.policy ? `${r.policy.change >= 0 ? "+" : ""}${UI.fmt(r.policy.change, 3)}` : "no model"), (t) => `alarm if > +${t.policy_alarm}`],
@@ -404,10 +404,23 @@
         state.feature = null;
         if (statusEl) statusEl.textContent = `Completed in ${state.elapsedMs} ms · Status: ${report.status.toUpperCase()}`;
         renderReport();
+        UI.$("drift-lab-out")?.querySelectorAll("[data-nav]").forEach((a) =>
+          a.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            UI.navigate(a.dataset.nav);
+          })
+        );
         const h = await UI.api("/demo/drift/history?limit=15");
         UI.$("drift-hist-body").innerHTML = (h.runs || [])
           .map((r) => `<tr><td>${UI.esc(r.mode.replace(/_/g, " "))}</td><td class="num">${Math.round(r.severity * 100)}%</td><td><span class="badge">${UI.esc(r.status)}</span></td><td class="num">${UI.fmt(r.domain_auc, 2)}</td><td>${UI.esc(r.action.replace(/_/g, " "))}</td></tr>`)
           .join("");
+        try {
+          const al = await UI.api("/alerts/drift/history?limit=25");
+          const alBody = UI.$("drift-alerts-body");
+          if (alBody && al.incidents) {
+            alBody.innerHTML = al.incidents.map((inc) => `<tr><td class="mono">${UI.esc(inc.timestamp_iso || "")}</td><td>${UI.esc(inc.reason || "")}</td><td><span class="badge">${UI.esc(inc.status || "")}</span></td></tr>`).join("");
+          }
+        } catch {}
       } catch (e) {
         if (statusEl) statusEl.textContent = `Failed: ${e.message}`;
         UI.toast(`Drift run failed: ${e.message}`);

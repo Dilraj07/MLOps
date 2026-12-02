@@ -54,7 +54,7 @@ def add_code(text):
 
 # CELL 0: TITLE
 add_md(r"""# Phase 2: Multi-Asset Generalist SAC, Transfer Learning & Compatibility Engine
-**Repository:** `Dilraj07/MLPOS` · **Project:** AI-Based Energy Conservation Awareness System
+**Repository:** `Dilraj07/MLOps` · **Project:** AI-Based Energy Conservation Awareness System
 **Hardware Target:** Kaggle (CPU or GPU T4 x2) · **Training Budget:** 50,000 steps
 
 ### Executive Research Mission
