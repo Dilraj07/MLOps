@@ -45,12 +45,13 @@
   let pendingProof = null;
 
   UI.registerPage("approvals", async (root) => {
-    const [candRes, rbRes, evRes, verRes, fpRes] = await Promise.allSettled([
+    const [candRes, rbRes, evRes, verRes, fpRes, shadowRes] = await Promise.allSettled([
       UI.api("/registry/candidates?limit=50"),
       UI.api("/registry/rollback-status"),
       UI.api("/registry/events?limit=25"),
       UI.api("/demo/versions"),
       UI.api("/serving/fingerprint"),
+      UI.api("/shadow/status"),
     ]);
 
     const candidates = candRes.status === "fulfilled" ? candRes.value.candidates || [] : [];
@@ -59,6 +60,7 @@
     const verData = verRes.status === "fulfilled" ? verRes.value : { versions: [], production: null };
     const versions = verData.versions || [];
     const fp = fpRes.status === "fulfilled" ? fpRes.value : {};
+    const shadowStatus = shadowRes.status === "fulfilled" ? shadowRes.value : { active: false, metrics: {} };
 
     const pending = candidates.filter((c) => c.status === "PENDING_APPROVAL");
     let showAllCandidates = false;
@@ -277,6 +279,49 @@
         <section class="card" style="margin-bottom:16px;">
           <div class="card__head">
             <div>
+              <h2 class="card__title">Shadow Mode Deployment (Champion vs Challenger)</h2>
+              <p class="card__sub">Mirror live <code>/predict</code> traffic to a challenger model without affecting production actuation, then promote it when ready</p>
+            </div>
+            ${shadowStatus.active ? `
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn--ghost btn--sm" id="shadow-stop-btn" type="button">Stop Shadow</button>
+                <button class="btn btn--primary btn--sm" id="shadow-promote-btn" type="button" ${shadowStatus.can_promote ? "" : `disabled title="${UI.esc(shadowStatus.promote_block_reason || "Not eligible")}"`}>Promote Shadow to Production</button>
+              </div>
+            ` : `<span class="badge">Inactive</span>`}
+          </div>
+          ${shadowStatus.active ? (() => {
+            const sm = shadowStatus.metrics || {};
+            return `
+              <div class="grid grid--4" style="gap:10px; margin-top:8px;">
+                <div class="kpi-card">
+                  <span class="kpi-card__label">Shadow Challenger</span>
+                  <span class="kpi-card__value" style="font-size:0.95rem;">${UI.esc(shadowStatus.shadow_model_id)}</span>
+                  <span class="kpi-card__meta">Obs dim: ${shadowStatus.observation_dim ?? "–"} · ${UI.esc(shadowStatus.algorithm || "SAC")}</span>
+                </div>
+                <div class="kpi-card">
+                  <span class="kpi-card__label">Mirrored Predictions</span>
+                  <span class="kpi-card__value">${sm.total_predictions ?? 0}</span>
+                  <span class="kpi-card__meta">Agreement: ${UI.fmt((sm.agreement_rate || 0) * 100, 1)}%</span>
+                </div>
+                <div class="kpi-card">
+                  <span class="kpi-card__label">Action Divergence</span>
+                  <span class="kpi-card__value">${UI.fmt(sm.mean_divergence, 4)}</span>
+                  <span class="kpi-card__meta">Max: ${UI.fmt(sm.max_divergence, 4)} · Proj: ${UI.fmt((sm.shadow_projection_rate || 0) * 100, 1)}%</span>
+                </div>
+                <div class="kpi-card">
+                  <span class="kpi-card__label">Shadow Latency (P95)</span>
+                  <span class="kpi-card__value">${UI.fmt(sm.p95_ms, 2)} ms</span>
+                  <span class="kpi-card__meta">Mean: ${UI.fmt(sm.mean_ms, 2)} ms · Errors: ${sm.error_count ?? 0}</span>
+                </div>
+              </div>
+              ${!shadowStatus.can_promote && shadowStatus.promote_block_reason ? `<p class="card__sub" style="margin-top:8px; color:var(--amber);">Promotion blocked: ${UI.esc(shadowStatus.promote_block_reason)}</p>` : ""}
+            `;
+          })() : `<div class="empty-box">No shadow challenger deployed. Click <strong>Shadow</strong> on any checkpoint below to mirror live <code>/predict</code> traffic to it.</div>`}
+        </section>
+
+        <section class="card" style="margin-bottom:16px;">
+          <div class="card__head">
+            <div>
               <h2 class="card__title">Checkpoint &amp; Candidate Registry</h2>
               <p class="card__sub">All measured checkpoints and drift-triggered candidates with gate status</p>
             </div>
@@ -323,6 +368,7 @@
                     <td>
                       <div style="display:flex; gap:6px;">
                         <button class="btn btn--ghost btn--sm ver-cmp-btn" type="button" data-id="${UI.esc(r.model_id)}">Compare</button>
+                        ${r.kind === "version" && r.role !== "Serving" && r.weights_present && r.model_id !== shadowStatus.shadow_model_id ? `<button class="btn btn--ghost btn--sm app-shadow-btn" type="button" data-id="${UI.esc(r.model_id)}">Shadow</button>` : ""}
                         ${canAct ? `<button class="btn btn--primary btn--sm app-activate-btn" type="button" data-id="${UI.esc(r.model_id)}">Activate</button>` : ""}
                       </div>
                     </td>
@@ -438,6 +484,59 @@
         UI.toast(`Rollback refused: ${e.message}`);
         btn.disabled = false;
         btn.textContent = `Roll Back to ${target}`;
+      }
+    });
+
+    root.querySelectorAll(".app-shadow-btn").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const mid = btn.dataset.id;
+        btn.disabled = true;
+        try {
+          await UI.post("/shadow/deploy", { model_id: mid, reason: "Deployed from Registry UI" });
+          UI.toast(`Deployed ${mid} to Shadow Mode`);
+          await UI.navigate("approvals", false);
+        } catch (e) {
+          UI.toast(`Shadow deploy failed: ${e.message}`);
+          btn.disabled = false;
+        }
+      })
+    );
+
+    UI.$("shadow-stop-btn")?.addEventListener("click", async () => {
+      const btn = UI.$("shadow-stop-btn");
+      btn.disabled = true;
+      try {
+        await UI.post("/shadow/stop", {});
+        UI.toast("Shadow Mode stopped");
+        await UI.navigate("approvals", false);
+      } catch (e) {
+        UI.toast(`Stop shadow failed: ${e.message}`);
+        btn.disabled = false;
+      }
+    });
+
+    UI.$("shadow-promote-btn")?.addEventListener("click", async () => {
+      const btn = UI.$("shadow-promote-btn");
+      const mid = shadowStatus.shadow_model_id;
+      const res = await UI.confirmModal({
+        eyebrow: "Promote Shadow to Production",
+        title: `Promote ${mid} from Shadow to Production?`,
+        body: "This will hot-swap Production to the shadow challenger after PromotionGate verification and clear the shadow slot.",
+        requireReason: true,
+        reasonPlaceholder: "Reason for promoting shadow model…",
+        okLabel: "Promote to Production",
+      });
+      if (!res.confirmed) return;
+      btn.disabled = true;
+      try {
+        const out = await UI.post("/shadow/promote", { reason: res.reason });
+        UI.toast(`Promoted ${mid} from Shadow to Production`);
+        pendingProof = out.promotion || out;
+        await UI.refreshTopStatus();
+        await UI.navigate("approvals", false);
+      } catch (e) {
+        UI.toast(`Shadow promotion refused: ${e.message}`);
+        btn.disabled = false;
       }
     });
 

@@ -40,7 +40,7 @@ from src.serving.demo_routes import build_demo_router
 from src.serving.governance_routes import build_governance_router
 from src.serving.logger import LOG_FILE, logger
 from src.serving.model_intelligence_routes import build_model_intelligence_router
-from src.serving.shadow_mode import ShadowModeGateway, TelemetryFrame
+from src.serving.shadow_mode import ShadowDeploymentManager, ShadowModeGateway, TelemetryFrame
 from src.training.train_generalist_runner import train_and_save_generalist
 
 faulthandler.enable()
@@ -112,8 +112,9 @@ ALERT_DISPATCHES = Counter(
     "alert_dispatches_total", "Total alerts processed by serving webhook", ["source"]
 )
 
-# ── Shadow Gateway Instance ──
+# ── Shadow Gateway & Champion-Challenger Deployment Manager ──
 _shadow_gateway = ShadowModeGateway()
+_shadow_manager = ShadowDeploymentManager()
 
 # ── Continuous Traffic Drift Monitor ──
 _live_drift_monitor = LiveTrafficDriftMonitor(
@@ -331,6 +332,16 @@ def _shadow_policy_fn(obs: np.ndarray) -> List[float]:
     return act.tolist() if hasattr(act, "tolist") else [float(act)]
 
 
+def _load_sb3_model(model_path: str, algorithm: str = "SAC"):
+    """Load an SB3 policy from disk without allocating a full training replay buffer."""
+    from stable_baselines3 import PPO, SAC
+    from src.serving.model_compat import load_sb3_model
+
+    alg_class = SAC if algorithm == "SAC" else PPO
+    custom_objects: Optional[Dict[str, Any]] = {"buffer_size": 1} if algorithm == "SAC" else None
+    return load_sb3_model(alg_class, model_path, custom_objects=custom_objects)
+
+
 def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_id: Optional[str] = None):
     """Load a trained model for serving, with dynamic resolution fallback and thread-safety."""
     global _loaded_model, _model_algorithm, _active_model_info
@@ -351,12 +362,7 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
         algorithm = resolved_algo
         model_id = resolved_id
 
-    from stable_baselines3 import PPO, SAC
-    from src.serving.model_compat import load_sb3_model
-    AlgClass = SAC if algorithm == "SAC" else PPO
-    # Avoid allocating huge training replay buffers (e.g. 300k steps) during inference serving
-    custom_objects: Optional[Dict[str, Any]] = {"buffer_size": 1} if algorithm == "SAC" else None
-    new_model = load_sb3_model(AlgClass, model_path, custom_objects=custom_objects)
+    new_model = _load_sb3_model(model_path, algorithm)
     with _model_lock:
         now_ts = time.time()
         _loaded_model = new_model
@@ -559,6 +565,7 @@ class InferenceResponse(BaseModel):
     was_projected: bool = False
     explanation: str
     latency_ms: float
+    shadow: Optional[Dict[str, Any]] = None
 
 
 class TransferRequest(BaseModel):
@@ -1300,6 +1307,17 @@ async def predict(
     except Exception:
         pass
 
+    shadow_res = None
+    if _shadow_manager.is_active:
+        shadow_res = _shadow_manager.evaluate_shadow(
+            full_obs,
+            raw_action,
+            safe_action,
+            a_low,
+            a_high,
+            asset_family=request.asset_family,
+        )
+
     return InferenceResponse(
         action=safe_action,
         raw_action=raw_action,
@@ -1307,6 +1325,7 @@ async def predict(
         was_projected=was_projected,
         explanation=explanation,
         latency_ms=round(latency, 2),
+        shadow=shadow_res,
     )
 
 
@@ -1472,6 +1491,212 @@ async def shadow_telemetry_endpoint(
 async def shadow_benchmarks_endpoint(user: Optional[AuthUser] = Depends(require_role("viewer"))):
     """Return latency SLA benchmarks (P50, P95, P99) and fallback rates."""
     return _shadow_gateway.get_benchmarks()
+
+
+class ShadowDeployRequest(BaseModel):
+    """Deploy a candidate or checkpoint model into the live shadow slot alongside Production."""
+    model_config = ConfigDict(protected_namespaces=())
+    model_id: Optional[str] = None
+    model_path: Optional[str] = None
+    algorithm: str = "SAC"
+    reason: str = ""
+
+
+class ShadowPromoteRequest(BaseModel):
+    """Promote the currently active shadow model to Production."""
+    model_config = ConfigDict(protected_namespaces=())
+    approved_by: Optional[str] = None
+    reason: str = "Promoted from shadow mode"
+
+
+def _resolve_shadow_target(model_id: Optional[str], model_path: Optional[str]) -> tuple[str, str]:
+    """Resolve and validate (model_id, safe_model_path) for shadow deployment."""
+    if model_path:
+        safe_path = _validate_safe_path(model_path, ("models",))
+        resolved_id = model_id or os.path.splitext(os.path.basename(safe_path))[0]
+        return resolved_id, safe_path
+
+    if not model_id:
+        raise HTTPException(status_code=400, detail="Either model_id or model_path is required.")
+
+    # Check staged candidates first in case their weights live outside the default filename
+    for cand in PromotionGate().list_candidates(limit=100):
+        if cand.get("model_id") == model_id and cand.get("model_path"):
+            safe_path = _validate_safe_path(cand["model_path"], ("models",))
+            return model_id, safe_path
+
+    safe_path = _validate_safe_path(os.path.join("models", f"{model_id}.zip"), ("models",))
+    return model_id, safe_path
+
+
+@app.post("/shadow/deploy")
+async def shadow_deploy_endpoint(
+    request: ShadowDeployRequest,
+    user: Optional[AuthUser] = Depends(require_role("approver")),
+):
+    """Load a challenger model into shadow mode to mirror live /predict traffic."""
+    resolved_id, safe_path = _resolve_shadow_target(request.model_id, request.model_path)
+    if not os.path.exists(safe_path):
+        raise HTTPException(status_code=404, detail=f"Shadow model weights not found at {safe_path}")
+
+    with _model_lock:
+        prod_id = _active_model_info.get("model_id")
+    if resolved_id == prod_id:
+        raise HTTPException(status_code=400, detail=f"Model '{resolved_id}' is already serving as Production.")
+
+    try:
+        shadow_model = _load_sb3_model(safe_path, request.algorithm)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to load shadow model: {exc}")
+
+    actor = user.handle if user is not None else "approver"
+    status = _shadow_manager.deploy(
+        shadow_model,
+        model_id=resolved_id,
+        model_path=safe_path.replace(os.sep, "/"),
+        algorithm=request.algorithm,
+        deployed_by=actor,
+        reason=request.reason,
+    )
+    audit_store.record_audit_event(
+        category="governance",
+        action="shadow_deployed",
+        actor=actor,
+        role=user.role if user else "approver",
+        outcome="active",
+        target=resolved_id,
+        details={"model_path": safe_path, "reason": request.reason},
+    )
+    return {
+        "status": "SHADOW_DEPLOYED",
+        "production_model_id": prod_id,
+        "shadow": status,
+    }
+
+
+@app.get("/shadow/status")
+async def shadow_status_endpoint(user: Optional[AuthUser] = Depends(require_role("viewer"))):
+    """Return active shadow model status, live comparison metrics, and promotion eligibility."""
+    status = _shadow_manager.get_status()
+    with _model_lock:
+        prod_id = _active_model_info.get("model_id")
+    shadow_id = status.get("shadow_model_id")
+    can_promote = False
+    promote_block_reason = None
+    if shadow_id:
+        gate = PromotionGate()
+        pending_match = next(
+            (c for c in gate.list_candidates(limit=100) if c.get("model_id") == shadow_id and c.get("status") == "PENDING_APPROVAL"),
+            None,
+        )
+        if pending_match:
+            can_promote = pending_match.get("gate_decision") == "PASS"
+            if not can_promote:
+                promote_block_reason = "Pending candidate failed PromotionGate checks."
+        else:
+            eval_path = os.path.join("models", f"{shadow_id}_eval.json")
+            if os.path.exists(eval_path):
+                try:
+                    with open(eval_path, encoding="utf-8") as fh:
+                        ev = json.load(fh)
+                    kpis = {
+                        k: ev.get("kpis", {}).get(k)
+                        for k in ("cost_total", "daily_peak_average", "discomfort_cold", "discomfort_hot", "unserved_energy")
+                    }
+                    audit = gate.evaluate_candidate(shadow_id, kpis)
+                    can_promote = audit["decision"] == "PASS"
+                    if not can_promote:
+                        promote_block_reason = "; ".join(audit["violations"])
+                except Exception as exc:
+                    promote_block_reason = f"Failed to read evaluation file: {exc}"
+            else:
+                promote_block_reason = f"No measured evaluation file found at {eval_path}."
+
+    return {
+        **status,
+        "production_model_id": prod_id,
+        "can_promote": can_promote,
+        "promote_block_reason": promote_block_reason,
+    }
+
+
+@app.post("/shadow/stop")
+async def shadow_stop_endpoint(user: Optional[AuthUser] = Depends(require_role("approver"))):
+    """Stop shadow mode inference and unload the challenger model."""
+    stopped_id = _shadow_manager.stop()
+    if stopped_id is None:
+        return {"status": "NO_ACTIVE_SHADOW", "stopped_model_id": None}
+    actor = user.handle if user is not None else "approver"
+    audit_store.record_audit_event(
+        category="governance",
+        action="shadow_stopped",
+        actor=actor,
+        role=user.role if user else "approver",
+        outcome="stopped",
+        target=stopped_id,
+    )
+    return {"status": "SHADOW_STOPPED", "stopped_model_id": stopped_id}
+
+
+@app.post("/shadow/promote")
+async def shadow_promote_endpoint(
+    request: ShadowPromoteRequest,
+    user: Optional[AuthUser] = Depends(require_role("approver")),
+):
+    """Promote the currently active shadow challenger model to Production (enforcing PromotionGate)."""
+    shadow_id = _shadow_manager.active_model_id
+    if not shadow_id:
+        raise HTTPException(status_code=400, detail="No active shadow model to promote.")
+
+    approver = user.handle if user is not None else (request.approved_by or "")
+    actor_role = user.role if user else "approver"
+    shadow_snapshot = _shadow_manager.get_status()
+
+    gate = PromotionGate()
+    pending_match = next(
+        (c for c in gate.list_candidates(limit=100) if c.get("model_id") == shadow_id and c.get("status") == "PENDING_APPROVAL"),
+        None,
+    )
+    if pending_match:
+        result = gate.approve_candidate(shadow_id, approver)
+        if result.get("status") == "APPROVAL_FAILED":
+            raise HTTPException(status_code=400, detail=result.get("reason", "Approval failed"))
+        if not result.get("promoted"):
+            raise HTTPException(status_code=400, detail=f"Shadow model failed safety gate: {result.get('violations')}")
+        try:
+            load_model()
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Promoted but failed to load model: {exc}")
+        promotion_info = result
+    else:
+        promotion_info = _switch_production(
+            shadow_id,
+            approver,
+            request.reason,
+            "promote_from_shadow",
+            actor_role,
+        )
+
+    _shadow_manager.stop()
+    audit_store.record_audit_event(
+        category="governance",
+        action="shadow_promoted",
+        actor=approver or "approver",
+        role=actor_role,
+        outcome="promoted",
+        target=shadow_id,
+        details={
+            "reason": request.reason,
+            "shadow_metrics": shadow_snapshot.get("metrics", {}),
+        },
+    )
+    return {
+        "status": "SHADOW_PROMOTED_TO_PRODUCTION",
+        "promoted_model_id": shadow_id,
+        "shadow_metrics": shadow_snapshot.get("metrics", {}),
+        "active_model": _active_model_info,
+        "promotion": promotion_info,
+    }
 
 
 @app.post("/district/coordinate")
