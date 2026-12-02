@@ -313,7 +313,7 @@
               canRun
                 ? `<table class="data">
                     <thead><tr><th>Time</th><th>Source</th><th>Severity</th><th>Action Taken</th></tr></thead>
-                    <tbody>
+                    <tbody id="drift-alerts-body">
                       ${
                         incidents.length
                           ? incidents.slice(-15).reverse().map((i) => `<tr><td class="mono">${UI.esc((i.timestamp_iso || "").slice(11, 19))}</td><td>${UI.esc(i.source || i.dataset_name || "–")}</td><td>${UI.esc(i.severity || "–")}</td><td>${UI.esc(i.action_taken || i.status || "–")}</td></tr>`).join("")
@@ -418,7 +418,9 @@
           const al = await UI.api("/alerts/drift/history?limit=25");
           const alBody = UI.$("drift-alerts-body");
           if (alBody && al.incidents) {
-            alBody.innerHTML = al.incidents.map((inc) => `<tr><td class="mono">${UI.esc(inc.timestamp_iso || "")}</td><td>${UI.esc(inc.reason || "")}</td><td><span class="badge">${UI.esc(inc.status || "")}</span></td></tr>`).join("");
+            alBody.innerHTML = al.incidents.length
+              ? al.incidents.slice(-15).reverse().map((i) => `<tr><td class="mono">${UI.esc((i.timestamp_iso || "").slice(11, 19))}</td><td>${UI.esc(i.source || i.dataset_name || "–")}</td><td>${UI.esc(i.severity || "–")}</td><td>${UI.esc(i.action_taken || i.status || "–")}</td></tr>`).join("")
+              : `<tr><td colspan="4" style="text-align:center; color:var(--ink-mute);">No drift incidents logged.</td></tr>`;
           }
         } catch {}
       } catch (e) {

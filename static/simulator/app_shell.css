@@ -1442,6 +1442,7 @@ dialog.modal::backdrop { background: rgba(11, 31, 26, 0.55); }
 }
 
 .pnp-leaf {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1476,6 +1477,14 @@ dialog.modal::backdrop { background: rgba(11, 31, 26, 0.55); }
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
+}
+
+.pnp-leaf__top > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pnp-leaf__tag {

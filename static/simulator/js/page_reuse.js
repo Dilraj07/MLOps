@@ -171,37 +171,6 @@
     }
   }
 
-  // ── 2. Utilization (1 clean table + Low-use note only) ───────────────────
-  function renderUtilization(root, data) {
-    const rows = (data.models || []).map((m) => `
-      <tr>
-        <td>${esc(m.model_id)}${m.is_production ? ' <span class="badge badge--amber">PROD</span>' : ""}</td>
-        <td class="num">${fmt(m.value_score, 3)}</td>
-        <td><span class="badge ${(TIER[m.tier] || {}).cls || ""}">${(TIER[m.tier] || {}).label || m.tier}</span></td>
-        <td class="num">${fmt(m.cost_total, 3)}</td>
-        <td class="num">${pctSign(m.cost_savings_pct)}</td>
-        <td class="num">${m.asset_coverage}</td>
-        <td class="num">${m.inference_requests}</td>
-      </tr>`).join("");
-
-    const lowRows = (data.low_or_no_utilization || []).length
-      ? data.low_or_no_utilization.map((m) => `<li>${esc(m.model_id)} — <span class="badge ${(TIER[m.tier] || {}).cls || ""}">${(TIER[m.tier] || {}).label || m.tier}</span> (value ${fmt(m.value_score, 2)})</li>`).join("")
-      : "<li>All gate-passing models carry active value.</li>";
-
-    root.innerHTML = `
-      <div class="card">
-        <div class="card__head"><div><div class="card__title">Model Value &amp; Usage</div><div class="card__sub">Value combines cost savings, asset coverage, and deployment status.</div></div></div>
-        <div class="table-wrap"><table class="data">
-          <thead><tr><th>Model</th><th class="num">Value</th><th>Tier</th><th class="num">Cost</th><th class="num">Savings</th><th class="num">Assets</th><th class="num">Inferences</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table></div>
-      </div>
-      <div class="card" style="margin-top:16px;">
-        <div class="card__head"><div><div class="card__title">Low / No Utilization</div></div></div>
-        <ul style="margin:0; padding-left:18px; font-size:0.85rem; line-height:1.8;">${lowRows}</ul>
-      </div>`;
-  }
-
   // ── 3. Asset Compatibility (Clean dropdowns + 1 report card) ─────────────
   function renderExplorer(root, assetData) {
     const modelOpts = assetData.models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
@@ -645,7 +614,7 @@
     });
   }
 
-  const STATE = { tab: "landscape", landscape: null, utilization: null, assets: null, selected: null, lastStrategy: null, lastSteps: 0 };
+  const STATE = { tab: "landscape", landscape: null, assets: null, selected: null };
 
   async function renderMergedModelsPage(root, initialTab = "landscape") {
     root.innerHTML = `
