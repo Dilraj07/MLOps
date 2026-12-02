@@ -161,35 +161,36 @@
           </div>
         </form>
 
-        <div class="pnp-stage">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-            <span class="badge badge--good" id="pnp-live-badge">OPTIMIZED (Plug &amp; Play)</span>
-            <div class="mono" id="pnp-telemetry-pill" style="font-size:12px; color:rgba(238,242,240,0.85);">Click any device below to plug/unplug or test zero-shot transfer</div>
+        <div class="pnp-tree-card" style="margin-top:14px;">
+          <div class="pnp-hero__head">
+            <div>
+              <h3 class="card__title" id="pnp-active-title">Transfer Learning Tree</h3>
+              <p class="card__sub mono" id="pnp-telemetry-pill">Select any target leaf below to dispatch zero-shot transfer.</p>
+            </div>
+            <span class="badge badge--ok" id="pnp-live-badge">OPTIMIZED (Plug &amp; Play)</span>
           </div>
-          <div class="pnp-svg-wrap" id="pnp-canvas"></div>
-          <div class="pnp-dock" id="pnp-dock"></div>
+
+          <div class="pnp-tree-stage" id="pnp-tree-stage"></div>
+
+          <form class="pnp-custom-drawer" id="pnp-custom-drawer" hidden onsubmit="return false">
+            <div class="field" style="flex:1; min-width:190px;">
+              <label for="pnp-var-base">Base Asset</label>
+              <select id="pnp-var-base"></select>
+            </div>
+            <div class="field">
+              <label for="pnp-var-cap">Capacity (kWh)</label>
+              <input id="pnp-var-cap" type="number" min="1" step="0.5" value="40" />
+            </div>
+            <div class="field">
+              <label for="pnp-var-pow">Power (kW)</label>
+              <input id="pnp-var-pow" type="number" min="0.5" step="0.5" value="11" />
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="btn btn--primary btn--sm" type="button" id="pnp-var-btn">Apply Variant</button>
+              <button class="btn btn--ghost btn--sm" type="button" id="pnp-var-clear" hidden>Reset</button>
+            </div>
+          </form>
         </div>
-
-        <form class="controls-bar" style="margin-top:14px;" onsubmit="return false">
-          <div class="field" style="min-width:190px;">
-            <label for="pnp-var-base">Custom Unseen Variant</label>
-            <select id="pnp-var-base"></select>
-          </div>
-          <div class="field" style="min-width:100px;">
-            <label for="pnp-var-cap">Cap (kWh)</label>
-            <input id="pnp-var-cap" type="number" min="1" step="0.5" value="40" />
-          </div>
-          <div class="field" style="min-width:100px;">
-            <label for="pnp-var-pow">Power (kW)</label>
-            <input id="pnp-var-pow" type="number" min="0.5" step="0.5" value="11" />
-          </div>
-          <div style="display:flex; gap:8px; align-items:center; margin-left:auto;">
-            <button class="btn btn--primary btn--sm" type="button" id="pnp-var-btn">Test Custom Variant</button>
-            <button class="btn btn--ghost btn--sm" type="button" id="pnp-var-clear" hidden>Clear Variant</button>
-          </div>
-        </form>
-
-        <div class="grid-4" style="margin-top:14px;" id="pnp-opt-stats"></div>
 
         <div class="card" style="margin-top:14px;" id="pnp-compat-card">
           <div class="card__head">
@@ -807,20 +808,21 @@
     };
 
     const renderPlugPlay = () => {
-      const canvas = UI.$("pnp-canvas");
-      const dock = UI.$("pnp-dock");
-      if (!canvas || !dock) return;
+      const stageEl = UI.$("pnp-tree-stage");
+      const drawerEl = UI.$("pnp-custom-drawer");
+      if (!stageEl) return;
 
       const list = pnpState.assets;
       if (!list.length) {
-        canvas.innerHTML = `<div class="empty-box">Loading real asset catalogue…</div>`;
+        stageEl.innerHTML = `<div class="empty-box">Loading real asset catalogue…</div>`;
         return;
       }
 
       const activeDev = list[pnpState.activeIdx] || list[0];
       const custom = pnpState.customVariant;
       const isCustom = Boolean(custom);
-      const isOptimized = pnpState.policyEnabled && (isCustom || pnpState.plugged.has(pnpState.activeIdx));
+      const isPlugged = isCustom || pnpState.plugged.has(pnpState.activeIdx);
+      const isOptimized = pnpState.policyEnabled && isPlugged;
       const res = isOptimized
         ? (pnpState.lastResult || { action: [0], raw_action: [0], is_safe: true, was_projected: false, latency_ms: 0 })
         : { action: [0], raw_action: [0], is_safe: true, was_projected: false, latency_ms: 0 };
@@ -828,86 +830,102 @@
       const actVal = Number((res.action && res.action[0]) || 0);
       const rawVal = Number((res.raw_action && res.raw_action[0]) || 0);
       const isDischarging = isOptimized && actVal < -0.02;
-      const compat = pnpState.compat || {};
-      const tr = pnpState.transfer || {};
+      const baseDev = isCustom
+        ? ((pnpState.allAssets || list).find((a) => a.descriptor_path === custom.descriptor_path) || activeDev)
+        : activeDev;
+      const targetPow = isCustom ? Number(custom.power_limit || 5) : Number(activeDev.power_limit || 5);
+      const dispatchKw = isOptimized ? (actVal * targetPow) : 0;
+      const dispatchStr = `${dispatchKw > 0.005 ? "+" : ""}${dispatchKw.toFixed(2)} kW`;
+      const safetyTxt = !isOptimized ? "Baseline" : (res.was_projected ? "Clamped" : "0 Violations");
 
-      const displayDevs = list.slice(0, 4);
-      const customIdx = isCustom ? displayDevs.findIndex((d) => d.descriptor_path === custom.descriptor_path) : -1;
-      const xPositions = [130, 375, 620, 865];
+      const activeTitle = isCustom
+        ? `${baseDev.label || baseDev.asset_id} (${custom.capacity} kWh / ${custom.power_limit} kW)`
+        : (activeDev.label || activeDev.asset_id);
+      const titleEl = UI.$("pnp-active-title");
+      if (titleEl) titleEl.textContent = `Transfer Learning Tree · ${activeTitle}`;
 
-      const wireCls = (idx) => {
-        if (!pnpState.policyEnabled || !pnpState.plugged.has(idx)) return "pnp-wire pnp-wire--unplugged";
-        const isTarget = isCustom ? (idx === customIdx) : (idx === pnpState.activeIdx);
-        if (isTarget && res.was_projected) return "pnp-wire pnp-wire--projected";
-        if (isTarget && isDischarging) return "pnp-wire pnp-wire--reverse";
-        return "pnp-wire pnp-wire--active";
-      };
+      // 1. Tree Root + SVG Branch Bus + Leaf Nodes
+      const leafCount = list.length + 1; // +1 for Custom Variant leaf
+      const activeLeafIdx = isCustom ? list.length : pnpState.activeIdx;
+      const activeBranchCls = !isOptimized
+        ? "pnp-branch pnp-branch--unplugged"
+        : res.was_projected
+          ? "pnp-branch pnp-branch--clamped"
+          : isDischarging
+            ? "pnp-branch pnp-branch--reverse"
+            : "pnp-branch pnp-branch--active";
 
-      const devNodes = displayDevs.map((d, i) => {
-        const x = xPositions[i];
-        const plugged = pnpState.policyEnabled && pnpState.plugged.has(i);
-        const isSel = isCustom ? (i === customIdx) : (i === pnpState.activeIdx);
-        const unseen = !d.in_training_set;
-        const stroke = isSel ? (isOptimized ? "#f2a93b" : "#94a3b8") : unseen ? "#60a5fa" : plugged ? "#34d399" : "rgba(238,242,240,0.22)";
-        const fill = isSel ? (isOptimized ? "rgba(242,169,59,0.18)" : "rgba(148,163,184,0.14)") : unseen ? "rgba(96,165,250,0.10)" : plugged ? "rgba(16,185,129,0.12)" : "rgba(255,255,255,0.04)";
-        const nodePower = Number((isCustom && isSel ? custom.power_limit : d.power_limit) || 5);
-        const rawKw = actVal * nodePower;
-        const kw = isSel
-          ? (isOptimized
-              ? (rawKw < -0.05 ? `Discharge ${Math.abs(rawKw).toFixed(2)} kW` : rawKw > 0.05 ? `Charge +${rawKw.toFixed(2)} kW` : "Idle 0.00 kW")
-              : "Usual (0.00 kW)")
-          : plugged ? "Plugged" : "Unplugged";
-        const rawLabel = String(d.label || d.asset_id || "");
-        const shortLabel = rawLabel.length > 22 ? `${rawLabel.slice(0, 21)}…` : rawLabel;
-        return `
-          <g class="pnp-svg-node" data-pnp-idx="${i}" style="cursor:pointer;">
-            <path class="${wireCls(i)}" d="M 500 138 C 500 184, ${x} 166, ${x} 214" />
-            <circle cx="${x}" cy="214" r="5.5" fill="${plugged ? (unseen ? "#60a5fa" : "#34d399") : "#64748b"}" />
-            <rect x="${x - 98}" y="218" width="196" height="86" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="${isSel ? 2.2 : 1.3}" />
-            <rect x="${x - 86}" y="227" width="${unseen ? 94 : 68}" height="17" rx="8.5" fill="${unseen ? "rgba(96,165,250,0.24)" : "rgba(52,211,153,0.22)"}" />
-            <text x="${x - 78}" y="239" fill="${unseen ? "#93c5fd" : "#a7f3d0"}" font-size="9.5" font-weight="700" font-family="var(--mono)">${unseen ? "UNSEEN TARGET" : "SEEN TRAIN"}</text>
-            <text x="${x - 86}" y="261" fill="#eef2f0" font-size="12" font-weight="600" font-family="var(--sans)">${UI.esc(shortLabel)}</text>
-            <text x="${x - 86}" y="278" fill="rgba(238,242,240,0.72)" font-size="10.5" font-family="var(--mono)">${UI.esc(d.family)} · ${nodePower} kW</text>
-            <text x="${x - 86}" y="295" fill="${isSel ? "#f2a93b" : "#a7f3d0"}" font-size="11" font-weight="600" font-family="var(--mono)">${kw}</text>
-          </g>`;
+      const branchPaths = Array.from({ length: leafCount }, (_, i) => {
+        const x = ((i + 0.5) / leafCount) * 1000;
+        const isSel = i === activeLeafIdx;
+        const isLeafPlugged = i < list.length ? pnpState.plugged.has(i) : isCustom;
+        const cls = isSel
+          ? activeBranchCls
+          : (pnpState.policyEnabled && isLeafPlugged ? "pnp-branch pnp-branch--plugged" : "pnp-branch pnp-branch--unplugged");
+        return `<path class="${cls}" d="M 500 0 V 18 H ${x.toFixed(1)} V 44" />`;
       }).join("");
 
-      const compatPct = compat.overall_score != null ? `${Math.round(compat.overall_score * 100)}%` : "–";
-      const verdictTxt = compat.verdict_label || compat.verdict || "Checking…";
-      const nearestRaw = String(compat.nearest_train_asset || "–");
-      const nearestShort = nearestRaw.length > 18 ? `${nearestRaw.slice(0, 17)}…` : nearestRaw;
-      const effPow = Number((isCustom ? custom.power_limit : activeDev.power_limit) || 5);
-      const effKw = actVal * effPow;
-      const effKwTxt = isOptimized
-        ? (effKw < -0.05 ? `-${Math.abs(effKw).toFixed(2)} kW` : effKw > 0.05 ? `+${effKw.toFixed(2)} kW` : "0.00 kW")
-        : "0.00 kW";
-      const modeTag = isCustom ? `Custom ${custom.capacity}kWh/${custom.power_limit}kW` : (activeDev.in_training_set ? "Seen Asset" : "Zero-Shot Transfer");
+      const dispatchPillCls = !isOptimized
+        ? ""
+        : res.was_projected
+          ? "is-clamped"
+          : isDischarging
+            ? "is-discharging"
+            : "is-charging";
 
-      canvas.innerHTML = `
-        <svg class="pnp-svg" viewBox="0 0 1000 320" role="img" aria-label="Animated transfer learning plug and play policy">
-          <rect x="24" y="22" width="212" height="82" rx="12" fill="rgba(52,211,153,0.10)" stroke="#34d399" stroke-width="1.3" />
-          <text x="40" y="44" fill="#a7f3d0" font-size="10" font-weight="700" font-family="var(--mono)">1 · SOURCE TRAINING FLEET</text>
-          <text x="40" y="65" fill="#eef2f0" font-size="13" font-weight="600" font-family="var(--sans)">3 Seen Asset Families</text>
-          <text x="40" y="85" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="var(--mono)">Nearest: ${UI.esc(nearestShort)}</text>
-          <path class="pnp-wire pnp-wire--active" d="M 236 63 H 324" />
+      const leafCards = list.map((d, i) => {
+        const plugged = pnpState.plugged.has(i);
+        const isSel = !isCustom && i === pnpState.activeIdx;
+        const unseen = !d.in_training_set;
+        const leafKw = isSel && isOptimized ? dispatchStr : (plugged ? "Ready" : "Unplugged");
+        return `
+          <div class="pnp-leaf ${isSel ? "is-active" : ""} ${plugged ? "" : "is-unplugged"}" data-pnp-idx="${i}">
+            <div>
+              <div class="pnp-leaf__top">
+                <span class="pnp-leaf__tag ${unseen ? "is-unseen" : "is-seen"}">${unseen ? "Unseen" : "Seen"}</span>
+                <span class="mono" style="font-size:0.68rem; color:var(--ink-mute);">${UI.esc(d.family)}</span>
+              </div>
+              <div class="pnp-leaf__name" style="margin-top:5px;">${UI.esc(d.label || d.asset_id)}</div>
+              <div class="pnp-leaf__meta">${d.capacity} kWh · ${d.power_limit} kW</div>
+            </div>
+            <div class="pnp-leaf__foot">
+              <span class="pnp-leaf__kw">${leafKw}</span>
+              <button class="pnp-leaf__plug" type="button" data-pnp-toggle="${i}">${plugged ? "Unplug" : "Plug"}</button>
+            </div>
+          </div>`;
+      }).join("");
 
-          <rect class="pnp-hub-pulse" x="324" y="12" width="352" height="124" rx="16" fill="rgba(21,128,61,0.16)" stroke="#34d399" stroke-width="1.5" />
-          <rect x="332" y="18" width="336" height="112" rx="13" fill="#0f2922" stroke="#34d399" stroke-width="1.5" />
-          <text x="500" y="41" text-anchor="middle" fill="#a7f3d0" font-size="10" font-weight="600" font-family="var(--mono)">2 · GENERALIST TRANSFER POLICY</text>
-          <text x="500" y="65" text-anchor="middle" fill="#ffffff" font-size="15.5" font-weight="700" font-family="var(--serif)">${UI.esc(pnpState.modelId)} (${pnpState.obsDim}-dim)</text>
-          <text x="500" y="87" text-anchor="middle" fill="#f2a93b" font-size="11" font-family="var(--mono)">${UI.esc(modeTag)} · ${effKwTxt} (act ${actVal.toFixed(2)})</text>
-          <text x="500" y="110" text-anchor="middle" fill="#93c5fd" font-size="10.5" font-family="var(--mono)">5-Dim Compat: ${compatPct} · ${UI.esc(verdictTxt)}</text>
+      const drawerOpen = drawerEl && !drawerEl.hidden;
+      const customLeaf = `
+        <button class="pnp-leaf pnp-leaf--custom ${isCustom ? "is-active" : ""}" type="button" id="pnp-var-toggle">
+          <span>${isCustom ? `${custom.capacity} kWh · ${custom.power_limit} kW` : "+ Custom Variant"}</span>
+          <span class="mono" style="font-size:0.68rem; color:var(--ink-mute);">${drawerOpen ? "Hide specs" : "Test unseen spec"}</span>
+        </button>`;
 
-          <path class="pnp-wire ${res.was_projected ? "pnp-wire--projected" : "pnp-wire--active"}" d="M 668 63 H 764" />
-          <rect x="764" y="22" width="212" height="82" rx="12" fill="${res.was_projected ? "rgba(242,169,59,0.16)" : "rgba(16,185,129,0.14)"}" stroke="${res.was_projected ? "#f2a93b" : "#34d399"}" />
-          <text x="780" y="44" fill="${res.was_projected ? "#fcd34d" : "#a7f3d0"}" font-size="10" font-weight="700" font-family="var(--mono)">3 · SAFETY PROJECTION</text>
-          <text x="780" y="65" fill="#eef2f0" font-size="13" font-weight="600" font-family="var(--sans)">${res.was_projected ? "Clamped to Bounds" : "0 Violations (Safe)"}</text>
-          <text x="780" y="85" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="var(--mono)">${isOptimized ? `Inference: ${Number(res.latency_ms || 0).toFixed(2)} ms` : "Policy Bypassed (Baseline)"}</text>
+      const shownModel = pnpState.selectedModelId || pnpState.modelId;
+      stageEl.innerHTML = `
+        <div class="pnp-tree-root">
+          <div>
+            <div class="pnp-tree-root__eyebrow">Root Policy · 3 Seen Training Families</div>
+            <div class="pnp-tree-root__title">${UI.esc(shownModel)} (${pnpState.obsDim}-dim SAC)</div>
+            <div class="pnp-tree-root__sub">Target: ${UI.esc(activeTitle)} · raw ${rawVal.toFixed(3)} → ${actVal.toFixed(3)}</div>
+          </div>
+          <div class="pnp-tree-root__live">
+            <span class="pnp-tree-dispatch ${dispatchPillCls}">${isOptimized ? dispatchStr : "Idle (0.00 kW)"}</span>
+            <span class="mono" style="font-size:0.7rem; color:var(--ink-mute);">${safetyTxt}${isOptimized ? ` · ${Number(res.latency_ms || 0).toFixed(1)} ms` : ""}</span>
+          </div>
+        </div>
 
-          ${devNodes}
-        </svg>`;
+        <svg class="pnp-tree-bus" viewBox="0 0 1000 44" preserveAspectRatio="none" aria-hidden="true">
+          ${branchPaths}
+        </svg>
 
-      canvas.querySelectorAll("[data-pnp-idx]").forEach((el) => {
+        <div class="pnp-tree-leaves" style="--leaf-cols:${leafCount};">
+          ${leafCards}
+          ${customLeaf}
+        </div>`;
+
+      stageEl.querySelectorAll("[data-pnp-idx]").forEach((el) => {
         el.addEventListener("click", () => {
           pnpState.customVariant = null;
           pnpState.activeIdx = Number(el.dataset.pnpIdx);
@@ -916,36 +934,7 @@
         });
       });
 
-      dock.innerHTML = displayDevs.map((d, i) => {
-        const plugged = pnpState.plugged.has(i);
-        const isSel = !isCustom && i === pnpState.activeIdx;
-        const pct = Math.round(pnpState.soc * 100);
-        const unseen = !d.in_training_set;
-        return `
-          <div class="pnp-dev ${plugged ? "is-plugged" : ""}" data-dock-idx="${i}" style="${isSel ? "outline:2px solid #f2a93b;" : ""}">
-            <div class="pnp-dev__top">
-              <span class="pnp-dev__name">${UI.esc(d.label || d.asset_id)}</span>
-              <span class="pnp-dev__tag" style="${unseen ? "color:#93c5fd;" : ""}">${unseen ? "UNSEEN" : "SEEN"}</span>
-            </div>
-            <div class="pnp-dev__meta">${UI.esc(d.family)} · ${d.capacity} kWh · ${d.power_limit} kW</div>
-            <div class="pnp-bar"><div class="pnp-bar__fill" style="width:${plugged ? pct : 0}%;"></div></div>
-            <div style="display:flex; gap:6px; margin-top:10px;">
-              <button class="btn btn--sm btn--primary" type="button" data-pnp-select="${i}">Transfer &amp; Dispatch</button>
-              <button class="btn btn--sm btn--ghost pnp-dev__toggle" type="button" data-pnp-toggle="${i}">${plugged ? "Unplug" : "Plug In"}</button>
-            </div>
-          </div>`;
-      }).join("");
-
-      dock.querySelectorAll("[data-pnp-select]").forEach((b) =>
-        b.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          pnpState.customVariant = null;
-          pnpState.activeIdx = Number(b.dataset.pnpSelect);
-          pnpState.plugged.add(pnpState.activeIdx);
-          dispatchPlugPlay();
-        })
-      );
-      dock.querySelectorAll("[data-pnp-toggle]").forEach((b) =>
+      stageEl.querySelectorAll("[data-pnp-toggle]").forEach((b) =>
         b.addEventListener("click", (ev) => {
           ev.stopPropagation();
           pnpState.customVariant = null;
@@ -959,50 +948,17 @@
         })
       );
 
-      UI.$("pnp-var-clear").hidden = !isCustom;
+      UI.$("pnp-var-toggle")?.addEventListener("click", () => {
+        if (drawerEl) drawerEl.hidden = !drawerEl.hidden;
+        renderPlugPlay();
+      });
 
-      const optStatsEl = UI.$("pnp-opt-stats");
-      const replay = tr.replay || {};
-      const rlSummary = replay.controllers && replay.controllers.rl_policy ? replay.controllers.rl_policy.summary : null;
-      const baseSummary = replay.controllers && (replay.controllers.no_control || replay.controllers.plug_and_charge)
-        ? (replay.controllers.no_control || replay.controllers.plug_and_charge).summary
-        : null;
-      const baseCost = baseSummary && baseSummary.cost_ratio != null ? Number(baseSummary.cost_ratio) : 1.0;
-      const basePeak = baseSummary && baseSummary.peak_ratio != null ? Number(baseSummary.peak_ratio) : 1.0;
-      const activeCost = isOptimized && rlSummary && rlSummary.cost_ratio != null ? Number(rlSummary.cost_ratio) : baseCost;
-      const activePeak = isOptimized && rlSummary && rlSummary.peak_ratio != null ? Number(rlSummary.peak_ratio) : basePeak;
-      const costSavedPct = ((baseCost - activeCost) / Math.max(1e-6, baseCost)) * 100;
-      const peakSavedPct = ((basePeak - activePeak) / Math.max(1e-6, basePeak)) * 100;
+      UI.$("pnp-var-clear").hidden = !isCustom;
 
       const badgeEl = UI.$("pnp-live-badge");
       if (badgeEl) {
-        badgeEl.className = `badge ${isOptimized ? "badge--good" : "badge--amber"}`;
+        badgeEl.className = `badge ${isOptimized ? "badge--ok" : "badge--amber"}`;
         badgeEl.textContent = isOptimized ? "OPTIMIZED (Plug & Play)" : "USUAL BASELINE (No Policy)";
-      }
-
-      const activeTitle = isCustom ? `${custom.capacity} kWh / ${custom.power_limit} kW variant` : activeDev.label;
-      if (optStatsEl) {
-        optStatsEl.innerHTML = `
-          <div class="card">
-            <div class="kpi-tile__label">Operating Mode</div>
-            <div class="kpi-tile__val" style="font-size:1.1rem; color:${isOptimized ? "var(--good)" : "var(--ink-mute)"};">${isOptimized ? "Transfer Policy" : "Usual Baseline"}</div>
-            <div class="kpi-tile__sub">${UI.esc(activeTitle)}</div>
-          </div>
-          <div class="card">
-            <div class="kpi-tile__label">Cost Ratio &amp; Savings</div>
-            <div class="kpi-tile__val">${activeCost.toFixed(3)}×</div>
-            <div class="kpi-tile__sub">${isOptimized ? `${costSavedPct >= 0 ? "-" : "+"}${Math.abs(costSavedPct).toFixed(1)}% vs usual` : "0.0% savings"}</div>
-          </div>
-          <div class="card">
-            <div class="kpi-tile__label">Peak Demand Ratio</div>
-            <div class="kpi-tile__val">${activePeak.toFixed(3)}×</div>
-            <div class="kpi-tile__sub">${isOptimized ? `${peakSavedPct >= 0 ? "-" : "+"}${Math.abs(peakSavedPct).toFixed(1)}% vs usual` : "0.0% reduction"}</div>
-          </div>
-          <div class="card">
-            <div class="kpi-tile__label">Safety &amp; Inference Latency</div>
-            <div class="kpi-tile__val">${isOptimized ? (res.was_projected ? "Clamped" : "0 Violations") : "Baseline"}</div>
-            <div class="kpi-tile__sub">${isOptimized ? `/predict ${Number(res.latency_ms || 0).toFixed(2)} ms · replay ${rlSummary?.avg_inference_ms != null ? `${Number(rlSummary.avg_inference_ms).toFixed(2)} ms/step` : "–"}` : "N/A (Policy bypassed)"}</div>
-          </div>`;
       }
 
       renderZeroShotReplay();
@@ -1135,7 +1091,7 @@
       }
       UI.$("pnp-auto").textContent = "Stop Cycle";
       pnpTimer = setInterval(() => {
-        if (!UI.$("pnp-canvas")) {
+        if (!UI.$("pnp-tree-stage")) {
           clearInterval(pnpTimer);
           pnpTimer = null;
           return;
