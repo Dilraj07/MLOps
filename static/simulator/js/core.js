@@ -377,7 +377,7 @@
     if (hash === "drift") return "drift";
     if (hash === "versions") return can("approve_models") ? "approvals" : "observability";
     if (hash === "governance" || hash === "audit") return can("view_audit") ? "audit" : "overview";
-    if (hash === "transfer" || hash === "replay" || hash === "feeder") return "use";
+    if (hash === "transfer" || hash === "replay") return "use";
     return "overview";
   }
 

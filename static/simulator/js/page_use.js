@@ -1,9 +1,8 @@
 /*
  * Page 3: Model Usage & Simulation
- * 3 focused tabs:
+ * 2 focused tabs:
  *   1. 24h Asset Replay      -> /demo/scenarios, /demo/replay
  *   2. Plug & Play Transfer  -> /intel/assets, /intel/compatibility, /demo/transfer, /predict
- *   3. District Feeder       -> /district/coordinate
  */
 (() => {
   "use strict";
@@ -15,12 +14,6 @@
     rl_policy: { label: "Trained model", color: "var(--c-rl)" },
     plug_and_charge: { label: "Plug-and-charge", color: "var(--c-none)", dash: true },
   };
-
-  const BUILDINGS = [
-    { id: "bldg_residential_01", label: "Homes + battery" },
-    { id: "bldg_commercial_02", label: "Office + 50 kW chiller" },
-    { id: "bldg_ev_depot_03", label: "EV depot" },
-  ];
 
   function contiguous(list) {
     const out = [];
@@ -34,11 +27,9 @@
 
   UI.registerPage("use", async (root) => {
     let replayTimer = null;
-    let feederTimer = null;
     let pnpTimer = null;
 
     const replayState = { scenarios: [], data: null, hour: 23, focus: "rl_policy" };
-    const feederState = { data: null, hour: 18, coord: "on" };
     const pnpState = {
       assets: [],
       activeIdx: 0,
@@ -63,14 +54,13 @@
         <div>
           <p class="page-header__eyebrow">Model Usage &amp; Simulation</p>
           <h1 class="page-header__title">Run &amp; Test the Energy Controller</h1>
-          <p class="page-header__sub">Replay 24h schedules, test zero-shot plug-and-play transfer, and balance a district feeder.</p>
+          <p class="page-header__sub">Replay 24h schedules and test zero-shot plug-and-play transfer across seen and unseen assets.</p>
         </div>
       </div>
 
       <div class="subtabs" role="tablist">
         <button class="subtab is-active" type="button" data-tab="replay">24h Asset Replay</button>
         <button class="subtab" type="button" data-tab="plugplay">Plug &amp; Play Transfer</button>
-        <button class="subtab" type="button" data-tab="feeder">District Feeder</button>
       </div>
 
       <!-- TAB 1: REPLAY -->
@@ -216,54 +206,16 @@
           <div id="pnp-explain-panel" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);"></div>
         </div>
       </section>
-
-      <!-- TAB 3: DISTRICT FEEDER -->
-      <section id="use-tab-feeder" hidden>
-        <div class="controls-bar">
-          <div class="field">
-            <label for="u-fd-demand">Building Demand</label>
-            <select id="u-fd-demand">
-              <option value="normal">Typical day</option>
-              <option value="surge" selected>High evening demand</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="u-fd-cap">Feeder Limit <span id="u-fd-cap-v">55 kW</span></label>
-            <input id="u-fd-cap" type="range" min="30" max="90" step="5" value="55" />
-          </div>
-          <div class="field">
-            <label>Coordinator</label>
-            <div class="segmented" id="u-fd-coord">
-              <button type="button" data-c="off">Off</button>
-              <button type="button" data-c="on" class="on">On</button>
-            </div>
-          </div>
-          <div style="display:flex; gap:10px; align-items:center; margin-left:auto;">
-            <input id="u-fd-hr" type="range" min="0" max="23" value="18" style="width:140px;" />
-            <button class="btn btn--primary btn--sm" type="button" id="u-fd-play">Play</button>
-            <span class="mono" id="u-fd-clk" style="font-weight:700;">18:00</span>
-          </div>
-        </div>
-        <div class="grid-2">
-          <div class="card"><div id="u-fd-schem"></div></div>
-          <div class="card">
-            <div class="card__head"><h3 class="card__title">24h Feeder Demand vs Limit</h3><div class="legend" id="u-fd-leg"></div></div>
-            <div class="chart" id="u-fd-chart"></div>
-          </div>
-        </div>
-      </section>
     `;
 
     // ── Tab switching ──────────────────────────────────────────────────
     const switchTab = async (tab) => {
       root.querySelectorAll(".subtab").forEach((b) => b.classList.toggle("is-active", b.dataset.tab === tab));
-      ["replay", "plugplay", "feeder"].forEach((t) => {
+      ["replay", "plugplay"].forEach((t) => {
         UI.$(`use-tab-${t}`).hidden = t !== tab;
       });
       if (tab === "plugplay") await dispatchPlugPlay();
-      if (tab === "feeder" && !feederState.data) await loadFeeder();
       if (tab === "replay") renderReplay();
-      if (tab === "feeder" && feederState.data) renderFeeder();
     };
     root.querySelectorAll(".subtab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
@@ -1139,102 +1091,6 @@
     UI.$("pnp-var-clear").addEventListener("click", () => {
       pnpState.customVariant = null;
       dispatchPlugPlay();
-    });
-
-    // ── Tab 3: Feeder Logic ────────────────────────────────────────────
-    const renderFeeder = () => {
-      const d = feederState.data;
-      if (!d) return;
-      const h = feederState.hour;
-      const r = d[h];
-      const on = feederState.coord === "on";
-      const cap = r.feeder_capacity_kw;
-      const total = on ? r.coordinated_demand_kw : r.uncoordinated_demand_kw;
-      const overload = total > cap + 1e-6;
-      UI.$("u-fd-clk").textContent = UI.hh(h);
-
-      const W = 540, H = 310;
-      const svg = UI.svgEl("svg", { viewBox: `0 0 ${W} ${H}` });
-      const tx = W / 2, ty = 58;
-      const col = overload ? "var(--bad)" : total > cap * 0.85 ? "var(--warn)" : "var(--good)";
-      UI.svgEl("rect", { x: tx - 105, y: ty - 40, width: 210, height: 80, rx: 10, fill: "var(--surface-alt)", stroke: col, "stroke-width": 2 }, svg);
-      UI.svgEl("text", { x: tx, y: ty - 16, "text-anchor": "middle", "font-size": 11, fill: "var(--ink-mute)" }, svg).textContent = "Neighbourhood Transformer";
-      UI.svgEl("text", { x: tx, y: ty + 8, "text-anchor": "middle", "font-size": 21, "font-weight": 700, fill: col }, svg).textContent = `${UI.fmt(total, 1)} kW`;
-      UI.svgEl("text", { x: tx, y: ty + 28, "text-anchor": "middle", "font-size": 11, "font-weight": 600, fill: col }, svg).textContent = overload ? `OVERLOAD (${cap} kW)` : `SAFE (${cap} kW)`;
-
-      BUILDINGS.forEach((b, i) => {
-        const bd = r.building_dispatches[b.id] || {};
-        const kw = on ? bd.coordinated_net_kw : Math.max(0, bd.unconstrained_net_kw);
-        const bx = 95 + i * 175, by = 240;
-        UI.svgEl("path", { d: `M${bx},${by - 40} C${bx},${ty + 90} ${tx},${ty + 80} ${tx},${ty + 40}`, stroke: col, "stroke-width": 2.5, fill: "none" }, svg);
-        UI.svgEl("rect", { x: bx - 74, y: by - 40, width: 148, height: 76, rx: 8, fill: "var(--surface)", stroke: "var(--border-strong)" }, svg);
-        UI.svgEl("text", { x: bx, y: by - 16, "text-anchor": "middle", "font-size": 11, fill: "var(--ink-mute)" }, svg).textContent = b.label;
-        UI.svgEl("text", { x: bx, y: by + 10, "text-anchor": "middle", "font-size": 17, "font-weight": 700, fill: "var(--ink)" }, svg).textContent = `${UI.fmt(kw, 1)} kW`;
-      });
-      UI.$("u-fd-schem").replaceChildren(svg);
-
-      UI.drawChart(UI.$("u-fd-chart"), {
-        hours: d.map((x) => x.hour),
-        playhead: h,
-        leftLabel: "Grid kW",
-        yRange: UI.niceRange(d.flatMap((x) => [x.uncoordinated_demand_kw, x.coordinated_demand_kw, cap]), 0.1, true),
-        series: [
-          { values: d.map((x) => x.uncoordinated_demand_kw), color: "var(--bad)", dash: true, width: on ? 1.5 : 2.5 },
-          { values: d.map((x) => x.coordinated_demand_kw), color: "var(--good)", width: on ? 2.5 : 1.5 },
-        ],
-        refs: [{ y: cap, color: "var(--ink)", label: `limit ${cap} kW` }],
-      });
-      UI.legend(UI.$("u-fd-leg"), [
-        { label: "Without coordinator", color: "var(--bad)", dash: true },
-        { label: "With coordinator", color: "var(--good)" },
-      ]);
-    };
-
-    const loadFeeder = async () => {
-      const cap = Number(UI.$("u-fd-cap").value);
-      const surge = UI.$("u-fd-demand").value === "surge";
-      try {
-        feederState.data = await Promise.all(
-          Array.from({ length: 24 }, (_, h) => {
-            const body = { hour: h, feeder_capacity_kw: cap };
-            if (surge && h >= 17 && h <= 21) body.requested_actions = Object.fromEntries(BUILDINGS.map((b) => [b.id, 1.0]));
-            return UI.post("/district/coordinate", body);
-          })
-        );
-        renderFeeder();
-      } catch (e) {
-        UI.toast(e.message);
-      }
-    };
-
-    UI.$("u-fd-cap").addEventListener("input", () => (UI.$("u-fd-cap-v").textContent = `${UI.$("u-fd-cap").value} kW`));
-    UI.$("u-fd-cap").addEventListener("change", loadFeeder);
-    UI.$("u-fd-demand").addEventListener("change", loadFeeder);
-    UI.$("u-fd-hr").addEventListener("input", () => {
-      feederState.hour = Number(UI.$("u-fd-hr").value);
-      renderFeeder();
-    });
-    UI.$("u-fd-coord").querySelectorAll("button").forEach((b) =>
-      b.addEventListener("click", () => {
-        feederState.coord = b.dataset.c;
-        UI.$("u-fd-coord").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-        renderFeeder();
-      })
-    );
-    UI.$("u-fd-play").addEventListener("click", () => {
-      if (feederTimer) {
-        clearInterval(feederTimer);
-        feederTimer = null;
-        UI.$("u-fd-play").textContent = "Play";
-        return;
-      }
-      UI.$("u-fd-play").textContent = "Pause";
-      feederTimer = setInterval(() => {
-        if (!UI.$("u-fd-chart")) { clearInterval(feederTimer); feederTimer = null; return; }
-        feederState.hour = (feederState.hour + 1) % 24;
-        UI.$("u-fd-hr").value = feederState.hour;
-        renderFeeder();
-      }, 650);
     });
 
     // Boot Replay tab immediately

@@ -285,7 +285,7 @@
         <div class="kpi-card">
           <span class="kpi-card__label">Simulation Sandbox</span>
           <span class="kpi-card__value">8 Assets</span>
-          <span class="kpi-card__meta">Battery · EV · Thermal · Chiller · PV · Feeder</span>
+          <span class="kpi-card__meta">Battery · EV · Thermal · Chiller · PV</span>
         </div>`;
     }
 
