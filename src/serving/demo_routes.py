@@ -23,12 +23,13 @@ class ReplayRequest(BaseModel):
 
 
 class TransferDemoRequest(BaseModel):
-    """Zero-shot asset swap request; overrides create an unseen variant of a descriptor."""
+    """Zero-shot asset swap with optional descriptor overrides and storage start charge."""
     model_config = ConfigDict(protected_namespaces=())
     descriptor_path: str
     overrides: Optional[Dict[str, float]] = None
     scenario_id: str = "training_day"
     model_id: Optional[str] = None
+    initial_soc: Optional[float] = Field(None, ge=0.0, le=1.0)
 
 
 class DriftRunRequest(BaseModel):
@@ -85,6 +86,7 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
                 }
             try:
                 from stable_baselines3 import SAC
+
                 from src.serving.model_compat import load_sb3_model
                 m = load_sb3_model(SAC, cand_path)
                 if getattr(m.observation_space, "shape", (0,))[0] != 9 + demo.STATE_DIM:
@@ -170,7 +172,7 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
         except (ValueError, OSError) as e:
             raise HTTPException(status_code=400, detail=str(e))
         policy, model_info = _policy(req.model_id)
-        result = demo.transfer_demo(desc, in_training, policy, req.scenario_id)
+        result = demo.transfer_demo(desc, in_training, policy, req.scenario_id, initial_soc=req.initial_soc)
         result["model"] = model_info
         return result
 

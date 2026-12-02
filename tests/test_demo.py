@@ -68,6 +68,33 @@ def test_ev_replay_reports_unserved_energy():
     assert res["session"]["departure_hour"] == 8
 
 
+def test_transfer_storage_uses_requested_starting_charge_and_preserves_safety():
+    desc = AssetDescriptor.load_yaml("configs/descriptors/unseen_supercapacitor_buffer.yaml")
+    replay = demo.transfer_demo(desc, False, lambda _: -1.0, "heatwave_peak", initial_soc=0.85)["replay"]
+    assert all(ctrl["series"][0]["soc_before"] == 0.85 for ctrl in replay["controllers"].values())
+    rows = replay["controllers"]["rl_policy"]["series"]
+    assert rows[0]["battery_kw"] < 0
+    assert rows[0]["soc"] == 0.10
+    assert rows[1]["requested_kw"] == -15.0
+    assert rows[1]["battery_kw"] == 0.0
+    assert rows[1]["projected"] is True
+
+
+def test_deferrable_replay_reports_hourly_power_and_tariff_context():
+    desc = AssetDescriptor.load_yaml("configs/descriptors/agricultural_irrigation_pump_15kw.yaml")
+    replay = demo.transfer_demo(desc, False, lambda obs: 0.75, "heatwave_peak")["replay"]
+    assert replay["deferrable_dispatch"] == {"energy_quota_kwh": 45.0, "quota_deadline_hour": 24}
+    for result in replay["controllers"].values():
+        rows = result["series"]
+        assert [row["hour"] for row in rows] == list(range(24))
+        assert [row["price"] for row in rows] == replay["scenario"]["price"]
+        assert result["summary"]["service_delivered_kwh"] == pytest.approx(sum(row["grid_kw"] for row in rows))
+        assert result["summary"]["total_cost_usd"] == pytest.approx(sum(row["grid_kw"] * row["price"] for row in rows))
+    rl = replay["controllers"]["rl_policy"]["series"]
+    assert rl[0]["grid_kw"] == 11.25
+    assert rl[4]["grid_kw"] == 0.0 and rl[4]["projected"] is True
+
+
 def test_projection_probe_engages_both_layers():
     out = demo.project_storage_action(_battery(), soc=0.93, requested_action=3.0)
     assert out["output_bound_engaged"] is True and out["bounded_action"] == 1.0
@@ -104,6 +131,11 @@ def test_demo_routes(monkeypatch):
     assert body["in_training_set"] is False and body["fine_tuning_steps"] == 0
     assert body["replay_kind"] == "ev"
     assert 0.0 <= body["compatibility"]["overall_score"] <= 1.0
+
+    storage = client.post("/demo/transfer", json={"descriptor_path": BATTERY, "initial_soc": 0.85})
+    assert storage.status_code == 200
+    assert storage.json()["replay"]["verification"]["initial_soc"] == 0.85
+    assert client.post("/demo/transfer", json={"descriptor_path": BATTERY, "initial_soc": 1.01}).status_code == 422
 
     assert client.post("/demo/replay", json={"scenario_id": "nope"}).status_code == 404
     assert client.post("/demo/transfer", json={"descriptor_path": "../../etc/passwd"}).status_code == 400

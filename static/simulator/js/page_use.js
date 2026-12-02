@@ -44,7 +44,6 @@
       modelId: "generalist_sac",
       selectedModelId: "",
       versions: [],
-      selectedHour: 18,
       obsDim: 51,
       tick: 0,
     };
@@ -121,15 +120,15 @@
         <div id="pnp-error-banner" hidden style="margin-bottom:12px; padding:10px 14px; border-radius:8px; background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.35); color:var(--bad); font-size:0.84rem;"></div>
         <form class="controls-bar" onsubmit="return false">
           <div class="field" style="min-width:200px;">
-            <label for="pnp-model-sel">1 · Model Checkpoint</label>
+            <label for="pnp-model-sel">1 · Replay checkpoint</label>
             <select id="pnp-model-sel"></select>
           </div>
           <div class="field">
-            <label for="pnp-soc">Device SOC <span id="pnp-soc-val">55%</span></label>
+            <label for="pnp-soc">Storage starting charge <span id="pnp-soc-val">55%</span></label>
             <input id="pnp-soc" type="range" min="5" max="98" step="1" value="55" />
           </div>
           <div class="field">
-            <label for="pnp-price">Grid Tariff <span id="pnp-price-val">$0.24</span></label>
+            <label for="pnp-price">Single-step tariff <span id="pnp-price-val">$0.24</span></label>
             <input id="pnp-price" type="range" min="0.06" max="0.48" step="0.02" value="0.24" />
           </div>
           <div class="field">
@@ -191,14 +190,13 @@
         <div class="card" style="margin-top:14px;" id="pnp-replay-card">
           <div class="card__head">
             <div>
-              <h3 class="card__title" id="pnp-tr-ch-title">Step 3 &amp; 4 · Zero-Shot 24h Replay &amp; Hourly Explainability</h3>
+              <h3 class="card__title" id="pnp-tr-ch-title">Step 3 · Zero-Shot 24h Replay</h3>
               <p class="card__sub" id="pnp-tr-note"></p>
             </div>
             <div class="legend" id="pnp-tr-leg"></div>
           </div>
           <div class="chart" id="pnp-tr-chart"></div>
           <div class="table-wrap" style="margin-top:12px;"><table class="score" id="pnp-tr-tbl"></table></div>
-          <div id="pnp-explain-panel" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);"></div>
         </div>
       </section>
     `;
@@ -534,107 +532,6 @@
       }
     };
 
-    const renderHourlyExplain = () => {
-      const box = UI.$("pnp-explain-panel");
-      const t = pnpState.transfer;
-      if (!box || !t || !t.replay || !t.replay.controllers) {
-        if (box) box.innerHTML = "";
-        return;
-      }
-      const ctrls = t.replay.controllers;
-      const rl = ctrls.rl_policy || ctrls.tou_rbc || Object.values(ctrls)[0];
-      if (!rl || !rl.series || !rl.series.length) {
-        box.innerHTML = "";
-        return;
-      }
-      const rows = rl.series;
-      const clampedRows = rows.filter((r) => r.projected);
-      const peakRow = rows.reduce((a, b) => (b.price > a.price ? b : a), rows[0]);
-      const maxChgRow = rows.reduce((a, b) => ((b.battery_kw ?? b.charge_kw ?? 0) > (a.battery_kw ?? a.charge_kw ?? 0) ? b : a), rows[0]);
-      const maxDisRow = rows.reduce((a, b) => ((b.battery_kw ?? 0) < (a.battery_kw ?? 0) ? b : a), rows[0]);
-
-      let picked = rows.find((r) => r.hour === pnpState.selectedHour);
-      if (!picked) {
-        picked = clampedRows[0] || peakRow || rows[0];
-        pnpState.selectedHour = picked.hour;
-      }
-
-      const reqKw = picked.requested_kw != null ? Number(picked.requested_kw) : Number(picked.action || 0) * Number(t.asset?.power_limit || 5);
-      const appKw = picked.battery_kw != null ? Number(picked.battery_kw) : Number(picked.charge_kw ?? picked.grid_kw ?? 0);
-      const clamped = Boolean(picked.projected);
-      const clampReason = clamped
-        ? `Safety projection clamped requested ${reqKw.toFixed(2)} kW to ${appKw.toFixed(2)} kW to satisfy SOC / power bounds.`
-        : "Action within SOC and power limits — no safety clamping needed.";
-
-      const dirWord = appKw > 0.05 ? `charged +${appKw.toFixed(2)} kW` : appKw < -0.05 ? `discharged ${Math.abs(appKw).toFixed(2)} kW` : "held idle (0.00 kW)";
-      const priceCtx = picked.price >= peakRow.price - 1e-6 ? "peak tariff" : picked.price <= Math.min(...rows.map((x) => x.price)) + 1e-6 ? "off-peak tariff" : "mid-tier tariff";
-      const whyText = `At ${UI.hh(picked.hour)} (${priceCtx} $${UI.fmt(picked.price, 2)}/kWh, starting SOC ${picked.soc_before != null ? Math.round(picked.soc_before * 100) : "–"}%), the RL agent requested action ${UI.fmt(picked.action, 2)} (${UI.fmt(reqKw, 2)} kW) and the asset ${dirWord}.${clamped ? " The safety layer intervened to keep physical bounds." : ""}`;
-
-      const chips = [
-        { hr: peakRow.hour, label: `Peak Tariff (${UI.hh(peakRow.hour)} · $${UI.fmt(peakRow.price, 2)})`, cls: "btn--ghost" },
-        ...(clampedRows.length ? [{ hr: clampedRows[0].hour, label: `Safety Clamped (${UI.hh(clampedRows[0].hour)})`, cls: "btn--ghost" }] : []),
-        ...(maxDisRow.battery_kw < -0.05 ? [{ hr: maxDisRow.hour, label: `Max Discharge (${UI.hh(maxDisRow.hour)})`, cls: "btn--ghost" }] : []),
-        ...( (maxChgRow.battery_kw ?? maxChgRow.charge_kw ?? 0) > 0.05 ? [{ hr: maxChgRow.hour, label: `Max Charge (${UI.hh(maxChgRow.hour)})`, cls: "btn--ghost" }] : []),
-      ];
-
-      box.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <div>
-            <strong style="font-size:0.92rem;">Step 4 · Hourly RL Decision Inspector (${UI.hh(picked.hour)})</strong>
-            <span class="card__sub" style="margin-left:8px;">Jump to key moments or click any hour in the 24h action strip below</span>
-          </div>
-          <span class="badge ${clamped ? "badge--amber" : "badge--ok"}">${clamped ? `Safety Clamped (${clampedRows.length}h total)` : "Passed Safety Layer (0 clamps)"}</span>
-        </div>
-        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; align-items:center;">
-          <span class="card__sub" style="margin-right:4px;">Key hours:</span>
-          ${chips.map((ch) => `<button type="button" class="btn btn--sm ${ch.hr === picked.hour ? "btn--primary" : ch.cls}" data-pnp-hr="${ch.hr}" style="font-size:0.75rem;">${UI.esc(ch.label)}</button>`).join("")}
-        </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(34px, 1fr)); gap:4px; margin-bottom:12px;">
-          ${rows.map((r) => {
-            const kw = Number(r.battery_kw ?? r.charge_kw ?? 0);
-            const isSel = r.hour === picked.hour;
-            const bg = r.projected ? "rgba(217,119,6,0.22)" : kw > 0.05 ? "rgba(16,185,129,0.18)" : kw < -0.05 ? "rgba(59,130,246,0.18)" : "var(--surface-alt)";
-            const brd = isSel ? "2px solid var(--ink)" : r.projected ? "1px solid var(--amber)" : "1px solid var(--border)";
-            return `<button type="button" data-pnp-hr="${r.hour}" title="${UI.hh(r.hour)}: ${kw.toFixed(2)} kW @ $${r.price.toFixed(2)}" style="padding:4px 2px; border-radius:6px; border:${brd}; background:${bg}; cursor:pointer; text-align:center; font-family:var(--mono); font-size:0.68rem; color:var(--ink);">
-              <div style="font-weight:${isSel ? "700" : "500"};">${String(r.hour).padStart(2, "0")}</div>
-              <div style="font-size:0.62rem; color:var(--ink-soft);">${kw >= 0 ? "+" : ""}${kw.toFixed(1)}</div>
-            </button>`;
-          }).join("")}
-        </div>
-        <div style="padding:10px 12px; border-radius:8px; background:var(--surface-alt); border-left:3px solid ${clamped ? "var(--amber)" : "var(--good)"}; font-size:0.82rem; margin-bottom:10px;">
-          <strong>Why this decision:</strong> ${UI.esc(whyText)}
-        </div>
-        <div class="grid-4" style="gap:10px;">
-          <div class="kpi-card">
-            <span class="kpi-card__label">Input Conditions</span>
-            <span class="kpi-card__value" style="font-size:0.95rem;">$${UI.fmt(picked.price, 2)}/kWh · SOC ${picked.soc_before != null ? Math.round(picked.soc_before * 100) : "–"}%</span>
-            <span class="kpi-card__meta">Load ${UI.fmt(picked.load_kw ?? 0, 2)} kW · PV ${UI.fmt(picked.pv_kw ?? 0, 2)} kW</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-card__label">Policy Requested</span>
-            <span class="kpi-card__value" style="font-size:0.95rem;">act ${UI.fmt(picked.action, 3)}</span>
-            <span class="kpi-card__meta">Requested ${UI.fmt(reqKw, 2)} kW</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-card__label">Simulator Applied</span>
-            <span class="kpi-card__value" style="font-size:0.95rem;">${UI.fmt(appKw, 2)} kW</span>
-            <span class="kpi-card__meta">End SOC ${picked.soc != null ? Math.round(picked.soc * 100) : "–"}% · Cost $${UI.fmt(picked.cost_usd, 3)}</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-card__label">Safety Projection</span>
-            <span class="kpi-card__value" style="font-size:0.95rem; color:${clamped ? "var(--amber-ink)" : "var(--good)"};">${clamped ? "Modified" : "Passed"}</span>
-            <span class="kpi-card__meta">${UI.esc(clampReason)}</span>
-          </div>
-        </div>`;
-
-      box.querySelectorAll("[data-pnp-hr]").forEach((b) =>
-        b.addEventListener("click", () => {
-          pnpState.selectedHour = Number(b.dataset.pnpHr);
-          renderHourlyExplain();
-        })
-      );
-    };
-
     const renderZeroShotReplay = () => {
       const t = pnpState.transfer;
       const ch = UI.$("pnp-tr-chart");
@@ -646,7 +543,9 @@
 
       const c = t.compatibility || {};
       const assetName = (t.asset?.asset_id || "").replaceAll("_", " ");
-      noteEl.textContent = `${assetName} · Nearest training asset: ${c.nearest_train_asset || "–"} · Predicted gap: ${UI.fmt(c.predicted_transfer_gap, 3)}`;
+      noteEl.textContent = `${assetName} · Replay checkpoint: ${t.model?.model_id || "unavailable"} · Nearest training asset: ${c.nearest_train_asset || "–"} · Predicted gap: ${UI.fmt(c.predicted_transfer_gap, 3)}`;
+      const version = pnpState.versions.find((v) => v.model_id === t.model?.model_id);
+      if (version?.gate_decision === "FAIL") noteEl.textContent += " · This checkpoint failed its production evaluation.";
 
       if (t.replay_kind === "ev") {
         const r = t.replay;
@@ -658,7 +557,6 @@
           yRange: [0, 100],
           leftLabel: "SOC %",
           yFmt: (v) => v.toFixed(0),
-          onHourClick: (h) => { pnpState.selectedHour = h; renderHourlyExplain(); },
           series: ctrls.map((k) => ({ values: r.controllers[k].series.map((x) => x.soc * 100), color: CTRL[k].color, dash: CTRL[k].dash, dots: true })),
           refs: [{ y: r.session.target_soc * 100, color: "var(--good)", label: `Target ${Math.round(r.session.target_soc * 100)}%` }],
         });
@@ -672,26 +570,32 @@
       } else if (t.replay_kind === "storage") {
         const r = t.replay;
         const ctrls = Object.keys(r.controllers);
+        const dispatch = r.deferrable_dispatch;
+        const controllerLabel = (key) => dispatch && key === "no_control" ? "Fixed 08:00 start" : CTRL[key].label;
         const hours = r.scenario.price.map((_, i) => i);
-        titleEl.textContent = `Zero-Shot 24h Grid Import vs Tariff (${r.scenario.label})`;
+        titleEl.textContent = dispatch
+          ? `Hourly Asset Power and Billing Tariff (${r.scenario.label})`
+          : `Zero-Shot 24h Grid Power vs Tariff (${r.scenario.label})`;
+        if (dispatch) {
+          noteEl.textContent += ` · ${dispatch.energy_quota_kwh} kWh demo quota by end of day. The chart shows asset power only. This replay uses a demo quota rather than the descriptor’s service deadline or efficiency. Billing and the Price Rule use the scenario tariff. The trained policy receives the simulator’s internal tariff.`;
+        }
         UI.drawChart(ch, {
           hours,
-          leftLabel: "grid kW",
+          leftLabel: dispatch ? "asset kW" : "grid kW",
           rightLabel: "$/kWh",
-          onHourClick: (h) => { pnpState.selectedHour = h; renderHourlyExplain(); },
           yRange: UI.niceRange(ctrls.flatMap((k) => r.controllers[k].series.map((x) => x.grid_kw)), 0.12, true),
           y2Range: [0, Math.max(...r.scenario.price) * 1.25],
           series: [
-            ...ctrls.map((k) => ({ values: r.controllers[k].series.map((x) => x.grid_kw), color: CTRL[k].color, dash: CTRL[k].dash })),
+            ...ctrls.map((k) => ({ values: r.controllers[k].series.map((x) => x.grid_kw), type: "step", color: CTRL[k].color, dash: CTRL[k].dash })),
             { values: r.scenario.price, type: "step", axis: "right", color: "var(--c-price)", width: 1.6, dash: true },
           ],
         });
         UI.legend(leg, [
-          ...ctrls.map((k) => ({ label: CTRL[k].label, color: CTRL[k].color, dash: CTRL[k].dash })),
+          ...ctrls.map((k) => ({ label: controllerLabel(k), color: CTRL[k].color, dash: CTRL[k].dash })),
           { label: "Tariff ($/kWh)", color: "var(--c-price)", dash: true },
         ]);
         tbl.innerHTML =
-          `<tr><th>Controller</th><th class="num">Cost Ratio</th><th class="num">Peak Ratio</th><th class="num">Service kWh</th><th class="num">Peak Gate</th></tr>` +
+          `<tr><th>Controller</th><th class="num">Cost</th><th class="num">Cost Ratio</th><th class="num">Peak kW</th><th class="num">Peak Ratio</th><th class="num">${dispatch ? "Asset Energy" : "Service"} kWh</th><th class="num">Peak Gate</th></tr>` +
           ctrls.map((k) => {
             const s = r.controllers[k].summary;
             const pr = Number(s.peak_ratio);
@@ -700,7 +604,7 @@
               : pr <= 1.05
                 ? `<td class="num good">PASS</td>`
                 : `<td class="num bad">FAIL</td>`;
-            return `<tr><td>${CTRL[k].label}</td><td class="num">${UI.fmt(s.cost_ratio, 3)}</td><td class="num">${UI.fmt(s.peak_ratio, 3)}</td><td class="num">${UI.fmt(s.service_delivered_kwh ?? 0, 1)}</td>${gateCell}</tr>`;
+            return `<tr><td>${controllerLabel(k)}</td><td class="num">$${UI.fmt(s.total_cost_usd, 2)}</td><td class="num">${UI.fmt(s.cost_ratio, 3)}</td><td class="num">${UI.fmt(s.peak_grid_kw, 2)}</td><td class="num">${UI.fmt(s.peak_ratio, 3)}</td><td class="num">${UI.fmt(s.service_delivered_kwh, 1)}</td>${gateCell}</tr>`;
           }).join("");
       } else {
         titleEl.textContent = "Compatibility Assessment";
@@ -708,7 +612,6 @@
         leg.innerHTML = "";
         tbl.innerHTML = "";
       }
-      renderHourlyExplain();
     };
 
     const renderPlugPlay = () => {
@@ -806,11 +709,11 @@
           <span class="mono" style="font-size:0.68rem; color:var(--ink-mute);">${drawerOpen ? "Hide specs" : "Test unseen spec"}</span>
         </button>`;
 
-      const shownModel = pnpState.selectedModelId || pnpState.modelId;
+      const shownModel = pnpState.modelId;
       stageEl.innerHTML = `
         <div class="pnp-tree-root">
           <div>
-            <div class="pnp-tree-root__eyebrow">Root Policy · 3 Seen Training Families</div>
+            <div class="pnp-tree-root__eyebrow">Serving model · Single-step probe</div>
             <div class="pnp-tree-root__title">${UI.esc(shownModel)} (${pnpState.obsDim}-dim SAC)</div>
             <div class="pnp-tree-root__sub">Target: ${UI.esc(activeTitle)} · raw ${rawVal.toFixed(3)} → ${actVal.toFixed(3)}</div>
           </div>
@@ -913,13 +816,15 @@
         observation[5] = 1.0;
 
         const chosenModel = pnpState.selectedModelId || pnpState.modelId;
+        const transferRequest = {
+          descriptor_path: targetPath,
+          overrides,
+          scenario_id: "heatwave_peak",
+          model_id: chosenModel || null,
+          initial_soc: pnpState.soc,
+        };
         const [transferRes, predRes] = await Promise.all([
-          UI.post("/demo/transfer", {
-            descriptor_path: targetPath,
-            overrides,
-            scenario_id: "heatwave_peak",
-            model_id: chosenModel || null,
-          }),
+          UI.post("/demo/transfer", transferRequest),
           isOptimized
             ? UI.post("/predict", {
                 observation,

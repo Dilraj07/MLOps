@@ -89,7 +89,7 @@ def _build_scenarios() -> Dict[str, Dict[str, Any]]:
         },
         "heatwave_peak": {
             "label": "Heatwave evening peak",
-            "description": "Air-conditioning pushes the evening load up and the peak tariff rises to $0.40/kWh.",
+            "description": "Afternoon cooling raises load. The morning and evening peak tariff is $0.50/kWh.",
             "price": [_tou_price(h, peak=0.5) for h in hours],
             "load_kw": [
                 round(_env_load(h) + (3.0 * np.sin(np.pi * (h - 13) / 10) if 13 <= h <= 23 else 0.0), 3)
@@ -345,7 +345,7 @@ def replay_storage(
             "same_tariff": True,
             "same_net_load": True,
             "same_constraints": True,
-            "initial_soc": initial_soc,
+            "initial_soc": results["no_control"]["series"][0]["soc_before"],
             "capacity_kwh": descriptor.capacity,
             "power_limit_kw": descriptor.power_limit,
             "efficiency": descriptor.efficiency,
@@ -634,7 +634,10 @@ def replay_deferrable_or_pv(
         s["cost_ratio"] = round(s["total_cost_usd"] / base["total_cost_usd"], 4) if base["total_cost_usd"] else 1.0
         s["peak_ratio"] = round(s["peak_grid_kw"] / base["peak_grid_kw"], 4) if base["peak_grid_kw"] else 1.0
 
-    return {"scenario": {"id": scenario_id, **scenario, "synthetic": True}, "asset": descriptor.to_dict(), "controllers": results}
+    replay = {"scenario": {"id": scenario_id, **scenario, "synthetic": True}, "asset": descriptor.to_dict(), "controllers": results}
+    if not is_pv:
+        replay["deferrable_dispatch"] = {"energy_quota_kwh": target_kwh, "quota_deadline_hour": 24}
+    return replay
 
 
 def _compatibility_factors(desc: AssetDescriptor, nearest: Optional[str]) -> Dict[str, str]:
@@ -649,7 +652,7 @@ def _compatibility_factors(desc: AssetDescriptor, nearest: Optional[str]) -> Dic
 
 
 def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Optional[PolicyFn],
-                  scenario_id: str = "training_day") -> Dict[str, Any]:
+                  scenario_id: str = "training_day", *, initial_soc: Optional[float] = None) -> Dict[str, Any]:
     """Compatibility assessment plus a zero-shot replay (no fine-tuning) for one asset.
 
     Args:
@@ -657,6 +660,7 @@ def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Opt
         in_training: Whether this exact descriptor is in the policy's training set.
         policy_fn: RL policy wrapper, or None.
         scenario_id: Scenario used for storage replays.
+        initial_soc: Starting charge fraction for storage replays (default 0.5).
 
     Returns:
         Dict with ``compatibility`` (verdict, score, per-dimension scores), ``replay_kind``
@@ -674,7 +678,9 @@ def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Opt
         "warnings": report.warnings,
     }
     if descriptor.family in STORAGE_FAMILIES:
-        kind, replay = "storage", replay_storage(descriptor, scenario_id, policy_fn)
+        kind, replay = "storage", replay_storage(
+            descriptor, scenario_id, policy_fn, initial_soc=0.5 if initial_soc is None else initial_soc,
+        )
     elif descriptor.family in EV_FAMILIES:
         kind, replay = "ev", replay_ev(descriptor, policy_fn)
     elif descriptor.family in THERMAL_FAMILIES:

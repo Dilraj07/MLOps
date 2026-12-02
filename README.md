@@ -304,6 +304,14 @@ A standalone page (`static/simulator/`) served by the API, separate from the Str
 
 Backend: `src/serving/demo.py` and `/demo/*` routes in `src/serving/demo_routes.py`. Scenario inputs are synthetic; all results come from the environment physics and the loaded model, and demo traffic does not enter the drift-monitor buffer.
 
+The deferrable-load transfer replay plots hourly asset power and the billing tariff.
+It uses a simplified end-of-day energy quota. The scenario tariff is used for billing
+and the Price Rule. The trained policy receives the simulator's internal tariff.
+
+For storage in Plug & Play, the starting-charge slider sets the same initial charge for
+all controllers in the replay. The single-step probe uses the serving model, and
+the replay displays the checkpoint it used.
+
 Approvals recheck pending candidates against the safety gate. Approval also requires
 the original checkpoint file at the candidate's registered `model_path` on the
 serving host. Evaluation JSON files contain metrics only.
