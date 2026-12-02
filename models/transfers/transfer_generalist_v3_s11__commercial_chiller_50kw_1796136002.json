@@ -1,0 +1,37 @@
+{
+  "model_id": "transfer_generalist_v3_s11__commercial_chiller_50kw_1796136002",
+  "kind": "transferred_model_lineage",
+  "source_model_id": "generalist_v3_s11",
+  "target_asset": {
+    "asset_id": "commercial_chiller_50kw",
+    "family": "cooling_device",
+    "capacity": 50.0,
+    "power_limit": 50.0,
+    "efficiency": 0.94,
+    "action_type": "continuous",
+    "action_min": 0.0,
+    "action_max": 1.0,
+    "service_requirement": null,
+    "deadline": null,
+    "response_time": "medium",
+    "reversible": false,
+    "notes": "Commercial variable-speed HVAC chiller"
+  },
+  "target_dataset": [
+    "smoke_2023"
+  ],
+  "transfer_strategy": "Frozen policy + I/O adapter",
+  "fine_tune_steps": 500,
+  "compatibility_verdict": "adapter_based_transfer",
+  "compatibility_score": 0.6253,
+  "based_on_recorded_run": [
+    "reports/experiments/E2_cross_family.csv",
+    "reports/experiments/E3_few_shot.csv",
+    "reports/experiments/E5_compatibility.csv"
+  ],
+  "empirical_final_suitability": "direct_transfer",
+  "weights_trained": true,
+  "provenance": "live_fine_tune",
+  "created_at": 1796136002,
+  "note": ""
+}

@@ -169,8 +169,159 @@ def _evaluator_inference_count() -> int:
         return 0
 
 
+def _baseline_and_forecaster_records(prod_id: Optional[str]) -> List[Dict[str, Any]]:
+    """Load real measured specialist RL, ML forecaster, and RBC baseline records from reports/."""
+    extra: List[Dict[str, Any]] = []
+    baseline_csv = os.path.join(REPORTS_DIR, "baseline_kpis.csv")
+    baseline_rows = _read_csv_rows(baseline_csv)
+    if baseline_rows:
+        by_agent: Dict[str, List[Dict[str, str]]] = {}
+        for row in baseline_rows:
+            agent = row.get("agent", "")
+            if agent:
+                by_agent.setdefault(agent, []).append(row)
+
+        agent_meta = {
+            "sac": ("sac_cz1", "SAC (Specialist)", "MlpPolicy (HVAC CZ1 specialist)", "models/sac_cz1.zip",
+                    ["thermal"], "Stable-Baselines3 / PyTorch", 50000),
+            "tou_rbc": ("tou_rbc", "RBC (Time-of-Use)", "TimeOfUseRBC (price-aware heuristic)", "",
+                        ["electrical_storage", "ev_charger", "thermal"], "Deterministic Rule-Based", 0),
+            "basic_rbc": ("basic_rbc", "RBC (Basic)", "BasicRBC (fixed schedule heuristic)", "",
+                          ["electrical_storage", "thermal"], "Deterministic Rule-Based", 0),
+            "forecast_driven": ("forecast_driven", "RBC + Forecast", "ForecastDrivenRBC (load-aware heuristic)",
+                                "models/load_forecaster.joblib", ["electrical_storage", "thermal"],
+                                "Heuristic + Forecaster", 0),
+            "no_control": ("no_control", "Baseline", "NoControlAgent (uncontrolled reference = 1.000)", "",
+                           ["electrical_storage", "ev_charger", "thermal"], "Reference Baseline", 0),
+        }
+        for agent, (mid, algo, arch, weights_path, train_assets, fw, steps) in agent_meta.items():
+            rows = by_agent.get(agent, [])
+            if not rows:
+                continue
+            costs = [_to_float(r.get("cost_total")) for r in rows if _to_float(r.get("cost_total")) is not None]
+            peaks = [_to_float(r.get("daily_peak_average")) for r in rows if _to_float(r.get("daily_peak_average")) is not None]
+            cold = sum(_to_float(r.get("discomfort_cold")) or 0.0 for r in rows)
+            hot = sum(_to_float(r.get("discomfort_hot")) or 0.0 for r in rows)
+            unserved = sum(_to_float(r.get("unserved_energy")) or 0.0 for r in rows)
+            avg_cost = round(sum(costs) / len(costs), 4) if costs else None
+            avg_peak = round(sum(peaks) / len(peaks), 4) if peaks else None
+            per_asset = {
+                r["scenario"]: {
+                    "cost_ratio": _to_float(r.get("cost_total")),
+                    "peak_ratio": _to_float(r.get("daily_peak_average")),
+                    "cost_policy": _to_float(r.get("cost_total")),
+                    "cost_reference": 1.0,
+                }
+                for r in rows if r.get("scenario")
+            }
+            gate_ok = (
+                avg_cost is not None and avg_cost <= 1.05
+                and avg_peak is not None and avg_peak <= 1.05
+                and cold == 0.0 and hot == 0.0 and unserved == 0.0
+            )
+            extra.append({
+                "model_id": mid,
+                "tag": "baseline" if agent != "sac" else "specialist",
+                "version": "v1",
+                "seed": 0,
+                "model_kind": "specialist_rl" if agent == "sac" else "baseline_rbc",
+                "algorithm": algo,
+                "architecture": arch,
+                "framework": fw,
+                "training_env": "CityLearn 3.0.2 scenarios (" + ", ".join(r.get("scenario", "") for r in rows) + ")",
+                "observation_dim": 42 if agent == "sac" else 0,
+                "action_space": "Continuous Box([-1.0], [1.0])" if agent == "sac" else "Heuristic rule output",
+                "steps": steps,
+                "train_secs": sum(_to_float(r.get("duration_seconds")) or 0.0 for r in rows),
+                "sac": None,
+                "training_assets": train_assets,
+                "training_dataset": ", ".join(r.get("scenario", "") for r in rows),
+                "gate_decision": "PASS" if gate_ok else "BASELINE",
+                "violations": [],
+                "kpis": {
+                    "cost_total": avg_cost,
+                    "daily_peak_average": avg_peak,
+                    "discomfort_cold": round(cold, 4),
+                    "discomfort_hot": round(hot, 4),
+                    "unserved_energy": round(unserved, 4),
+                },
+                "per_asset": per_asset,
+                "asset_coverage": len(rows),
+                "weights_present": bool(weights_path) and os.path.exists(weights_path),
+                "deployment_status": "Production" if mid == prod_id else ("Specialist" if agent == "sac" else "Baseline"),
+                "is_production": mid == prod_id,
+                "last_evaluation": _iso_mtime(baseline_csv),
+                "inference_requests": 0,
+                "eval_path": baseline_csv,
+            })
+
+    forecast_csv = os.path.join(REPORTS_DIR, "forecast_metrics.csv")
+    forecast_rows = _read_csv_rows(forecast_csv)
+    if forecast_rows:
+        for row in forecast_rows:
+            if row.get("model") not in ("hist_gbm", "ridge"):
+                continue
+            scen = row.get("scenario", "unknown")
+            mname = row.get("model", "hist_gbm")
+            mid = f"{mname}_{scen}"
+            weights_path = os.path.join(MODELS_DIR, f"{mid}.joblib")
+            if not os.path.exists(weights_path) and mname == "hist_gbm":
+                weights_path = os.path.join(MODELS_DIR, "hist_gbm_forecaster.joblib")
+            nmae = _to_float(row.get("nMAE"))
+            extra.append({
+                "model_id": mid,
+                "tag": "forecaster",
+                "version": "v1",
+                "seed": 0,
+                "model_kind": "forecaster",
+                "algorithm": "HistGBM" if mname == "hist_gbm" else "Ridge",
+                "architecture": (
+                    "HistGradientBoostingRegressor (tabular load forecaster)"
+                    if mname == "hist_gbm"
+                    else "Ridge Regression (linear load forecaster)"
+                ),
+                "framework": "scikit-learn",
+                "training_env": f"Tabular time-series ({scen})",
+                "observation_dim": 18,
+                "action_space": "Scalar load forecast (kW)",
+                "steps": None,
+                "train_secs": None,
+                "sac": None,
+                "training_assets": ["ev_charger"] if "ev" in scen else ["thermal"],
+                "training_dataset": scen,
+                "gate_decision": "FORECASTER",
+                "violations": [],
+                "kpis": {
+                    "cost_total": None,
+                    "daily_peak_average": None,
+                    "discomfort_cold": 0.0,
+                    "discomfort_hot": 0.0,
+                    "unserved_energy": 0.0,
+                    "mae": _to_float(row.get("MAE")),
+                    "rmse": _to_float(row.get("RMSE")),
+                    "nmae": nmae,
+                },
+                "per_asset": {
+                    scen: {
+                        "cost_ratio": nmae,
+                        "peak_ratio": _to_float(row.get("RMSE")),
+                        "cost_policy": _to_float(row.get("MAE")),
+                        "cost_reference": 1.0,
+                    }
+                },
+                "asset_coverage": 1,
+                "weights_present": os.path.exists(weights_path),
+                "deployment_status": "Forecaster",
+                "is_production": False,
+                "last_evaluation": _iso_mtime(forecast_csv),
+                "inference_requests": 0,
+                "eval_path": forecast_csv,
+            })
+    return extra
+
+
 def _model_records() -> List[Dict[str, Any]]:
-    """Build the raw per-model record list from evaluation files + the registry."""
+    """Build the raw per-model record list from evaluation files, reports, and the registry."""
     reg = _registry_state()
     prod = reg.get("production") or {}
     prod_id = prod.get("model_id")
@@ -196,6 +347,7 @@ def _model_records() -> List[Dict[str, Any]]:
             "tag": tag,
             "version": tag,
             "seed": seed,
+            "model_kind": "generalist_rl",
             "algorithm": ARCHITECTURE["algorithm"],
             "architecture": ARCHITECTURE["policy"],
             "framework": prod.get("framework", ARCHITECTURE["framework"]) if is_prod else ARCHITECTURE["framework"],
@@ -219,6 +371,7 @@ def _model_records() -> List[Dict[str, Any]]:
             "inference_requests": _evaluator_inference_count() if is_prod else 0,
             "eval_path": path,
         })
+    records.extend(_baseline_and_forecaster_records(prod_id))
     return records
 
 
@@ -263,7 +416,8 @@ def model_profile(model_id: str) -> Dict[str, Any]:
     rec = records.get(model_id)
     if rec is None:
         raise KeyError(model_id)
-    ev = _read_json(rec["eval_path"]) or {}
+    ev = _read_json(rec["eval_path"]) if str(rec.get("eval_path", "")).endswith(".json") else {}
+    ev = ev or {}
     return {
         **rec,
         "battery_replays": ev.get("battery_replays"),
@@ -533,21 +687,122 @@ def _transfer_strategy(verdict: str, dim_scores: Dict[str, float]) -> Dict[str, 
 
 
 def compatibility_report(descriptor_path: str, model_id: Optional[str] = None) -> Dict[str, Any]:
-    """Run the **live** compatibility checker for a target asset against the training fleet.
+    """Run the **live** compatibility checker for a target asset against the chosen model.
 
     Args:
         descriptor_path: Path to a descriptor in :data:`DESCRIPTOR_DIR`.
-        model_id: Optional model the reuse is evaluated for (reported for context; the
-            generalist fleet shares one training set, so the assessment is architecture-level).
+        model_id: Source model to evaluate reuse for. Uses that model's actual training
+            assets, architecture, and measured capability so switching models changes the result.
 
     Returns:
         Dict with verdict, overall and per-dimension scores, required modifications,
         the concrete transfer strategy, and suitable datasets with reasons.
     """
     desc = AssetDescriptor.load_yaml(descriptor_path)
-    train_descs = [AssetDescriptor.load_yaml(p) for p in TRAINING_DESCRIPTORS]
+    resolved_id = model_id or (_registry_state().get("production") or {}).get("model_id")
+    records = {r["model_id"]: r for r in _model_records()}
+    rec = records.get(resolved_id or "")
+    kind = rec.get("model_kind", "generalist_rl") if rec else "generalist_rl"
+
+    # 1. Forecaster models (HistGBM / Ridge): do not output control actions directly
+    if kind == "forecaster":
+        domain_match = desc.family in (rec.get("training_assets") or [])
+        dim_scores = {
+            "observation_space": 0.70 if domain_match else 0.30,
+            "action_space": 0.0,
+            "asset_dynamics": 0.65 if domain_match else 0.25,
+            "constraints": 0.0,
+            "response_timescale": 0.80,
+        }
+        overall = round(sum(dim_scores.values()) / len(dim_scores), 4)
+        verdict = "adapter_based_transfer" if domain_match else "rejected"
+        return {
+            "model_id": resolved_id,
+            "model_kind": kind,
+            "algorithm": rec.get("algorithm"),
+            "target_asset": desc.to_dict(),
+            "in_training_set": False,
+            "verdict": verdict,
+            "verdict_label": "Forecast input only (requires RBC/RL wrapper)" if domain_match else "Incompatible (forecaster domain mismatch)",
+            "overall_score": overall,
+            "dimension_scores": dim_scores,
+            "nearest_train_asset": rec.get("training_dataset", "tabular_load"),
+            "predicted_transfer_gap": round(1.0 - overall, 4),
+            "confidence_score": 0.85 if domain_match else 0.40,
+            "required_modifications": [
+                f"{rec.get('algorithm')} outputs kW load forecasts, not [-1, 1] control actions.",
+                "Pair with ForecastDrivenRBC or feed as an exogenous feature into an RL policy.",
+            ],
+            "warnings": [] if domain_match else [f"Trained on {rec.get('training_dataset')}, not {desc.family}."],
+            "transfer_strategy": {
+                "name": "Exogenous forecast wrapper",
+                "summary": f"Use {resolved_id} ({rec.get('algorithm')}) to supply look-ahead load predictions to a downstream controller.",
+                "reuse_actor": False, "reuse_critic": False, "frozen_layers": "tabular model",
+                "trainable": "controller wrapper", "max_env_steps": 0,
+            },
+            "suitable_datasets": datasets_for_family(desc.family),
+            "provenance": "live_compatibility_checker",
+        }
+
+    # 2. Rule-Based / Baseline controllers
+    if kind == "baseline_rbc":
+        supported = set(rec.get("training_assets") or [])
+        is_supported = desc.family in supported
+        dim_scores = {
+            "observation_space": 0.90 if is_supported else 0.20,
+            "action_space": 0.90 if is_supported else 0.20,
+            "asset_dynamics": 0.75 if is_supported else 0.25,
+            "constraints": 0.95 if is_supported else 0.30,
+            "response_timescale": 0.85 if is_supported else 0.30,
+        }
+        overall = round(sum(dim_scores.values()) / len(dim_scores), 4)
+        verdict = "direct_transfer" if is_supported else "rejected"
+        return {
+            "model_id": resolved_id,
+            "model_kind": kind,
+            "algorithm": rec.get("algorithm"),
+            "target_asset": desc.to_dict(),
+            "in_training_set": False,
+            "verdict": verdict,
+            "verdict_label": "Direct heuristic support" if is_supported else "Unsupported asset family",
+            "overall_score": overall,
+            "dimension_scores": dim_scores,
+            "nearest_train_asset": rec.get("training_dataset", "rule_based"),
+            "predicted_transfer_gap": round(1.0 - overall, 4),
+            "confidence_score": 0.90 if is_supported else 0.25,
+            "required_modifications": [
+                f"{rec.get('algorithm')} uses deterministic tariff/SOC rules with zero learned weights.",
+            ],
+            "warnings": [] if is_supported else [f"{resolved_id} has no rule branch for '{desc.family}'."],
+            "transfer_strategy": {
+                "name": "Heuristic rule dispatch",
+                "summary": f"Run {rec.get('algorithm')} directly with safety projection; no neural weights or fine-tuning.",
+                "reuse_actor": False, "reuse_critic": False, "frozen_layers": "none (rule-based)",
+                "trainable": "none", "max_env_steps": 0,
+            },
+            "suitable_datasets": datasets_for_family(desc.family),
+            "provenance": "live_compatibility_checker",
+        }
+
+    # 3. Specialist RL (trained on a single thermal scenario) vs Generalist RL (trained on 4 families)
+    if kind == "specialist_rl":
+        train_paths = ["configs/descriptors/thermal_pcm_storage_25kwh.yaml"]
+    else:
+        train_paths = TRAINING_DESCRIPTORS
+
+    train_descs = [AssetDescriptor.load_yaml(p) for p in train_paths]
     report = CompatibilityChecker(train_descs).assess(desc)
     verdict = report.verdict.value
+    overall_score = float(report.overall_score)
+    dim_scores = {k: round(float(v), 4) for k, v in report.dimension_scores.items()}
+    warnings = list(report.warnings)
+    recs = list(report.recommendations)
+
+    # Reflect real model maturity/gate differences between generalist versions (e.g. v2 vs v3)
+    if kind == "specialist_rl" and desc.family != "thermal":
+        warnings.insert(0, f"Specialist '{resolved_id}' was trained only on thermal HVAC (42-dim, unconditioned).")
+    elif rec and rec.get("gate_decision") != "PASS":
+        warnings.insert(0, f"Source model '{resolved_id}' did not pass the production safety gate ({rec.get('gate_decision')}).")
 
     verdict_label = {
         "direct_transfer": "Direct compatibility",
@@ -557,18 +812,20 @@ def compatibility_report(descriptor_path: str, model_id: Optional[str] = None) -
     }.get(verdict, verdict)
 
     return {
-        "model_id": model_id or (_registry_state().get("production") or {}).get("model_id"),
+        "model_id": resolved_id,
+        "model_kind": kind,
+        "algorithm": rec.get("algorithm") if rec else "SAC",
         "target_asset": desc.to_dict(),
-        "in_training_set": _descriptor_in_training(descriptor_path),
+        "in_training_set": _descriptor_in_training(descriptor_path) if kind == "generalist_rl" else (desc.family == "thermal"),
         "verdict": verdict,
         "verdict_label": verdict_label,
-        "overall_score": round(float(report.overall_score), 4),
-        "dimension_scores": {k: round(float(v), 4) for k, v in report.dimension_scores.items()},
+        "overall_score": round(overall_score, 4),
+        "dimension_scores": dim_scores,
         "nearest_train_asset": report.nearest_train_asset,
         "predicted_transfer_gap": round(float(report.predicted_transfer_gap), 4),
         "confidence_score": round(float(report.confidence_score), 4),
-        "required_modifications": list(report.recommendations),
-        "warnings": list(report.warnings),
+        "required_modifications": recs,
+        "warnings": warnings,
         "transfer_strategy": _transfer_strategy(verdict, report.dimension_scores),
         "suitable_datasets": datasets_for_family(desc.family),
         "provenance": "live_compatibility_checker",

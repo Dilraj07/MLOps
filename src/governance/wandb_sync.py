@@ -91,8 +91,13 @@ def sync_from_wandb(
                 k: v for k, v in dict(getattr(run, "summary", {}) or {}).items()
                 if isinstance(v, (int, float, str, bool))
             }
-            commit = str(getattr(run, "commit", "") or "")
+            commit = str(getattr(run, "commit", "") or config_dict.get("git_commit") or "")
             run_url = str(getattr(run, "url", "") or "")
+            dataset_ver = str(config_dict.get("dataset_version") or "wandb")
+            prefect_flow_id = str(config_dict.get("prefect_flow_run_id") or "")
+            notes = f"Synced from W&B run {run.id} ({run_url})"
+            if prefect_flow_id:
+                notes += f" | Prefect flow_run_id={prefect_flow_id}"
 
             conn.execute(
                 """
@@ -104,7 +109,7 @@ def sync_from_wandb(
                     system_env_json, container_digest, hardware_info_json,
                     training_logs_ref, metrics_json, artifact_path, artifact_sha256,
                     reproducibility_status, reproducibility_notes, started_by, created_at
-                ) VALUES (?, ?, ?, ?, 0, 'W&B Tracked Run', 'wandb', '', '{}', ?, '[]',
+                ) VALUES (?, ?, ?, ?, 0, 'W&B Tracked Run', ?, '', '{}', ?, '[]',
                           'wandb_sync', '{}', '', '{}', '', '{}', ?, ?, '', '',
                           'partial', ?, ?, ?)
                 """,
@@ -113,10 +118,11 @@ def sync_from_wandb(
                     matched_model,
                     str(run.id),
                     commit,
+                    dataset_ver,
                     json.dumps(config_dict, sort_keys=True, default=str),
                     run_url,
                     json.dumps(summary_dict, sort_keys=True, default=str),
-                    f"Synced from W&B run {run.id} ({run_url})",
+                    notes,
                     actor,
                     now,
                 ),

@@ -126,23 +126,27 @@ class ProductionActivityLogger:
             entity = os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e")
             project = os.getenv("WANDB_PROJECT", "energy-rl-controller")
 
+            from src.pipeline.telemetry import init_wandb_run
+
             # Check if active run exists or init lightweight run
             if wandb.run is None:
-                wandb.init(
+                init_wandb_run(
+                    wandb,
                     entity=entity,
                     project=project,
                     job_type="evaluator-monitoring",
-                    name="live_evaluator_activity_stream",
+                    group="serving-telemetry",
+                    name="live-evaluator-activity-stream",
                     tags=["evaluator-activity", "live-telemetry", "production"],
                     resume="allow",
                 )
 
             wandb.log({
-                "evaluator/latency_ms": record.get("latency_ms", 0.0),
-                "evaluator/is_safe": 1.0 if record.get("is_safe") else 0.0,
-                "evaluator/action": record.get("action", [0.0])[0],
-                "evaluator/was_projected": 1.0 if record.get("was_projected") else 0.0,
-                "evaluator/total_evaluations": self._total_activities,
+                "Serving/Inference Latency (ms)": record.get("latency_ms", 0.0),
+                "Serving/Safety Check Passed": 1.0 if record.get("is_safe") else 0.0,
+                "Serving/Policy Action": record.get("action", [0.0])[0],
+                "Serving/Action Projected": 1.0 if record.get("was_projected") else 0.0,
+                "Serving/Total Evaluations": self._total_activities,
             })
         except Exception:
             pass

@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 from stable_baselines3.common.callbacks import BaseCallback
 
+from src.pipeline.telemetry import collect_system_metrics, log_wandb_artifact
+
 try:
     import wandb
 except ImportError:
@@ -15,7 +17,7 @@ except ImportError:
 
 
 class WandbTrainingCallback(BaseCallback):
-    """Logs training metrics to W&B."""
+    """Logs training curves, SB3 losses/LR, and system resource metrics to W&B."""
 
     def __init__(self, log_freq: int = 100, verbose: int = 0):
         super().__init__(verbose)
@@ -23,12 +25,28 @@ class WandbTrainingCallback(BaseCallback):
 
     def _on_step(self) -> bool:
         if self.n_calls % self.log_freq == 0 and wandb is not None and wandb.run is not None:
-            log_dict = {"train/timestep": self.num_timesteps}
+            log_dict = {"Training/Step": self.num_timesteps}
             if len(self.model.ep_info_buffer) > 0:
                 ep_rewards = [ep["r"] for ep in self.model.ep_info_buffer]
                 ep_lengths = [ep["l"] for ep in self.model.ep_info_buffer]
-                log_dict["train/mean_episode_reward"] = np.mean(ep_rewards)
-                log_dict["train/mean_episode_length"] = np.mean(ep_lengths)
+                log_dict["Training/Mean Episode Reward"] = float(np.mean(ep_rewards))
+                log_dict["Training/Mean Episode Length"] = float(np.mean(ep_lengths))
+
+            # Extract SB3 internal training losses & learning rate when available
+            sb3_logger = getattr(self.model, "logger", None)
+            name_to_val = getattr(sb3_logger, "name_to_value", {}) if sb3_logger else {}
+            sb3_map = {
+                "train/actor_loss": "Training/Actor Loss",
+                "train/critic_loss": "Training/Critic Loss",
+                "train/loss": "Training/Policy Loss",
+                "train/ent_coef": "Training/Entropy Coefficient",
+                "train/learning_rate": "Training/Learning Rate",
+            }
+            for src_key, dst_key in sb3_map.items():
+                if src_key in name_to_val and name_to_val[src_key] is not None:
+                    log_dict[dst_key] = float(name_to_val[src_key])
+
+            log_dict.update(collect_system_metrics())
             wandb.log(log_dict)
         return True
 
@@ -57,12 +75,16 @@ class SafetyConstraintCallback(BaseCallback):
         if self._total_steps % self.check_freq == 0:
             rate = self._violations / max(self._total_steps, 1)
             if wandb is not None and wandb.run is not None:
-                wandb.log({"safety/violation_rate": rate, "safety/total_violations": self._violations})
+                wandb.log({
+                    "Training/Step": self.num_timesteps,
+                    "Safety/Constraint Violation Rate": float(rate),
+                    "Safety/Total Violations": int(self._violations),
+                })
         return True
 
 
 class CheckpointCallback(BaseCallback):
-    """Save model checkpoints periodically and log to W&B as artifacts."""
+    """Save model checkpoints periodically and log to W&B as training-checkpoint artifacts."""
 
     def __init__(self, save_freq=5000, save_path="models/checkpoints",
                  name_prefix="generalist", verbose=0):
@@ -79,13 +101,14 @@ class CheckpointCallback(BaseCallback):
             path = os.path.join(self.save_path, f"{self.name_prefix}_{self.num_timesteps}")
             self.model.save(path)
             if wandb is not None and wandb.run is not None:
-                artifact = wandb.Artifact(
-                    name=f"{self.name_prefix}-checkpoint",
-                    type="model-checkpoint",
-                    metadata={"timesteps": self.num_timesteps},
+                log_wandb_artifact(
+                    wandb,
+                    name=f"training-checkpoint-{self.name_prefix.replace('_', '-')}",
+                    artifact_type="training-checkpoint",
+                    file_paths=[path + ".zip"],
+                    description=f"Periodic training checkpoint for {self.name_prefix} at step {self.num_timesteps}.",
+                    metadata={"timesteps": self.num_timesteps, "artifact_category": "Model Training"},
                 )
-                artifact.add_file(path + ".zip")
-                wandb.log_artifact(artifact)
         return True
 
 
@@ -104,6 +127,8 @@ class TrajectoryParquetCallback(BaseCallback):
         self.flush_freq = flush_freq
         self.run_name = run_name
         self._buffer = []
+        self._flushed_files = []
+        self._total_rows = 0
 
     def _init_callback(self) -> None:
         os.makedirs(self.save_dir, exist_ok=True)
@@ -145,19 +170,28 @@ class TrajectoryParquetCallback(BaseCallback):
         filename = f"{self.run_name}_step_{self.num_timesteps}.parquet"
         filepath = os.path.join(self.save_dir, filename)
         df.to_parquet(filepath, engine="pyarrow", index=False)
+        self._flushed_files.append(filepath)
+        self._total_rows += len(self._buffer)
         if self.verbose >= 1:
             print(f"Saved {len(self._buffer)} trajectory rows to {filepath}")
-
-        if wandb is not None and wandb.run is not None:
-            artifact = wandb.Artifact(name=f"trajectory-{self.run_name}",
-                                       type="trajectory",
-                                       metadata={"timestep": self.num_timesteps,
-                                                  "n_rows": len(self._buffer)})
-            artifact.add_file(filepath)
-            wandb.log_artifact(artifact)
 
         self._buffer = []
 
     def _on_training_end(self) -> None:
-        """Flush remaining buffer at end of training."""
+        """Flush remaining buffer and log consolidated trajectory artifact once."""
         self._flush()
+        if self._flushed_files and wandb is not None and wandb.run is not None:
+            log_wandb_artifact(
+                wandb,
+                name=f"training-trajectories-{self.run_name.replace('_', '-')}",
+                artifact_type="training-trajectory",
+                file_paths=self._flushed_files,
+                description=f"Consolidated RL training trajectories for {self.run_name} ({self._total_rows} rows).",
+                metadata={
+                    "timestep": self.num_timesteps,
+                    "n_rows": self._total_rows,
+                    "n_files": len(self._flushed_files),
+                    "artifact_category": "Model Training",
+                },
+                aliases=["latest"],
+            )

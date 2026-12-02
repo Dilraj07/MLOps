@@ -31,11 +31,28 @@
     toast._timer = setTimeout(() => el.classList.remove("show"), duration);
   }
 
+  const ACT_AS_KEY = "energyrl_act_as_role";
+  const getActAsRole = () => {
+    try {
+      return (sessionStorage.getItem(ACT_AS_KEY) || "").trim().toLowerCase();
+    } catch {
+      return "";
+    }
+  };
+  const setActAsRole = (role) => {
+    try {
+      if (role) sessionStorage.setItem(ACT_AS_KEY, role);
+      else sessionStorage.removeItem(ACT_AS_KEY);
+    } catch { }
+  };
+
   async function api(path, opts = {}) {
+    const actAs = getActAsRole();
+    const extraHeaders = actAs ? { "X-Act-As-Role": actAs } : {};
     const res = await fetch(API_BASE + path, {
       credentials: "same-origin",
       cache: "no-store",
-      headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+      headers: { "Content-Type": "application/json", ...extraHeaders, ...(opts.headers || {}) },
       ...opts,
     });
     const text = await res.text();
@@ -339,7 +356,8 @@
 
   function effectiveRole() {
     if (state.auth.user) return state.auth.user.role;
-    return state.auth.auth_required ? "unauthenticated" : "approver";
+    if (state.auth.auth_required) return "unauthenticated";
+    return state.auth.role && state.auth.role !== "sandbox" ? state.auth.role : "platform_admin";
   }
 
   function resolveInitialPage() {
@@ -477,6 +495,92 @@
     btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
+  const ROLE_LABELS = {
+    platform_admin: "Platform Admin (Full Access)",
+    approver: "Approver (Approve & Deploy)",
+    auditor: "Operator / Auditor (Drift & Audit)",
+    viewer: "Viewer (Simulator & Read-Only)",
+  };
+  const BROAD_ROLES = ["platform_admin", "approver", "auditor", "viewer"];
+
+  function renderRoleSwitcher() {
+    const wrap = $("act-as-wrap");
+    const sel = $("act-as-role-sel");
+    const banner = $("role-preview-banner");
+    if (!wrap || !sel || !banner) return;
+
+    const u = state.auth.user;
+    const hier = state.auth.role_hierarchy || {};
+    const permMap = state.auth.role_permissions || {};
+    const actualRole = u ? (u.actual_role || u.role) : (state.auth.auth_required ? "unauthenticated" : "platform_admin");
+    const actualLevel = hier[actualRole] || (u ? 1 : 4);
+    const currentRole = u ? u.role : (getActAsRole() || "platform_admin");
+    const switchable = u && Array.isArray(u.switchable_roles)
+      ? u.switchable_roles
+      : BROAD_ROLES.filter((r) => (hier[r] || 0) <= actualLevel);
+
+    if (switchable.length <= 1) {
+      wrap.hidden = true;
+      banner.hidden = true;
+      return;
+    }
+
+    const labelFor = (r) => ROLE_LABELS[r] || r.replace(/_/g, " ");
+    wrap.hidden = false;
+    sel.innerHTML = switchable
+      .map((r) => `<option value="${esc(r)}" ${r === currentRole ? "selected" : ""}>${esc(labelFor(r))}${r === actualRole ? " ★" : ""}</option>`)
+      .join("");
+    sel.onchange = () => switchAuthorityRole(sel.value === actualRole ? "" : sel.value);
+
+    const isPreviewing = currentRole !== actualRole;
+    if (!isPreviewing) {
+      banner.hidden = true;
+      return;
+    }
+    const actualPerms = (u && u.actual_permissions) || permMap[actualRole] || {};
+    const effPerms = (u && u.permissions) || permMap[currentRole] || {};
+    const extra = Object.keys(actualPerms)
+      .filter((p) => actualPerms[p] && !effPerms[p])
+      .sort()
+      .map((p) => p.replace(/_/g, " "));
+    banner.hidden = false;
+    banner.innerHTML = `
+      <div>
+        <strong>Previewing:</strong> <span class="badge badge--amber">${esc(labelFor(currentRole))}</span>
+        <span style="color:var(--ink-mute);"> · Your role: <strong>${esc(labelFor(actualRole))}</strong></span>
+        <div style="margin-top:4px; color:var(--ink-mute); font-size:0.78rem;">
+          <strong>Extra access you have:</strong>
+          ${extra.length ? esc(extra.join(", ")) : "None (same permissions)"}
+        </div>
+      </div>
+      <button type="button" class="btn btn--sm btn--primary" id="restore-role-btn">Back to ${esc(actualRole.replace(/_/g, " "))}</button>`;
+    $("restore-role-btn")?.addEventListener("click", () => switchAuthorityRole(""));
+  }
+
+  async function switchAuthorityRole(targetRole) {
+    setActAsRole(targetRole);
+    if (state.auth.user) {
+      try {
+        const me = await api("/auth/me");
+        state.auth.user = me;
+        state.auth.role = me.role;
+        state.auth.permissions = me.permissions || {};
+      } catch (e) {
+        toast(`Failed to switch role: ${e.message}`);
+      }
+    } else if (!state.auth.auth_required) {
+      const permMap = state.auth.role_permissions || {};
+      const eff = targetRole || "platform_admin";
+      state.auth.role = eff;
+      if (permMap[eff]) {
+        state.auth.permissions = permMap[eff];
+      }
+    }
+    renderAuthChrome();
+    renderRoleSwitcher();
+    await navigate(state.page || "overview", false);
+  }
+
   function renderAuthChrome() {
     const gate = $("auth-gate");
     const shell = $("app-shell");
@@ -534,14 +638,15 @@
         notchSignoutBtn.onclick = actionBtn.onclick;
       }
     } else {
+      const preview = getActAsRole();
       avatarEl.textContent = "S";
       nameEl.textContent = "Local Sandbox";
-      roleEl.textContent = "Auth Disabled (Full Access)";
-      topBadge.textContent = "SANDBOX";
+      roleEl.textContent = preview ? `Viewing as ${preview}` : "Auth Disabled (platform_admin)";
+      topBadge.textContent = preview ? preview.toUpperCase() : "SANDBOX";
       if (notchAvatar) notchAvatar.textContent = "S";
       if (notchName) notchName.textContent = "Local Sandbox";
       if (notchMenuName) notchMenuName.textContent = "Local Sandbox";
-      if (notchMenuRole) notchMenuRole.textContent = "Auth Disabled (Sandbox)";
+      if (notchMenuRole) notchMenuRole.textContent = preview ? `Viewing as ${preview}` : "Auth Disabled (platform_admin)";
       if (state.auth.github_configured) {
         actionBtn.textContent = "Sign in with GitHub";
         actionBtn.onclick = () => {
@@ -730,11 +835,19 @@
       if (state.auth.auth_required) {
         state.auth.role = "unauthenticated";
         state.auth.permissions = {};
+      } else {
+        const preview = getActAsRole();
+        const permMap = state.auth.role_permissions || {};
+        if (preview && permMap[preview]) {
+          state.auth.role = preview;
+          state.auth.permissions = permMap[preview];
+        }
       }
     }
 
     const ok = renderAuthChrome();
     if (!ok) return;
+    renderRoleSwitcher();
 
     $("menu-toggle")?.addEventListener("click", () => $("app-sidebar").classList.toggle("is-open"));
     $("top-model-pill")?.addEventListener("click", (ev) => {

@@ -131,10 +131,34 @@ class PromotionGate:
             # Promote to W&B Model Registry if available
             if wandb is not None and model_path and os.path.exists(model_path):
                 try:
-                    run = wandb.init(
+                    from src.pipeline.telemetry import (
+                        get_dataset_version,
+                        get_git_commit,
+                        get_prefect_run_context,
+                        init_wandb_run,
+                        log_wandb_evaluation_kpis,
+                    )
+
+                    prefect_ctx = get_prefect_run_context()
+                    run = init_wandb_run(
+                        wandb,
                         project=self.wandb_project,
+                        name=f"release-{candidate_id}",
                         job_type="model-promotion",
-                        reinit=True,
+                        group="model-releases",
+                        tags=["model-release", "safety-gate-passed"],
+                        config={
+                            "candidate_id": candidate_id,
+                            "registry_name": self.registry_name,
+                            "gate_decision": "PASS",
+                        },
+                    )
+                    log_wandb_evaluation_kpis(
+                        wandb,
+                        kpis,
+                        evaluation_mode="production_gate",
+                        asset_id=candidate_id,
+                        gate_decision="PASS",
                     )
                     artifact = wandb.Artifact(
                         name=self.registry_name,
@@ -144,11 +168,15 @@ class PromotionGate:
                             "description": model_desc,
                             "candidate_id": candidate_id,
                             "algorithm": "SAC",
-                            "pipeline_stage": "Production Model Registry Promotion",
+                            "pipeline_stage": "Model Release",
                             "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
                             "schema_version": "2.0.0",
                             "gate_decision": "PASS",
                             "kpis": kpis,
+                            "dataset_version": get_dataset_version(),
+                            "git_commit": get_git_commit(),
+                            "prefect_flow_run_id": prefect_ctx.get("prefect_flow_run_id"),
+                            "wandb_run_id": getattr(run, "id", None),
                             "promoted_at": now_ts,
                             "promoted_at_iso": now_iso,
                             "safety_checks_passed": True,
@@ -156,7 +184,7 @@ class PromotionGate:
                         },
                     )
                     artifact.add_file(model_path)
-                    run.log_artifact(artifact)
+                    run.log_artifact(artifact, aliases=["latest", "production-candidate"])
                     run.link_artifact(
                         artifact,
                         target_path=f"{self.wandb_project}/model-registry/{self.registry_name}",

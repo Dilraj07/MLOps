@@ -3,9 +3,6 @@
     "model_id": "generalist_v3_s44",
     "model_path": "models/generalist_v3_s44.zip",
     "algorithm": "SAC",
-    "framework": "Stable-Baselines3 2.5 / PyTorch 2.6",
-    "description": "Generalist SAC v3 (200k steps, buffer 300k, batch 256), seed 44. Fixed KPI evaluator: cost 0.834, peak 1.030, zero discomfort, zero unserved energy. 5-seed mean cost 0.850 +/- 0.032.",
-    "schema_version": "2.0.0",
     "kpis": {
       "cost_total": 0.8339,
       "daily_peak_average": 1.0297,
@@ -14,33 +11,16 @@
       "unserved_energy": 0.0
     },
     "gate_decision": "PASS",
-    "safety_audit": {
-      "violations": [],
-      "violations_count": 0,
-      "fail_closed_guarantee": true
-    },
-    "promoted_at": 1796062757.5495093,
-    "promoted_at_iso": "2026-11-30T18:19:17Z",
-    "previous_production": "retrained_sac_1795147108",
+    "promoted_at": 1796137276.8927636,
+    "promoted_at_iso": "2026-12-01T15:01:16Z",
+    "previous_production": "generalist_v3_s33",
     "metadata": {
-      "pipeline_stage": "Model Governance & Registry Lifecycle",
-      "action_space": "Continuous Box([-1.0], [1.0])",
-      "observation_dim": 51,
-      "target_asset_families": [
-        "battery_storage",
-        "commercial_chiller",
-        "fleet_ev_charger",
-        "district_feeder"
-      ],
-      "approved_by": "Kathan1010",
-      "description": "Generalist SAC v3 (200k steps, buffer 300k, batch 256), seed 44. Fixed KPI evaluator: cost 0.834, peak 1.030, zero discomfort, zero unserved energy. 5-seed mean cost 0.850 +/- 0.032.",
-      "training": {
-        "buffer_size": 300000,
-        "batch_size": 256,
-        "learning_starts": 5000
-      },
-      "steps": 200000,
-      "seed": 44
+      "approved_by": "@Dilraj07",
+      "reason": "QA retest rollback s44",
+      "action": "rollback",
+      "evaluation_file": "models/generalist_v3_s44_eval.json",
+      "seed": 44,
+      "steps": 200000
     }
   },
   "history": [
@@ -2032,6 +2012,102 @@
         "steps": 200000,
         "seed": 44
       }
+    },
+    {
+      "model_id": "generalist_v3_s33",
+      "model_path": "models/generalist_v3_s33.zip",
+      "algorithm": "SAC",
+      "kpis": {
+        "cost_total": 0.8681,
+        "daily_peak_average": 0.9912,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "promoted_at": 1796136231.5567877,
+      "promoted_at_iso": "2026-12-01T14:43:51Z",
+      "previous_production": "generalist_v3_s44",
+      "metadata": {
+        "approved_by": "@Dilraj07",
+        "reason": "QA audit test promotion",
+        "action": "activate",
+        "evaluation_file": "models/generalist_v3_s33_eval.json",
+        "seed": 33,
+        "steps": 200000
+      }
+    },
+    {
+      "model_id": "generalist_v3_s44",
+      "model_path": "models/generalist_v3_s44.zip",
+      "algorithm": "SAC",
+      "kpis": {
+        "cost_total": 0.8339,
+        "daily_peak_average": 1.0297,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "promoted_at": 1796136279.6875687,
+      "promoted_at_iso": "2026-12-01T14:44:39Z",
+      "previous_production": "generalist_v3_s33",
+      "metadata": {
+        "approved_by": "@Dilraj07",
+        "reason": "QA audit rollback test",
+        "action": "rollback",
+        "evaluation_file": "models/generalist_v3_s44_eval.json",
+        "seed": 44,
+        "steps": 200000
+      }
+    },
+    {
+      "model_id": "generalist_v3_s33",
+      "model_path": "models/generalist_v3_s33.zip",
+      "algorithm": "SAC",
+      "kpis": {
+        "cost_total": 0.8681,
+        "daily_peak_average": 0.9912,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "promoted_at": 1796137238.233766,
+      "promoted_at_iso": "2026-12-01T15:00:38Z",
+      "previous_production": "generalist_v3_s44",
+      "metadata": {
+        "approved_by": "@Dilraj07",
+        "reason": "QA retest activate s33",
+        "action": "activate",
+        "evaluation_file": "models/generalist_v3_s33_eval.json",
+        "seed": 33,
+        "steps": 200000
+      }
+    },
+    {
+      "model_id": "generalist_v3_s44",
+      "model_path": "models/generalist_v3_s44.zip",
+      "algorithm": "SAC",
+      "kpis": {
+        "cost_total": 0.8339,
+        "daily_peak_average": 1.0297,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0
+      },
+      "gate_decision": "PASS",
+      "promoted_at": 1796137276.8927636,
+      "promoted_at_iso": "2026-12-01T15:01:16Z",
+      "previous_production": "generalist_v3_s33",
+      "metadata": {
+        "approved_by": "@Dilraj07",
+        "reason": "QA retest rollback s44",
+        "action": "rollback",
+        "evaluation_file": "models/generalist_v3_s44_eval.json",
+        "seed": 44,
+        "steps": 200000
+      }
     }
   ],
   "candidates": [
@@ -2122,6 +2198,44 @@
           "feature_37"
         ]
       }
+    }
+  ],
+  "events": [
+    {
+      "event": "activate",
+      "model_id": "generalist_v3_s33",
+      "by": "@Dilraj07",
+      "reason": "QA audit test promotion",
+      "at": 1796136231.5567877,
+      "at_iso": "2026-12-01T14:43:51Z",
+      "from": "generalist_v3_s44"
+    },
+    {
+      "event": "rollback",
+      "model_id": "generalist_v3_s44",
+      "by": "@Dilraj07",
+      "reason": "QA audit rollback test",
+      "at": 1796136279.6875687,
+      "at_iso": "2026-12-01T14:44:39Z",
+      "from": "generalist_v3_s33"
+    },
+    {
+      "event": "activate",
+      "model_id": "generalist_v3_s33",
+      "by": "@Dilraj07",
+      "reason": "QA retest activate s33",
+      "at": 1796137238.233766,
+      "at_iso": "2026-12-01T15:00:38Z",
+      "from": "generalist_v3_s44"
+    },
+    {
+      "event": "rollback",
+      "model_id": "generalist_v3_s44",
+      "by": "@Dilraj07",
+      "reason": "QA retest rollback s44",
+      "at": 1796137276.8927636,
+      "at_iso": "2026-12-01T15:01:16Z",
+      "from": "generalist_v3_s33"
     }
   ]
 }

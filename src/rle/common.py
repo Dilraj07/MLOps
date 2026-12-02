@@ -155,19 +155,41 @@ def setup_wandb(
     config: dict = None,
     job_type: str = "evaluation",
     tags: list = None,
+    name: str = None,
 ):
-    """Initialize Weights & Biases experiment tracking."""
+    """Initialize Weights & Biases experiment tracking with standardized metrics."""
     if wandb is None:
         logger.warning("wandb not installed, skipping experiment setup.")
         return None
-    run = wandb.init(
-        project=project,
-        entity=entity,
-        config=config or {},
-        job_type=job_type,
-        tags=tags or [],
-        reinit=True,
+    from src.pipeline.telemetry import (
+        configure_wandb_metrics,
+        get_dataset_version,
+        get_git_commit,
+        get_prefect_run_context,
     )
+
+    prefect_ctx = get_prefect_run_context()
+    merged_cfg = {
+        "dataset_version": get_dataset_version(),
+        "git_commit": get_git_commit(),
+        **(config or {}),
+    }
+    if prefect_ctx["prefect_flow_run_id"]:
+        merged_cfg["prefect_flow_run_id"] = prefect_ctx["prefect_flow_run_id"]
+
+    init_kwargs = {
+        "project": project,
+        "entity": entity or os.getenv("WANDB_ENTITY", "dilraj07-r-v-c-e"),
+        "config": merged_cfg,
+        "job_type": job_type,
+        "tags": tags or [],
+        "reinit": True,
+    }
+    if name:
+        init_kwargs["name"] = name
+
+    run = wandb.init(**init_kwargs)
+    configure_wandb_metrics(wandb)
     return run
 
 

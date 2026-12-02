@@ -94,11 +94,17 @@ class AuthUser:
     avatar_url: str
     role: str
     jti: str = ""
+    actual_role: str = ""
 
     @property
     def handle(self) -> str:
         """Canonical GitHub handle prefixed with ``@`` for audit records."""
         return f"@{self.login}"
+
+    @property
+    def true_role(self) -> str:
+        """The user's real assigned role before any downward authority preview."""
+        return self.actual_role or self.role
 
 
 @dataclass(frozen=True)
@@ -382,6 +388,16 @@ def _enforce_same_origin_for_cookie_mutation(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Cross-origin cookie request rejected")
 
 
+def _apply_act_as_role(request: Request, actual_role: str) -> str:
+    """Allow an authenticated user to preview a role at or below their own level (never escalate)."""
+    requested = (request.headers.get("X-Act-As-Role") or "").strip().lower()
+    if not requested or requested not in ROLE_HIERARCHY:
+        return actual_role
+    if ROLE_HIERARCHY[requested] <= ROLE_HIERARCHY.get(actual_role, 0):
+        return requested
+    return actual_role
+
+
 def try_get_authenticated_user(request: Request) -> Optional[AuthUser]:
     """Return verified ``AuthUser`` if a valid JWT cookie or Bearer token is present."""
     token, from_cookie = _extract_bearer_or_cookie(request)
@@ -395,7 +411,8 @@ def try_get_authenticated_user(request: Request) -> Optional[AuthUser]:
     if from_cookie:
         _enforce_same_origin_for_cookie_mutation(request)
     login = str(claims.get("login", ""))
-    effective_role = resolve_user_role(f"@{login}" if login else "", str(claims.get("role", "viewer")))
+    actual_role = resolve_user_role(f"@{login}" if login else "", str(claims.get("role", "viewer")))
+    effective_role = _apply_act_as_role(request, actual_role)
     return AuthUser(
         sub=str(claims.get("sub", "")),
         login=login,
@@ -403,6 +420,7 @@ def try_get_authenticated_user(request: Request) -> Optional[AuthUser]:
         avatar_url=str(claims.get("avatar_url", "")),
         role=effective_role,
         jti=str(claims.get("jti", "")),
+        actual_role=actual_role,
     )
 
 
@@ -419,7 +437,8 @@ def get_current_user(request: Request) -> AuthUser:
     if from_cookie:
         _enforce_same_origin_for_cookie_mutation(request)
     login = str(claims.get("login", ""))
-    effective_role = resolve_user_role(f"@{login}" if login else "", str(claims.get("role", "viewer")))
+    actual_role = resolve_user_role(f"@{login}" if login else "", str(claims.get("role", "viewer")))
+    effective_role = _apply_act_as_role(request, actual_role)
     return AuthUser(
         sub=str(claims.get("sub", "")),
         login=login,
@@ -427,6 +446,7 @@ def get_current_user(request: Request) -> AuthUser:
         avatar_url=str(claims.get("avatar_url", "")),
         role=effective_role,
         jti=str(claims.get("jti", "")),
+        actual_role=actual_role,
     )
 
 
@@ -481,7 +501,7 @@ def require_role(min_role: str, enforce_always: bool = False) -> Callable[[Reque
                 )
             return user
 
-        # Optional mode: if caller sent a token, still verify it; otherwise return None.
+        # Optional mode: if caller sent a token, verify it; if sandbox sent X-Act-As-Role, enforce that level.
         if token:
             user = get_current_user(request)
             if ROLE_HIERARCHY.get(user.role, 0) == 0:
@@ -490,6 +510,12 @@ def require_role(min_role: str, enforce_always: bool = False) -> Callable[[Reque
                     detail=f"Forbidden: account @{user.login} has no assigned application role.",
                 )
             return user
+        act_as = (request.headers.get("X-Act-As-Role") or "").strip().lower()
+        if act_as and act_as in ROLE_HIERARCHY and ROLE_HIERARCHY[act_as] < required_level:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Forbidden (previewing '{act_as}'): role '{min_role}' required.",
+            )
         return None
 
     return _dependency
@@ -521,6 +547,12 @@ def require_permission(
         settings = get_auth_settings()
         token, _ = _extract_bearer_or_cookie(request)
         if not settings.auth_required and not token:
+            act_as = (request.headers.get("X-Act-As-Role") or "").strip().lower()
+            if act_as and act_as in ROLE_HIERARCHY and not has_permission(act_as, permission):
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Forbidden (previewing '{act_as}'): permission '{permission}' required.",
+                )
             return None
 
         if settings.auth_required and not settings.github_configured and not token:
@@ -575,6 +607,8 @@ def build_auth_router() -> APIRouter:
             "approvers_configured": bool(settings.approvers),
             "auditors_configured": bool(settings.auditors or settings.operators),
             "roles": ["viewer", "auditor", "approver"],
+            "role_hierarchy": dict(ROLE_HIERARCHY),
+            "role_permissions": {r: role_permissions(r) for r in ROLE_HIERARCHY},
         }
 
     @router.get("/me")
@@ -582,6 +616,18 @@ def build_auth_router() -> APIRouter:
         """Return the currently authenticated user's verified GitHub identity, role, and permissions."""
         if ROLE_HIERARCHY.get(user.role, 0) == 0:
             raise HTTPException(status_code=403, detail="Account has no assigned application role.")
+        actual = user.true_role
+        actual_perms = role_permissions(actual)
+        eff_perms = role_permissions(user.role)
+        actual_level = ROLE_HIERARCHY.get(actual, 0)
+        broad_roles = ["platform_admin", "approver", "auditor", "viewer"]
+        switchable = [
+            r for r in broad_roles
+            if ROLE_HIERARCHY.get(r, 0) <= actual_level
+        ]
+        if actual not in switchable and actual in ROLE_HIERARCHY:
+            switchable.insert(0, actual)
+        extra_perms = sorted([p for p, ok in actual_perms.items() if ok and not eff_perms.get(p)])
         return {
             "authenticated": True,
             "sub": user.sub,
@@ -590,7 +636,12 @@ def build_auth_router() -> APIRouter:
             "name": user.name,
             "avatar_url": user.avatar_url,
             "role": user.role,
-            "permissions": role_permissions(user.role),
+            "actual_role": actual,
+            "is_impersonating": user.role != actual,
+            "permissions": eff_perms,
+            "actual_permissions": actual_perms,
+            "extra_permissions": extra_perms,
+            "switchable_roles": switchable,
         }
 
     @router.get("/github/login")
