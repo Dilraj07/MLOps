@@ -832,6 +832,16 @@
         }
         const total = Math.min(4, pnpState.assets.length);
         if (!total) return;
+        const socCycle = [0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.80, 0.30, 0.50, 0.70];
+        const nextSoc = socCycle[pnpState.tick % socCycle.length];
+        const h = (18 + pnpState.tick) % 24;
+        const nextPrice = (h >= 6 && h <= 9) || (h >= 17 && h <= 21) ? 0.28 : (h >= 10 && h <= 16) ? 0.14 : 0.08;
+        pnpState.soc = nextSoc;
+        pnpState.price = nextPrice;
+        if (UI.$("pnp-soc")) UI.$("pnp-soc").value = String(Math.round(nextSoc * 100));
+        if (UI.$("pnp-soc-val")) UI.$("pnp-soc-val").textContent = `${Math.round(nextSoc * 100)}%`;
+        if (UI.$("pnp-price")) UI.$("pnp-price").value = String(nextPrice);
+        if (UI.$("pnp-price-val")) UI.$("pnp-price-val").textContent = `$${nextPrice.toFixed(2)}`;
         pnpState.customVariant = null;
         pnpState.activeIdx = (pnpState.activeIdx + 1) % total;
         pnpState.plugged.add(pnpState.activeIdx);

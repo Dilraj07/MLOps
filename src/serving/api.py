@@ -387,6 +387,22 @@ async def lifespan(app: FastAPI):
 
     # Launch continuous live-traffic drift monitoring background service
     try:
+        if _live_drift_monitor.baseline_data is None:
+            rng = np.random.default_rng(42)
+            hours = np.arange(200) % 24
+            prices = np.where((hours >= 6) & (hours <= 9) | (hours >= 17) & (hours <= 21), 0.28,
+                              np.where((hours >= 10) & (hours <= 16), 0.14, 0.07))
+            ref_mat = np.column_stack([
+                rng.uniform(0.20, 0.85, size=200),
+                prices + rng.normal(0.0, 0.01, size=200),
+                2.5 + 1.5 * np.sin(np.pi * hours / 12.0) + rng.normal(0.0, 0.15, size=200),
+                np.sin(2.0 * np.pi * hours / 24.0),
+                np.cos(2.0 * np.pi * hours / 24.0),
+            ]).astype(np.float32)
+            _live_drift_monitor.set_baseline(
+                ref_mat,
+                feature_names=["soc", "price_usd_kwh", "building_load_kw", "hour_sin", "hour_cos"],
+            )
         drift_check_interval = float(os.getenv("DRIFT_CHECK_INTERVAL_SEC", "30.0"))
         _live_drift_monitor.start_background_service(interval_seconds=drift_check_interval)
     except Exception as e:

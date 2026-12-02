@@ -199,12 +199,10 @@
       <div class="page-header">
         <div>
           <p class="page-header__eyebrow">Drift & Data Monitoring</p>
-          <h1 class="page-header__title">Live Traffic Monitor & Drift Lab</h1>
+          <h1 class="page-header__title">Controlled Drift Lab & Incidents</h1>
           <p class="page-header__sub">Detect covariate shift, tariff changes, and sensor faults using KS tests, PSI, domain classifier AUC, and Evidently.</p>
         </div>
       </div>
-
-      <section class="card" id="drift-live-card" style="margin-bottom:16px;"></section>
 
       <section class="card" style="margin-bottom:16px;">
         <div class="card__head">
@@ -272,7 +270,6 @@
       </section>
     `;
 
-    renderLiveCard(live);
     renderReport();
 
     UI.$("drift-mode-seg")?.querySelectorAll("button").forEach((b) =>
