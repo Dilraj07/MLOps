@@ -166,3 +166,23 @@ def test_pipeline_steps_point_to_existing_code():
             assert st["files"], st["name"]
             missing = [f["path"] for f in st["files"] if not f["exists"]]
             assert not missing, f"{st['name']}: {missing}"
+
+
+def test_replay_storage_includes_verification_and_comparison():
+    """Replay verifies identical inputs and compares RL vs Price Rule."""
+    desc, _ = demo.build_descriptor("configs/descriptors/residential_battery_10kwh.yaml")
+    out = demo.replay_storage(desc, "heatwave_peak", lambda obs: -0.5, initial_soc=0.6)
+    v = out["verification"]
+    assert v["same_initial_soc"] and v["same_tariff"] and v["same_net_load"] and v["same_constraints"]
+    assert v["initial_soc"] == 0.6
+    cmp = out["comparison"]
+    assert cmp is not None and cmp["winner"] in {"rl_policy", "tou_rbc"}
+    assert "service_delivered_kwh" in out["controllers"]["tou_rbc"]["summary"]
+
+
+def test_transfer_demo_includes_dimension_factors():
+    """Compatibility output includes human-readable contributing factors."""
+    desc, in_train = demo.build_descriptor("configs/descriptors/unseen_supercapacitor_buffer.yaml")
+    out = demo.transfer_demo(desc, in_train, None, "training_day")
+    factors = out["compatibility"]["dimension_factors"]
+    assert set(factors.keys()) == {"observation_space", "action_space", "asset_dynamics", "constraints", "response_timescale"}

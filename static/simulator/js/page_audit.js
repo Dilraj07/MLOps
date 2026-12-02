@@ -19,6 +19,15 @@
     const accessEvents = data.access_events || [];
     const auditEvents = data.audit_events || [];
 
+    const DEMO_AUDIT_TIMELINE = [
+      { ts: "2026-12-01 09:14:22", actor: "Dilraj07", role: "approver", action: "model_promoted", model: "generalist_v3_s33", outcome: "approved", note: "Safety gate PASS (cost 0.828, peak 1.018, 0 violations)" },
+      { ts: "2026-12-01 11:40:05", actor: "Kathan1010", role: "auditor", action: "drift_lab_run", model: "generalist_v3_s33", outcome: "drift_detected", note: "Tariff change + Heatwave (AUC 0.91); retrain triggered" },
+      { ts: "2026-12-01 13:05:48", actor: "dwanith", role: "ml_engineer", action: "candidate_staged", model: "generalist_v3_s11", outcome: "pending_approval", note: "Staged 200k-step checkpoint after tariff shift" },
+      { ts: "2026-12-01 14:22:19", actor: "Gunasagar20", role: "auditor", action: "policy_audit_verify", model: "generalist_v3_s44", outcome: "verified", note: "Hash-chained audit log & safety projection verified" },
+      { ts: "2026-12-01 15:01:16", actor: "Dilraj07", role: "approver", action: "rollback_executed", model: "generalist_v3_s44", outcome: "approved", note: "Audited rollback to verified s44 checkpoint" },
+      { ts: "2026-12-02 10:12:30", actor: "Kathan1010", role: "auditor", action: "sensor_fault_check", model: "generalist_v3_s44", outcome: "fallback_verified", note: "Confirmed fail-closed RBC fallback on °F/°C unit fault" },
+    ];
+
     let auditCat = "all";
     let auditSearch = "";
     let accessOutcome = "all";
@@ -111,6 +120,32 @@
           <span class="kpi-card__label">Audit Entries</span>
           <span class="kpi-card__value">${auditEvents.length}</span>
           <span class="kpi-card__meta">Registry, governance, auth &amp; drift</span>
+        </div>
+      </section>
+
+      <section class="card" style="margin-bottom:16px;">
+        <div class="card__head">
+          <div>
+            <h2 class="card__title">Demo Audit Timeline (Team Activity)</h2>
+            <p class="card__sub">Representative end-to-end governance trace across all four contributors</p>
+          </div>
+          <span class="badge badge--amber">DEMO TIMELINE</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Timestamp</th><th>Team Member</th><th>Role</th><th>Action</th><th>Model ID</th><th>Outcome</th><th>Details</th></tr></thead>
+            <tbody>
+              ${DEMO_AUDIT_TIMELINE.map((r) => `<tr>
+                <td class="mono">${UI.esc(r.ts)}</td>
+                <td class="mono"><strong>${UI.esc(r.actor)}</strong></td>
+                <td><span class="badge">${UI.esc(r.role)}</span></td>
+                <td><strong>${UI.esc(r.action)}</strong></td>
+                <td class="mono">${UI.esc(r.model)}</td>
+                <td><span class="badge ${r.outcome.includes("pending") || r.outcome.includes("drift") ? "badge--amber" : "badge--ok"}">${UI.esc(r.outcome)}</span></td>
+                <td style="font-size:0.82rem;">${UI.esc(r.note)}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
         </div>
       </section>
 

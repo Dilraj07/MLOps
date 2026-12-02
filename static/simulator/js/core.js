@@ -173,21 +173,21 @@
     for (let k = 0; k <= 4; k++) {
       const v = lRange[0] + ((lRange[1] - lRange[0]) * k) / 4;
       const y = yL(v);
-      svgEl("line", { x1: m.l, x2: m.l + pw, y1: y, y2: y, stroke: "var(--border)", "stroke-width": 1 }, svg);
-      svgEl("text", { x: m.l - 7, y: y + 4, "text-anchor": "end" }, svg).textContent = (opts.yFmt || ((d) => d.toFixed(1)))(v);
+      svgEl("line", { x1: m.l, x2: m.l + pw, y1: y, y2: y, stroke: "var(--border)", "stroke-width": 1, "stroke-dasharray": k > 0 && k < 4 ? "2 3" : "none" }, svg);
+      svgEl("text", { x: m.l - 7, y: y + 3.5, "text-anchor": "end", "font-size": 10, "font-family": "var(--mono)", fill: "var(--ink-mute)" }, svg).textContent = (opts.yFmt || ((d) => d.toFixed(1)))(v);
       if (rRange) {
         const v2 = rRange[0] + ((rRange[1] - rRange[0]) * k) / 4;
-        svgEl("text", { x: m.l + pw + 7, y: y + 4, "text-anchor": "start" }, svg).textContent = (opts.y2Fmt || ((d) => d.toFixed(2)))(v2);
+        svgEl("text", { x: m.l + pw + 7, y: y + 3.5, "text-anchor": "start", "font-size": 10, "font-family": "var(--mono)", fill: "var(--ink-mute)" }, svg).textContent = (opts.y2Fmt || ((d) => d.toFixed(2)))(v2);
       }
     }
     if (lRange[0] < 0 && lRange[1] > 0) {
       svgEl("line", { x1: m.l, x2: m.l + pw, y1: yL(0), y2: yL(0), stroke: "var(--ink-mute)", "stroke-width": 1 }, svg);
     }
-    if (opts.leftLabel) svgEl("text", { x: 4, y: 11, "text-anchor": "start" }, svg).textContent = opts.leftLabel;
-    if (opts.rightLabel) svgEl("text", { x: W - 4, y: 11, "text-anchor": "end" }, svg).textContent = opts.rightLabel;
+    if (opts.leftLabel) svgEl("text", { x: m.l, y: 12, "text-anchor": "start", "font-size": 10, "font-weight": 600, "font-family": "var(--mono)", fill: "var(--ink-soft)" }, svg).textContent = opts.leftLabel;
+    if (opts.rightLabel) svgEl("text", { x: m.l + pw, y: 12, "text-anchor": "end", "font-size": 10, "font-weight": 600, "font-family": "var(--mono)", fill: "var(--ink-soft)" }, svg).textContent = opts.rightLabel;
     const stepLbl = Math.max(1, Math.ceil(n / 8));
     opts.hours.forEach((h, i) => {
-      if (i % stepLbl === 0) svgEl("text", { x: x(i), y: H - 7, "text-anchor": "middle" }, svg).textContent = String(h).padStart(2, "0");
+      if (i % stepLbl === 0) svgEl("text", { x: x(i), y: H - 7, "text-anchor": "middle", "font-size": 10, "font-family": "var(--mono)", fill: "var(--ink-mute)" }, svg).textContent = String(h).padStart(2, "0");
     });
 
     (opts.bands || []).forEach((b) => {
@@ -256,7 +256,14 @@
     for (const r of opts.refs || []) {
       const y = r.axis === "right" ? yR(r.y) : yL(r.y);
       svgEl("line", { x1: m.l, x2: m.l + pw, y1: y, y2: y, stroke: r.color, "stroke-width": 1.4, "stroke-dasharray": "4 4" }, svg);
-      if (r.label) svgEl("text", { x: m.l + pw - 4, y: y - 5, "text-anchor": "end", style: `fill:${r.color}` }, svg).textContent = r.label;
+      if (r.label) svgEl("text", { x: m.l + pw - 4, y: y - 5, "text-anchor": "end", "font-size": 10, "font-family": "var(--mono)", style: `fill:${r.color}` }, svg).textContent = r.label;
+    }
+
+    if (typeof opts.onHourClick === "function") {
+      opts.hours.forEach((h, i) => {
+        const hit = svgEl("rect", { x: m.l + i * bw, y: m.t, width: bw, height: ph, fill: "transparent", style: "cursor:pointer;" }, svg);
+        hit.addEventListener("click", () => opts.onHourClick(h, i));
+      });
     }
 
     container.replaceChildren(svg);

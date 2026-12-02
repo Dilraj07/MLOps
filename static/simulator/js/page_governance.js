@@ -91,20 +91,26 @@
         <div class="card__head">
           <div>
             <h2 class="card__title">Policies &amp; Authoritative Sources</h2>
-            <p class="card__sub">Enforced technical controls mapped to safety standards and regulations</p>
+            <p class="card__sub">Enforced rules, owners, status, and authoritative references</p>
           </div>
         </div>
         <div class="table-wrap">
           <table class="data">
-            <thead><tr><th>Policy</th><th>Technical Control</th><th>Official Source</th><th>Status</th></tr></thead>
+            <thead><tr><th>Policy &amp; Rule</th><th>Owner</th><th>Status</th><th>Authoritative Source</th></tr></thead>
             <tbody>
               ${policies.map((p) => {
                 const badge = p.mandatory_status === "mandatory" ? "badge--bad" : p.mandatory_status === "conditional_mandatory" ? "badge--amber" : "badge--ok";
+                const ruleText = p.technical_control || p.description || "";
+                const shortRule = ruleText.length > 96 ? `${ruleText.slice(0, 95)}…` : ruleText;
+                const srcLabel = `${p.issuing_authority || "Standard"}${p.section_article ? ` · ${p.section_article}` : ""}`;
+                const srcCell = p.reference_url
+                  ? `<a href="${esc(p.reference_url)}" target="_blank" rel="noopener noreferrer" style="font-size:0.82rem; font-weight:600;">${esc(srcLabel)} ↗</a>`
+                  : `<span style="font-size:0.82rem;">${esc(srcLabel)}</span>`;
                 return `<tr>
-                  <td><strong class="mono">${esc(p.policy_id)}</strong> · <strong>${esc(p.name)}</strong><div class="card__sub">${esc(p.description)}</div></td>
-                  <td style="font-size:0.82rem;"><code>${esc(p.technical_control)}</code><div class="card__sub">${esc(p.compliance_evidence || "")}</div></td>
-                  <td style="font-size:0.82rem;">${esc(p.issuing_authority)}<div class="card__sub">${esc(p.section_article || "")} · ${esc(p.jurisdiction || "")}</div></td>
-                  <td><span class="badge ${badge}">${esc(p.mandatory_status)}</span></td>
+                  <td><strong class="mono">${esc(p.policy_id)}</strong> · <strong>${esc(p.name)}</strong><div class="card__sub">${esc(shortRule)}</div></td>
+                  <td class="mono" style="font-size:0.82rem;">${esc(p.owner || "Governance Board")}</td>
+                  <td><span class="badge ${badge}">${esc(p.mandatory_status || (p.active ? "active" : "inactive"))}</span></td>
+                  <td>${srcCell}</td>
                 </tr>`;
               }).join("") || `<tr><td colspan="4" style="text-align:center;">No policies loaded.</td></tr>`}
             </tbody>

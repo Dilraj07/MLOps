@@ -85,3 +85,20 @@ def test_evidently_agrees_with_our_feature_flags(tmp_path):
     theirs = {c["feature"] for c in ev["columns"] if c["drifted"]}
     assert ours == theirs
     assert report["signals"]["evidently"] == ev["dataset_drift"]
+
+
+def test_multi_drift_injection_and_shadow_timeline(tmp_path, monkeypatch):
+    """Multiple drift injections produce response_timeline and shadow_decision."""
+    from src.monitor import drift_lab
+    monkeypatch.setattr(drift_lab, "HISTORY_FILE", str(tmp_path / "hist.jsonl"))
+    monkeypatch.setattr(drift_lab, "EVIDENTLY_REPORT", str(tmp_path / "ev.html"))
+    report = drift_lab.run(
+        "sensor_fault",
+        0.5,
+        seed=7,
+        injections=[{"mode": "sensor_fault", "severity": 0.5}, {"mode": "tariff_change", "severity": 0.4}],
+    )
+    assert report["signals"]["data_quality"] is True
+    assert len(report["response_timeline"]) == 3
+    assert report["shadow_decision"]["mode"] == "fail_closed_fallback"
+    assert "sensor_fault" in [m["mode"] for m in report["injected"]["modes"]]

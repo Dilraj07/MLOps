@@ -61,17 +61,18 @@
     container.replaceChildren(svg);
   }
 
-  function dimBars(scores) {
+  function dimBars(scores, factors) {
     return Object.entries(scores || {}).map(([k, v]) => {
       const pctv = Math.round(v * 100);
       const color = v >= 0.8 ? "var(--good)" : v >= 0.5 ? "var(--amber-ink)" : "var(--bad)";
-      return `<div style="margin-bottom:9px;">
+      const factor = factors && factors[k] ? `<div style="font-size:0.72rem; color:var(--ink-mute); margin-top:2px;">${esc(factors[k])}</div>` : "";
+      return `<div style="margin-bottom:10px;">
         <div style="display:flex; justify-content:space-between; font-size:0.78rem; margin-bottom:3px;">
           <span>${esc(DIM_LABEL[k] || k)}</span><span style="font-family:var(--mono); color:${color};">${fmt(v, 2)}</span>
         </div>
         <div style="height:6px; background:var(--surface-alt); border-radius:3px; overflow:hidden;">
           <div style="height:100%; width:${pctv}%; background:${color}; transition:width .4s;"></div>
-        </div></div>`;
+        </div>${factor}</div>`;
     }).join("");
   }
 
@@ -235,8 +236,25 @@
 
   async function runCompatibility(root, descriptorPath, modelId) {
     const panel = root.querySelector("#intel-report");
+    const btn = root.querySelector("#intel-check-btn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Computing…";
+    }
+    const existing = panel.querySelector(".empty-box, .intel-report-body");
+    if (existing) {
+      const loader = document.createElement("div");
+      loader.className = "empty-box";
+      loader.innerHTML = `<strong>Computing 5-dimension compatibility…</strong><div class="card__sub" style="margin-top:4px;">Evaluating observation space, action bounds, dynamics, constraints, and timescale against <code>${esc(modelId)}</code></div>`;
+      existing.replaceWith(loader);
+    }
+    const t0 = performance.now();
     try {
-      const rep = await post("/intel/compatibility", { descriptor_path: descriptorPath, model_id: modelId });
+      const [rep] = await Promise.all([
+        post("/intel/compatibility", { descriptor_path: descriptorPath, model_id: modelId }),
+        new Promise((r) => setTimeout(r, 480)),
+      ]);
+      const elapsedMs = Math.round(performance.now() - t0);
       const v = VERDICT[rep.verdict] || { label: rep.verdict, cls: "" };
       const st = rep.transfer_strategy || {};
       const mods = (rep.required_modifications || []).concat(rep.warnings || []);
@@ -244,13 +262,17 @@
       const body = document.createElement("div");
       body.className = "intel-report-body";
       body.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; font-size:0.78rem; color:var(--ink-mute);">
+          <span>Computed via <code>/intel/compatibility</code></span>
+          <span class="mono">Elapsed: ${elapsedMs} ms</span>
+        </div>
         <div class="grid-2" style="align-items:center;">
           <div style="text-align:center;">
             <div id="intel-gauge"></div>
             <div style="margin-top:6px;"><span class="badge ${v.cls}">${esc(rep.verdict_label || v.label)}</span></div>
             <div class="card__sub" style="margin-top:6px;">Model: <strong>${esc(rep.model_id || modelId)}</strong> (${esc(rep.algorithm || "SAC")})<br/>Nearest trained asset: <strong>${esc(rep.nearest_train_asset)}</strong><br/>Predicted transfer gap: ${fmt(rep.predicted_transfer_gap, 3)}</div>
           </div>
-          <div>${dimBars(rep.dimension_scores)}</div>
+          <div>${dimBars(rep.dimension_scores, rep.dimension_factors)}</div>
         </div>
         <div class="card__sub" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
           <strong>Strategy (${esc(st.name || "–")}):</strong> ${esc(st.summary || "")}
@@ -261,6 +283,11 @@
       STATE.selected = { descriptor_path: descriptorPath, model_id: modelId, report: rep };
     } catch (e) {
       toast(`Compatibility check failed: ${e.message}`);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Check Compatibility";
+      }
     }
   }
 

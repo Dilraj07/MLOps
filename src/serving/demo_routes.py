@@ -5,7 +5,7 @@ Demo replays call the loaded model directly instead of going through ``POST /pre
 so that presentation traffic does not enter the live drift-monitor buffer or the
 production inference metrics.
 """
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -27,13 +27,15 @@ class TransferDemoRequest(BaseModel):
     descriptor_path: str
     overrides: Optional[Dict[str, float]] = None
     scenario_id: str = "training_day"
+    model_id: Optional[str] = None
 
 
 class DriftRunRequest(BaseModel):
-    """Drift lab run: which drift to inject, how much of the window, and the window seed."""
+    """Drift lab run: which drift(s) to inject, how much of the window, and the window seed."""
     mode: str = "none"
     severity: float = Field(0.6, ge=0.0, le=1.0)
     seed: int = Field(42, ge=0, le=100000)
+    injections: Optional[List[Dict[str, Any]]] = None
 
 
 class ProjectionRequest(BaseModel):
@@ -55,21 +57,60 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
     """
     router = APIRouter(prefix="/demo", tags=["presentation simulator"])
 
-    def _policy() -> Optional[demo.PolicyFn]:
+    def _policy(model_id: Optional[str] = None) -> Tuple[Optional[demo.PolicyFn], Dict[str, Any]]:
+        info = dict(get_model_info())
+        if model_id and model_id != info.get("model_id"):
+            import os
+            cand_path = os.path.join("models", f"{model_id}.zip")
+            if not os.path.exists(cand_path):
+                return None, {
+                    "model_id": model_id,
+                    "model_path": cand_path,
+                    "available": False,
+                    "error": f"Checkpoint '{cand_path}' not found on disk.",
+                }
+            try:
+                from stable_baselines3 import SAC
+                m = SAC.load(cand_path)
+                if getattr(m.observation_space, "shape", (0,))[0] != 9 + demo.STATE_DIM:
+                    return None, {
+                        "model_id": model_id,
+                        "model_path": cand_path,
+                        "available": False,
+                        "error": f"Checkpoint '{model_id}' observation dim mismatch.",
+                    }
+                return demo.make_policy_fn(m), {
+                    "model_id": model_id,
+                    "model_path": cand_path,
+                    "available": True,
+                }
+            except Exception as e:
+                return None, {
+                    "model_id": model_id,
+                    "model_path": cand_path,
+                    "available": False,
+                    "error": str(e),
+                }
         try:
             model = get_model()
-        except Exception:
-            return None
+        except Exception as e:
+            return None, {
+                "model_id": info.get("model_id"),
+                "model_path": info.get("model_path"),
+                "available": False,
+                "error": str(e),
+            }
         if model is None or getattr(model.observation_space, "shape", (0,))[0] != 9 + demo.STATE_DIM:
-            return None
-        return demo.make_policy_fn(model)
-
-    def _model_block(policy: Optional[demo.PolicyFn]) -> Dict[str, Any]:
-        info = dict(get_model_info())
-        return {
+            return None, {
+                "model_id": info.get("model_id"),
+                "model_path": info.get("model_path"),
+                "available": False,
+                "error": "Active model is unloaded or incompatible with 51-dim observation.",
+            }
+        return demo.make_policy_fn(model), {
             "model_id": info.get("model_id"),
             "model_path": info.get("model_path"),
-            "available": policy is not None,
+            "available": True,
         }
 
     @router.get("/scenarios")
@@ -96,9 +137,9 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
             raise HTTPException(status_code=400, detail=str(e))
         if desc.family not in demo.STORAGE_FAMILIES:
             raise HTTPException(status_code=400, detail=f"Replay needs a storage asset, got '{desc.family}'")
-        policy = _policy()
+        policy, model_info = _policy()
         result = demo.replay_storage(desc, req.scenario_id, policy, initial_soc=req.initial_soc)
-        result["model"] = _model_block(policy)
+        result["model"] = model_info
         return result
 
     @router.post("/transfer")
@@ -113,9 +154,9 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
             desc, in_training = demo.build_descriptor(req.descriptor_path, req.overrides)
         except (ValueError, OSError) as e:
             raise HTTPException(status_code=400, detail=str(e))
-        policy = _policy()
+        policy, model_info = _policy(req.model_id)
         result = demo.transfer_demo(desc, in_training, policy, req.scenario_id)
-        result["model"] = _model_block(policy)
+        result["model"] = model_info
         return result
 
     @router.get("/drift/catalogue")
@@ -131,10 +172,16 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
     ) -> Dict[str, Any]:
         """Inject a drift into a fresh monitoring window and detect it against the reference."""
         from src.monitor import drift_lab
-        if req.mode not in drift_lab.MODES:
+        if req.injections:
+            for item in req.injections:
+                m = str(item.get("mode", "none"))
+                if m not in drift_lab.MODES:
+                    raise HTTPException(status_code=404, detail=f"Unknown drift mode '{m}'")
+        elif req.mode not in drift_lab.MODES:
             raise HTTPException(status_code=404, detail=f"Unknown drift mode '{req.mode}'")
-        report = drift_lab.run(req.mode, req.severity, req.seed, policy_fn=_policy())
-        report["model"] = _model_block(_policy())
+        policy, model_info = _policy()
+        report = drift_lab.run(req.mode, req.severity, req.seed, policy_fn=policy, injections=req.injections)
+        report["model"] = model_info
         audit_store.record_audit_event(
             category="drift",
             action="drift_lab_run",

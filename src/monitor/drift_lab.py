@@ -198,6 +198,17 @@ def inject(clean: np.ndarray, mode: str, severity: float, seed: int) -> np.ndarr
     return data
 
 
+def inject_many(clean: np.ndarray, injections: List[Dict[str, Any]], seed: int) -> np.ndarray:
+    """Apply multiple drift injections sequentially to the same seeded window."""
+    data = clean.copy()
+    for i, item in enumerate(injections):
+        m = str(item.get("mode", "none"))
+        sev = float(min(1.0, max(0.0, item.get("severity", 0.6))))
+        if m != "none" and sev > 0:
+            data = inject(data, m, sev, seed + i * 31)
+    return data
+
+
 def reference() -> np.ndarray:
     """The fixed reference window (14 days, seed 0), built once."""
     global _REFERENCE
@@ -405,20 +416,183 @@ def recommend(status: str, features: List[Dict[str, Any]], signals: Dict[str, bo
 
 # ── Orchestration, history and metrics ──────────────────────────────────────────────────
 
-def run(mode: str, severity: float = 0.6, seed: int = 42,
-        policy_fn: Optional[Callable[[np.ndarray], float]] = None) -> Dict[str, Any]:
-    """Build a window, inject ``mode``, detect, export metrics and append to history."""
+def _build_response_and_shadow(
+    report: Dict[str, Any],
+    window: np.ndarray,
+    policy_fn: Optional[Callable[[np.ndarray], float]],
+) -> Dict[str, Any]:
+    """Construct the post-detection response timeline and shadow mode comparison."""
+    signals = report.get("signals", {})
+    features = report.get("features", [])
+    rec = report.get("recommendation", {})
+    policy = report.get("policy")
+    flagged = [f["label"] for f in features if f.get("drifted")]
+    timeline: List[Dict[str, str]] = []
+
+    # 1. Input validation step
+    if signals.get("data_quality"):
+        bad = [f["label"] for f in features if f.get("out_of_range", 0) >= QUALITY_ALARM or f.get("stuck_increase", 0) >= STUCK_ALARM]
+        timeline.append({
+            "step": "1. Input Validation",
+            "status": "FAIL",
+            "detail": f"Out-of-bounds / stuck values on {', '.join(bad) or 'telemetry'}.",
+        })
+    else:
+        timeline.append({
+            "step": "1. Input Validation",
+            "status": "PASS",
+            "detail": f"All {len(features)} features within physical bounds ({report.get('window_rows', 0)} rows).",
+        })
+
+    # 2. Policy re-evaluation / shadow comparison
+    col = {name: i for i, name in enumerate(NAMES)}
+    peak_idx = int(np.argmax(window[:, col["price_usd_kwh"]])) if window.shape[0] else 0
+    sample_row = window[peak_idx] if window.shape[0] else np.zeros(len(NAMES) + 1)
+    sample_price = float(sample_row[col["price_usd_kwh"]])
+    sample_load = float(sample_row[col["building_load_kw"]] - sample_row[col["solar_kw"]])
+    soc = 0.50
+
+    proposed_act = 0.0
+    if policy_fn is not None:
+        obs = np.zeros(51, dtype=np.float32)
+        obs[0:9] = np.array([10.0, 5.0, 0.92, -1.0, 1.0, 0.0, -1.0, 0.0, 1.0], dtype=np.float32)
+        obs[9] = soc
+        obs[10] = sample_price
+        obs[11] = sample_load
+        proposed_act = float(np.clip(policy_fn(obs), -1.0, 1.0))
+
+    # Fallback / projected action
+    rbc_fallback = -1.0 if sample_price >= 0.25 else (0.3 if sample_price <= 0.10 else 0.0)
+    if signals.get("data_quality"):
+        applied_act = rbc_fallback
+        shadow_mode = "fail_closed_fallback"
+        shadow_reason = "Sensor fault / out-of-range telemetry triggered fail-closed RBC fallback; RL action suppressed."
+    elif policy_fn is None:
+        applied_act = rbc_fallback
+        shadow_mode = "no_model_fallback"
+        shadow_reason = "No active 51-dim RL model loaded; serving deterministic TOU RBC fallback."
+    else:
+        max_chg = (0.95 - soc) * 10.0 / (0.92 * 5.0)
+        max_dis = (soc - 0.10) * 10.0 * 0.92 / 5.0
+        projected = float(np.clip(proposed_act, -max_dis, max_chg))
+        applied_act = projected
+        if abs(projected - proposed_act) > 1e-4:
+            shadow_mode = "safety_projected"
+            shadow_reason = f"Safety layer clamped proposed action {proposed_act:.2f} to {projected:.2f} for SOC bounds."
+        else:
+            shadow_mode = "shadow_verified"
+            shadow_reason = "Proposed RL action passed safety bounds without clamping."
+
+    if policy:
+        delta = policy.get("change", 0.0)
+        timeline.append({
+            "step": "2. Policy Re-Evaluation",
+            "status": "WARN" if signals.get("policy_impact") else "PASS",
+            "detail": f"Ref cost ratio {policy.get('reference_cost_ratio', 0):.3f} → Window {policy.get('window_cost_ratio', 0):.3f} (Δ {delta:+.3f}).",
+        })
+    else:
+        timeline.append({
+            "step": "2. Shadow Fallback",
+            "status": "FALLBACK" if signals.get("data_quality") else "INFO",
+            "detail": shadow_reason,
+        })
+
+    # 3. Candidate / Governance outcome
+    staged_cand = None
+    reg_file = os.environ.get("REGISTRY_FILE", "models/registry_state.json")
+    if os.path.exists(reg_file):
+        try:
+            with open(reg_file, encoding="utf-8") as fh:
+                reg = json.load(fh)
+            pending = [c for c in reg.get("candidates", []) if c.get("status") == "PENDING_APPROVAL"]
+            if pending:
+                staged_cand = pending[-1]
+        except Exception:
+            staged_cand = None
+
+    if signals.get("data_quality"):
+        timeline.append({
+            "step": "3. Remediation",
+            "status": "HOLD",
+            "detail": "Retraining blocked by data quality gate. Fix upstream sensor/unit config before staging.",
+        })
+    elif rec.get("action") == "retrain" or staged_cand:
+        cid = staged_cand.get("model_id") if staged_cand else "retrain_recommended"
+        gate = staged_cand.get("gate_decision") if staged_cand else "PENDING"
+        timeline.append({
+            "step": "3. Candidate Staging",
+            "status": "PENDING_APPROVAL",
+            "detail": f"Candidate {cid} (Gate: {gate}) staged for Approver review.",
+        })
+    else:
+        timeline.append({
+            "step": "3. Serving Decision",
+            "status": "OK" if report.get("status") == "stable" else "WATCH",
+            "detail": f"{rec.get('title', 'Keep serving')} ({len(flagged)} flagged features).",
+        })
+
+    return {
+        "response_timeline": timeline,
+        "shadow_decision": {
+            "mode": shadow_mode,
+            "proposed_action": round(proposed_act, 4),
+            "applied_action": round(applied_act, 4),
+            "proposed_kw": round(proposed_act * 5.0, 2),
+            "applied_kw": round(applied_act * 5.0, 2),
+            "sample_price": round(sample_price, 3),
+            "reason": shadow_reason,
+        },
+        "staged_candidate": {
+            "model_id": staged_cand.get("model_id"),
+            "gate_decision": staged_cand.get("gate_decision"),
+            "status": staged_cand.get("status"),
+        } if staged_cand else None,
+    }
+
+
+def run(mode: str = "none", severity: float = 0.6, seed: int = 42,
+        policy_fn: Optional[Callable[[np.ndarray], float]] = None,
+        injections: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Build a window, inject ``mode`` (or ``injections``), detect, export metrics and append to history."""
     severity = float(min(1.0, max(0.0, severity)))
     with _LOCK:
         ref = reference()
-        window = inject(generate(WINDOW_DAYS, seed=seed + 1), mode, severity, seed)
+        clean_win = generate(WINDOW_DAYS, seed=seed + 1)
+        if injections:
+            active_inj = [
+                {"mode": str(it.get("mode", "none")), "severity": float(min(1.0, max(0.0, it.get("severity", 0.6))))}
+                for it in injections
+                if str(it.get("mode", "none")) in MODES and str(it.get("mode", "none")) != "none"
+            ]
+            if not active_inj:
+                active_inj = [{"mode": "none", "severity": 0.0}]
+            window = inject_many(clean_win, active_inj, seed)
+            primary_mode = active_inj[0]["mode"]
+            avg_sev = sum(x["severity"] for x in active_inj) / len(active_inj)
+            label = " + ".join(MODES[x["mode"]]["label"] for x in active_inj)
+            simulates = " | ".join(MODES[x["mode"]]["simulates"] for x in active_inj)
+            real_cause = " | ".join(MODES[x["mode"]]["real_cause"] for x in active_inj)
+            injected_meta = {
+                "mode": primary_mode,
+                "modes": active_inj,
+                "severity": round(avg_sev, 3),
+                "seed": seed,
+                "label": label,
+                "simulates": simulates,
+                "real_cause": real_cause,
+            }
+        else:
+            window = inject(clean_win, mode, severity, seed)
+            injected_meta = {"mode": mode, "modes": [{"mode": mode, "severity": severity}], "severity": severity, "seed": seed, **MODES[mode]}
+
         result = detect(ref, window, seed=seed, policy_fn=policy_fn, evidently_html=EVIDENTLY_REPORT)
         report = {
             "timestamp": time.time(),
-            "injected": {"mode": mode, "severity": severity, "seed": seed, **MODES[mode]},
+            "injected": injected_meta,
             "reference_rows": int(ref.shape[0]), "window_rows": int(window.shape[0]),
             **result,
         }
+        report.update(_build_response_and_shadow(report, window, policy_fn))
         _export_metrics(report)
         _append_history(report)
         global _LATEST

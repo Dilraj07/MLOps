@@ -821,6 +821,13 @@ def compatibility_report(descriptor_path: str, model_id: Optional[str] = None) -
         "verdict_label": verdict_label,
         "overall_score": round(overall_score, 4),
         "dimension_scores": dim_scores,
+        "dimension_factors": {
+            "observation_space": f"51-dim conditioned vector vs {kind}; nearest: {report.nearest_train_asset}",
+            "action_space": f"Range [{desc.action_min}, {desc.action_max}] · reversible={desc.reversible}",
+            "asset_dynamics": f"Cap {desc.capacity} kWh · Power {desc.power_limit} kW · Eff {desc.efficiency}",
+            "constraints": f"Service req {desc.service_requirement if desc.service_requirement is not None else 'none'} · Deadline {desc.deadline if desc.deadline is not None else 'none'}h",
+            "response_timescale": f"Response time: {desc.response_time}",
+        },
         "nearest_train_asset": report.nearest_train_asset,
         "predicted_transfer_gap": round(float(report.predicted_transfer_gap), 4),
         "confidence_score": round(float(report.confidence_score), 4),

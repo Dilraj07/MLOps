@@ -26,6 +26,7 @@
             <thead><tr><th>Verification Check</th><th>Before</th><th>After</th></tr></thead>
             <tbody>
               ${row("Model in memory", (x) => UI.esc(x.model_id || "–"))}
+              ${row("Checkpoint path", (x) => UI.esc(x.model_path || "–"))}
               ${row("Weights SHA-256", (x) => UI.esc(x.sha256 ? x.sha256.slice(0, 16) + "…" : "–"))}
               ${row("Loaded at", (x) => UI.esc(x.loaded_at_iso || "–"))}
               ${row("8 Probe Actions", (x) => UI.esc((x.probe_actions || []).map((v) => Number(v).toFixed(2)).join(" ") || "–"))}
@@ -39,15 +40,20 @@
   let pendingProof = null;
 
   UI.registerPage("approvals", async (root) => {
-    const [candRes, rbRes, evRes] = await Promise.allSettled([
+    const [candRes, rbRes, evRes, verRes, fpRes] = await Promise.allSettled([
       UI.api("/registry/candidates?limit=50"),
       UI.api("/registry/rollback-status"),
       UI.api("/registry/events?limit=25"),
+      UI.api("/demo/versions"),
+      UI.api("/serving/fingerprint"),
     ]);
 
     const candidates = candRes.status === "fulfilled" ? candRes.value.candidates || [] : [];
     const rbStatus = rbRes.status === "fulfilled" ? rbRes.value : {};
     const events = evRes.status === "fulfilled" ? evRes.value.events || [] : [];
+    const verData = verRes.status === "fulfilled" ? verRes.value : { versions: [], production: null };
+    const versions = verData.versions || [];
+    const fp = fpRes.status === "fulfilled" ? fpRes.value : {};
 
     const pending = candidates.filter((c) => c.status === "PENDING_APPROVAL");
     let showAllCandidates = false;
@@ -159,14 +165,21 @@
     root.innerHTML = `
       <div class="page-header">
         <div>
-          <p class="page-header__eyebrow">Approver Governance & Release Control</p>
-          <h1 class="page-header__title">Approvals, Model Versions & Rollback</h1>
+          <p class="page-header__eyebrow">Approver Governance &amp; Release Control</p>
+          <h1 class="page-header__title">Approvals, Model Versions &amp; Rollback</h1>
           <p class="page-header__sub">Review staged retraining candidates, compare measured generalist policies against the safety gate, and execute audited rollbacks.</p>
         </div>
         <span class="badge badge--amber">${pending.length} Pending Approval</span>
       </div>
 
+      <div class="subtabs" role="tablist" id="app-tabs">
+        <button class="subtab is-active" type="button" data-tab="approvals">Approvals &amp; Rollback</button>
+        <button class="subtab" type="button" data-tab="versions">Model Versions (${versions.length + candidates.length})</button>
+      </div>
+
       <div id="app-proof-slot"></div>
+
+      <div id="app-tab-approvals">
 
       <section class="card" style="margin-bottom:16px;">
         <div class="card__head">
@@ -230,7 +243,149 @@
           </div>
         </div>
       </section>
+      </div>
+
+      <div id="app-tab-versions" hidden>
+        <section class="grid-3" style="margin-bottom:16px;">
+          <div class="kpi-card is-highlight">
+            <span class="kpi-card__label">Currently Serving (Production)</span>
+            <span class="kpi-card__value" style="font-size:1.05rem;">${UI.esc(fp.model_id || curProd.model_id || "none")}</span>
+            <span class="kpi-card__meta">SHA: <span class="mono">${UI.esc(fp.sha256 ? fp.sha256.slice(0, 12) + "…" : "–")}</span> · ${UI.esc(fp.model_path || "–")}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Previous / Rollback Target</span>
+            <span class="kpi-card__value" style="font-size:1.05rem;">${UI.esc(rbStatus.target_model_id || "None")}</span>
+            <span class="kpi-card__meta">${rbStatus.eligible ? `Cost ${UI.fmt(targetKpis.cost_total, 3)} · Peak ${UI.fmt(targetKpis.daily_peak_average, 3)}` : "No earlier measured version"}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Latest Candidate</span>
+            <span class="kpi-card__value" style="font-size:1.05rem;">${UI.esc(pending[0]?.model_id || candidates[0]?.model_id || "None")}</span>
+            <span class="kpi-card__meta">${pending[0] ? `Gate: ${pending[0].gate_decision} · Pending Approval` : (candidates[0] ? `Status: ${candidates[0].status}` : "No staged candidates")}</span>
+          </div>
+        </section>
+
+        <section class="card" style="margin-bottom:16px;">
+          <div class="card__head">
+            <div>
+              <h2 class="card__title">Checkpoint &amp; Candidate Registry</h2>
+              <p class="card__sub">All measured checkpoints and drift-triggered candidates with gate status</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>Checkpoint Identity</th><th>Role</th><th>Cost Ratio</th><th>Peak Ratio</th><th>Discomfort / EV</th><th>Gate</th><th>Action</th></tr></thead>
+              <tbody id="ver-table-body">
+                ${[
+                  ...pending.map((c) => ({
+                    model_id: c.model_id,
+                    role: "Candidate (Pending)",
+                    roleCls: "badge--amber",
+                    kpis: c.kpis || {},
+                    gate: c.gate_decision || "PENDING",
+                    sub: c.metadata?.reason || "Drift-triggered retrain",
+                    kind: "candidate",
+                  })),
+                  ...versions.map((v) => {
+                    const isServ = v.model_id === (fp.model_id || curProd.model_id);
+                    const isPrev = v.model_id === rbStatus.target_model_id;
+                    return {
+                      model_id: v.model_id,
+                      role: isServ ? "Serving" : isPrev ? "Previous" : "Archived",
+                      roleCls: isServ ? "badge--ok" : isPrev ? "badge--amber" : "",
+                      kpis: v.kpis || {},
+                      gate: v.gate_decision || "–",
+                      sub: `tag ${v.tag || "–"} · seed ${v.seed ?? "–"} · ${v.weights_present ? "weights on disk" : "eval only"}`,
+                      kind: "version",
+                      weights_present: v.weights_present,
+                    };
+                  }),
+                ].map((r) => {
+                  const k = r.kpis;
+                  const disc = (k.discomfort_cold || 0) + (k.discomfort_hot || 0);
+                  const canAct = r.kind === "version" && r.role !== "Serving" && r.gate === "PASS" && r.weights_present;
+                  return `<tr>
+                    <td><strong class="mono">${UI.esc(r.model_id)}</strong><div class="card__sub">${UI.esc(r.sub)}</div></td>
+                    <td><span class="badge ${r.roleCls}">${UI.esc(r.role)}</span></td>
+                    <td class="num mono">${UI.fmt(k.cost_total, 4)}</td>
+                    <td class="num mono">${UI.fmt(k.daily_peak_average, 4)}</td>
+                    <td class="num mono">${UI.fmt(disc, 2)} / ${UI.fmt(k.unserved_energy, 1)}</td>
+                    <td><span class="badge ${r.gate === "PASS" ? "badge--ok" : "badge--bad"}">${UI.esc(r.gate)}</span></td>
+                    <td>
+                      <div style="display:flex; gap:6px;">
+                        <button class="btn btn--ghost btn--sm ver-cmp-btn" type="button" data-id="${UI.esc(r.model_id)}">Compare</button>
+                        ${canAct ? `<button class="btn btn--primary btn--sm app-activate-btn" type="button" data-id="${UI.esc(r.model_id)}">Activate</button>` : ""}
+                      </div>
+                    </td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+          <div id="ver-compare-slot" style="margin-top:14px;"></div>
+        </section>
+
+        <section class="card">
+          <div class="card__head">
+            <div>
+              <h2 class="card__title">Version Change History</h2>
+              <p class="card__sub">Complete registry activations, approvals, rejections, and rollbacks</p>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:240px; overflow:auto;">
+            <table class="data">
+              <thead><tr><th>Action</th><th>Model</th><th>Actor</th><th>Reason</th><th>Time</th></tr></thead>
+              <tbody>
+                ${events.length
+                  ? events.map((ev) => `<tr><td><span class="badge ${String(ev.event).includes("refused") || ev.event === "reject" ? "badge--bad" : "badge--ok"}">${UI.esc(ev.event)}</span></td><td class="mono">${UI.esc(ev.model_id)}</td><td class="mono">${UI.esc(ev.by)}</td><td>${UI.esc(ev.reason || "–")}</td><td class="mono">${UI.esc((ev.at_iso || "").slice(0, 19))}</td></tr>`).join("")
+                  : `<tr><td colspan="5" style="text-align:center; color:var(--ink-mute);">No registry events yet.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     `;
+
+    const allVersionEntries = [
+      ...candidates.map((c) => ({ model_id: c.model_id, kpis: c.kpis || {}, gate: c.gate_decision, source: c.metadata?.reason || "Candidate" })),
+      ...versions.map((v) => ({ model_id: v.model_id, kpis: v.kpis || {}, gate: v.gate_decision, source: `Checkpoint s${v.seed}` })),
+    ];
+    const prodEntry = allVersionEntries.find((x) => x.model_id === (fp.model_id || curProd.model_id)) || allVersionEntries[0];
+
+    const renderVerCompare = (targetId) => {
+      const slot = UI.$("ver-compare-slot");
+      const target = allVersionEntries.find((x) => x.model_id === targetId);
+      if (!slot || !target || !prodEntry) return;
+      const pk = prodEntry.kpis || {};
+      const tk = target.kpis || {};
+      const diff = (a, b) => (a != null && b != null ? `${(b - a) >= 0 ? "+" : ""}${(b - a).toFixed(4)}` : "–");
+      slot.innerHTML = `
+        <div style="padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <strong>Approver Comparison: <span class="mono">${UI.esc(prodEntry.model_id)}</span> (Serving) vs <span class="mono">${UI.esc(target.model_id)}</span></strong>
+            <span class="badge ${target.gate === "PASS" ? "badge--ok" : "badge--bad"}">Gate: ${UI.esc(target.gate || "–")}</span>
+          </div>
+          <div class="grid-4" style="gap:8px; font-size:0.8rem;">
+            <div><span class="card__sub">Cost Ratio</span><div class="mono">${UI.fmt(pk.cost_total, 4)} → ${UI.fmt(tk.cost_total, 4)} (${diff(pk.cost_total, tk.cost_total)})</div></div>
+            <div><span class="card__sub">Peak Ratio</span><div class="mono">${UI.fmt(pk.daily_peak_average, 4)} → ${UI.fmt(tk.daily_peak_average, 4)} (${diff(pk.daily_peak_average, tk.daily_peak_average)})</div></div>
+            <div><span class="card__sub">Discomfort</span><div class="mono">${UI.fmt((pk.discomfort_cold || 0) + (pk.discomfort_hot || 0), 2)} → ${UI.fmt((tk.discomfort_cold || 0) + (tk.discomfort_hot || 0), 2)}</div></div>
+            <div><span class="card__sub">Unserved EV</span><div class="mono">${UI.fmt(pk.unserved_energy, 2)} → ${UI.fmt(tk.unserved_energy, 2)}</div></div>
+          </div>
+        </div>`;
+    };
+
+    root.querySelectorAll("#app-tabs .subtab").forEach((b) =>
+      b.addEventListener("click", () => {
+        const tab = b.dataset.tab;
+        root.querySelectorAll("#app-tabs .subtab").forEach((x) => x.classList.toggle("is-active", x === b));
+        UI.$("app-tab-approvals").hidden = tab !== "approvals";
+        UI.$("app-tab-versions").hidden = tab !== "versions";
+      })
+    );
+    root.querySelectorAll(".ver-cmp-btn").forEach((b) =>
+      b.addEventListener("click", () => renderVerCompare(b.dataset.id))
+    );
+    if (pending[0]) renderVerCompare(pending[0].model_id);
+    else if (rbStatus.target_model_id) renderVerCompare(rbStatus.target_model_id);
 
     renderCandidates();
 

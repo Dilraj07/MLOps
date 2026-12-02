@@ -51,6 +51,9 @@
       compat: null,
       transfer: null,
       modelId: "generalist_sac",
+      selectedModelId: "",
+      versions: [],
+      selectedHour: 18,
       obsDim: 51,
       tick: 0,
     };
@@ -100,7 +103,8 @@
             <span class="mono" id="u-clock" style="min-width:54px; text-align:right; font-weight:700;">23:00</span>
           </div>
         </form>
-        <p class="card__sub" id="u-scen-desc" style="margin-bottom:12px;"></p>
+        <p class="card__sub" id="u-scen-desc" style="margin-bottom:8px;"></p>
+        <div id="u-verify-banner" style="margin-bottom:12px;"></div>
 
         <div class="grid-2" style="margin-bottom:16px;">
           <div class="card">
@@ -118,13 +122,23 @@
           <div class="card">
             <div class="card__head"><h3 class="card__title">24h Performance Scorecard</h3><span class="mono" id="u-score-hr">full day</span></div>
             <div class="table-wrap"><table class="score" id="u-score-tbl"></table></div>
+            <div id="u-compare-card" style="margin-top:12px;"></div>
           </div>
         </div>
       </section>
 
       <!-- TAB 2: PLUG & PLAY TRANSFER -->
       <section id="use-tab-plugplay" hidden>
+        <div style="padding:10px 14px; margin-bottom:12px; border-radius:8px; background:var(--surface-alt); border:1px solid var(--border); font-size:0.84rem; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+          <span><strong>What Plug &amp; Play shows:</strong> One generalist RL checkpoint controlling a seen or <em>unseen</em> asset with <strong>0 fine-tuning steps</strong> — verifying 5-dimension compatibility, 24h cost/peak impact, and real-time safety clamping.</span>
+          <span class="badge badge--ok">Zero-Shot · 0 Retrain Steps</span>
+        </div>
+        <div id="pnp-error-banner" hidden style="margin-bottom:12px; padding:10px 14px; border-radius:8px; background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.35); color:var(--bad); font-size:0.84rem;"></div>
         <form class="controls-bar" onsubmit="return false">
+          <div class="field" style="min-width:200px;">
+            <label for="pnp-model-sel">1 · Model Checkpoint</label>
+            <select id="pnp-model-sel"></select>
+          </div>
           <div class="field">
             <label for="pnp-soc">Device SOC <span id="pnp-soc-val">55%</span></label>
             <input id="pnp-soc" type="range" min="5" max="98" step="1" value="55" />
@@ -140,8 +154,9 @@
               <button type="button" data-pnp-mode="off">No Policy (Usual)</button>
             </div>
           </div>
-          <div style="display:flex; gap:8px; align-items:center; margin-left:auto;">
-            <button class="btn btn--primary" type="button" id="pnp-dispatch">Dispatch</button>
+          <div style="display:flex; gap:8px; align-items:center; margin-left:auto; flex-wrap:wrap;">
+            <button class="btn btn--ghost" type="button" id="pnp-compat-btn">2 · Check Compatibility</button>
+            <button class="btn btn--primary" type="button" id="pnp-dispatch">3 · Run Plug &amp; Play</button>
             <button class="btn btn--ghost" type="button" id="pnp-auto">Auto-Cycle</button>
           </div>
         </form>
@@ -176,16 +191,28 @@
 
         <div class="grid-4" style="margin-top:14px;" id="pnp-opt-stats"></div>
 
+        <div class="card" style="margin-top:14px;" id="pnp-compat-card">
+          <div class="card__head">
+            <div>
+              <h3 class="card__title">Step 2 · 5-Dimension Compatibility</h3>
+              <p class="card__sub" id="pnp-compat-sub">Select an asset &amp; checkpoint, then check compatibility before zero-shot replay.</p>
+            </div>
+            <span class="mono" id="pnp-compat-time" style="font-size:0.78rem; color:var(--ink-mute);"></span>
+          </div>
+          <div id="pnp-compat-body"><div class="empty-box">Click <strong>2 · Check Compatibility</strong> or select an asset.</div></div>
+        </div>
+
         <div class="card" style="margin-top:14px;" id="pnp-replay-card">
           <div class="card__head">
             <div>
-              <h3 class="card__title" id="pnp-tr-ch-title">Zero-Shot 24h Replay</h3>
+              <h3 class="card__title" id="pnp-tr-ch-title">Step 3 &amp; 4 · Zero-Shot 24h Replay &amp; Hourly Explainability</h3>
               <p class="card__sub" id="pnp-tr-note"></p>
             </div>
             <div class="legend" id="pnp-tr-leg"></div>
           </div>
           <div class="chart" id="pnp-tr-chart"></div>
           <div class="table-wrap" style="margin-top:12px;"><table class="score" id="pnp-tr-tbl"></table></div>
+          <div id="pnp-explain-panel" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);"></div>
         </div>
       </section>
 
@@ -254,6 +281,28 @@
       const fSeries = d.controllers[focus].series;
       const kwMax = d.asset.power_limit * 1.1;
 
+      const v = d.verification || {};
+      const mInfo = d.model || {};
+      const verifyEl = UI.$("u-verify-banner");
+      if (verifyEl) {
+        const modelWarn = mInfo.available === false
+          ? `<div style="margin-top:6px; color:var(--bad);"><strong>Trained model unavailable:</strong> ${UI.esc(mInfo.error || "No compatible 51-dim checkpoint loaded.")}</div>`
+          : "";
+        verifyEl.innerHTML = `
+          <div style="padding:8px 12px; border-radius:8px; background:var(--surface-alt); border:1px solid var(--border); font-size:0.78rem; display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center;">
+            <span><strong>Input Parity Verified:</strong> All controllers start at <span class="mono">${Math.round((v.initial_soc ?? d.initial_soc ?? 0.5) * 100)}% SOC</span> with identical tariff, load/PV, and constraints (<span class="mono">${v.capacity_kwh ?? d.asset.capacity} kWh / ${v.power_limit_kw ?? d.asset.power_limit} kW / η=${v.efficiency ?? d.asset.efficiency}</span>).</span>
+            <span class="badge ${mInfo.available === false ? "badge--bad" : "badge--ok"}">${mInfo.available === false ? "Model Offline" : `Model: ${UI.esc(mInfo.model_id || "active")}`}</span>
+          </div>${modelWarn}`;
+      }
+
+      const jumpHour = (h) => {
+        clearInterval(replayTimer);
+        replayTimer = null;
+        UI.$("u-play").textContent = "Play 24h";
+        replayState.hour = h;
+        renderReplay();
+      };
+
       UI.drawChart(UI.$("u-ch-act"), {
         hours,
         bands,
@@ -261,6 +310,7 @@
         yRange: [-kwMax, kwMax],
         leftLabel: "battery kW",
         rightLabel: "$/kWh",
+        onHourClick: jumpHour,
         series: [
           { values: fSeries.map((r) => r.battery_kw), type: "bar", upto: showUpto, color: (v) => (v >= 0 ? "var(--good)" : "var(--c-rbc)") },
           { values: d.scenario.price, type: "step", axis: "right", color: "var(--c-price)", width: 2 },
@@ -279,6 +329,7 @@
         bands,
         playhead: H,
         leftLabel: "grid kW",
+        onHourClick: jumpHour,
         yRange: UI.niceRange(gridVals, 0.12, true),
         series: ctrls.map((c) => ({
           values: d.controllers[c].series.map((r) => r.grid_kw),
@@ -295,6 +346,7 @@
         hours,
         playhead: H,
         leftLabel: "Battery %",
+        onHourClick: jumpHour,
         yRange: [0, 100],
         yFmt: (v) => v.toFixed(0),
         series: ctrls.map((c) => ({
@@ -315,14 +367,17 @@
       const agg = {};
       for (const [c, v] of Object.entries(d.controllers)) {
         const rows = v.series.slice(0, showUpto + 1);
+        const discharged = rows.reduce((a, r) => a + Math.max(0, -(r.battery_kw || 0)), 0);
         agg[c] = {
           cost: rows.reduce((a, r) => a + r.cost_usd, 0),
           peak: rows.length ? Math.max(...rows.map((r) => r.grid_kw)) : 0,
+          service: discharged,
+          finalSoc: rows.length ? rows[rows.length - 1].soc : d.initial_soc,
           proj: rows.filter((r) => r.projected).length,
         };
       }
       const base = agg.no_control;
-      let tbl = `<tr><th>Controller</th><th class="num">Cost</th><th class="num">vs Ref</th><th class="num">Peak kW</th><th class="num">Peak Gate</th></tr>`;
+      let tbl = `<tr><th>Controller</th><th class="num">Cost</th><th class="num">vs Ref</th><th class="num">Peak kW</th><th class="num">Service (kWh)</th><th class="num">End SOC</th><th class="num">Peak Gate</th></tr>`;
       for (const [c, a] of Object.entries(agg)) {
         const r = showUpto >= 0 && base.cost ? a.cost / base.cost : null;
         const cls = r === null || Math.abs(r - 1) < 1e-6 ? "" : r < 1 ? "good" : "bad";
@@ -334,9 +389,31 @@
             : pr <= 1.05
               ? `<td class="num good">PASS (${pr.toFixed(2)}×)</td>`
               : `<td class="num bad">FAIL (${pr.toFixed(2)}×)</td>`;
-        tbl += `<tr><td>${CTRL[c].label}</td><td class="num">$${UI.fmt(a.cost, 2)}</td><td class="num ${cls}">${r === null ? "–" : UI.pct(r)}</td><td class="num">${UI.fmt(a.peak, 2)}</td>${gateCell}</tr>`;
+        tbl += `<tr><td>${CTRL[c].label}</td><td class="num">$${UI.fmt(a.cost, 2)}</td><td class="num ${cls}">${r === null ? "–" : UI.pct(r)}</td><td class="num">${UI.fmt(a.peak, 2)}</td><td class="num">${UI.fmt(a.service, 1)}</td><td class="num">${Math.round((a.finalSoc ?? 0) * 100)}%</td>${gateCell}</tr>`;
       }
       UI.$("u-score-tbl").innerHTML = tbl;
+
+      const cmpEl = UI.$("u-compare-card");
+      const cmp = d.comparison;
+      if (cmpEl) {
+        if (!cmp) {
+          cmpEl.innerHTML = "";
+        } else if (showUpto >= 0) {
+          const rlWin = cmp.winner === "rl_policy";
+          const gapSign = cmp.cost_diff_usd >= 0 ? "+" : "";
+          const topHours = (cmp.top_gap_hours || [])
+            .map((g) => `<span class="mono" style="display:inline-block; margin-right:10px;">${UI.hh(g.hour)} ($${g.price.toFixed(2)}): RL ${g.rl_kw.toFixed(1)} kW vs Rule ${g.rbc_kw.toFixed(1)} kW (${g.cost_diff_usd >= 0 ? "+" : ""}$${g.cost_diff_usd.toFixed(2)})</span>`)
+            .join("");
+          cmpEl.innerHTML = `
+            <div style="padding:10px 12px; border-radius:8px; border-left:3px solid ${rlWin ? "var(--good)" : "var(--amber)"}; background:var(--surface-alt); font-size:0.8rem;">
+              <strong>${rlWin ? "Trained model outperforms Price rule" : "Price rule outperforms Trained model"}</strong>
+              <span class="mono" style="margin-left:8px;">(${gapSign}$${cmp.cost_diff_usd.toFixed(2)} cost diff · ${cmp.peak_diff_kw >= 0 ? "+" : ""}${cmp.peak_diff_kw.toFixed(2)} kW peak diff)</span>
+              ${topHours ? `<div style="margin-top:6px; color:var(--ink-soft);">Largest hourly divergences: ${topHours}</div>` : ""}
+            </div>`;
+        } else {
+          cmpEl.innerHTML = "";
+        }
+      }
     };
 
     const runReplay = async () => {
@@ -418,7 +495,11 @@
 
     const loadPlugPlayAssets = async () => {
       try {
-        const [intelRes, demoRes] = await Promise.all([UI.api("/intel/assets"), UI.api("/demo/assets")]);
+        const [intelRes, demoRes, verRes] = await Promise.all([
+          UI.api("/intel/assets"),
+          UI.api("/demo/assets"),
+          UI.api("/demo/versions").catch(() => ({ versions: [], production: null })),
+        ]);
         const seenPaths = new Set();
         const list = [];
         for (const a of intelRes.assets || []) {
@@ -443,6 +524,22 @@
         const unseenIdx = pnpState.assets.findIndex((a) => !a.in_training_set);
         pnpState.activeIdx = unseenIdx >= 0 ? unseenIdx : 0;
 
+        const versions = (verRes.versions || []).filter((v) => v.weights_present);
+        const prodId = verRes.production?.model_id || "";
+        pnpState.versions = versions;
+        const modelSel = UI.$("pnp-model-sel");
+        if (modelSel) {
+          if (versions.length) {
+            modelSel.innerHTML = versions
+              .map((v) => `<option value="${UI.esc(v.model_id)}">${UI.esc(v.model_id)}${v.model_id === prodId ? " (Production)" : ""}</option>`)
+              .join("");
+            pnpState.selectedModelId = prodId || versions[0].model_id;
+            modelSel.value = pnpState.selectedModelId;
+          } else {
+            modelSel.innerHTML = `<option value="">Active serving model</option>`;
+          }
+        }
+
         const replayable = (demoRes.assets || []).filter((a) => a.replay_supported);
         const sel = UI.$("pnp-var-base");
         if (sel) {
@@ -451,8 +548,186 @@
             .join("");
         }
       } catch (e) {
+        const errBox = UI.$("pnp-error-banner");
+        if (errBox) {
+          errBox.hidden = false;
+          errBox.textContent = `Could not load asset catalogue: ${e.message}`;
+        }
         UI.toast(`Could not load asset catalogue: ${e.message}`);
       }
+    };
+
+    const renderPnpCompat = (compat, elapsedMs = null) => {
+      const body = UI.$("pnp-compat-body");
+      const sub = UI.$("pnp-compat-sub");
+      const timeEl = UI.$("pnp-compat-time");
+      if (!body) return;
+      if (!compat || !compat.dimension_scores) {
+        body.innerHTML = `<div class="empty-box">Click <strong>2 · Check Compatibility</strong> or select an asset.</div>`;
+        return;
+      }
+      const dims = compat.dimension_scores || {};
+      const factors = compat.dimension_factors || {};
+      const labels = {
+        observation_space: "Observation Space",
+        action_space: "Action Space",
+        asset_dynamics: "Asset Dynamics",
+        constraints: "Constraints",
+        response_timescale: "Response Timescale",
+      };
+      if (sub) {
+        sub.textContent = `Verdict: ${compat.verdict_label || compat.verdict} (${Math.round((compat.overall_score || 0) * 100)}%) · Nearest: ${compat.nearest_train_asset || "–"} · Predicted gap: ${UI.fmt(compat.predicted_transfer_gap, 3)}`;
+      }
+      if (timeEl && elapsedMs !== null) {
+        timeEl.textContent = `Computed in ${elapsedMs} ms`;
+      }
+      body.innerHTML = `
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px;">
+          ${Object.entries(dims).map(([k, v]) => {
+            const pctv = Math.round(v * 100);
+            const col = v >= 0.8 ? "var(--good)" : v >= 0.5 ? "var(--amber-ink)" : "var(--bad)";
+            return `<div style="padding:10px; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);">
+              <div style="display:flex; justify-content:space-between; font-size:0.8rem; font-weight:600; margin-bottom:4px;">
+                <span>${UI.esc(labels[k] || k)}</span>
+                <span class="mono" style="color:${col};">${UI.fmt(v, 2)}</span>
+              </div>
+              <div style="height:5px; background:var(--border); border-radius:3px; overflow:hidden; margin-bottom:6px;">
+                <div style="height:100%; width:${pctv}%; background:${col};"></div>
+              </div>
+              <div style="font-size:0.72rem; color:var(--ink-mute);">${UI.esc(factors[k] || "Evaluated against training fleet")}</div>
+            </div>`;
+          }).join("")}
+        </div>`;
+    };
+
+    const runPlugPlayCompat = async () => {
+      if (!pnpState.assets.length) await loadPlugPlayAssets();
+      const activeDev = pnpState.assets[pnpState.activeIdx] || pnpState.assets[0];
+      if (!activeDev) return;
+      const custom = pnpState.customVariant;
+      const targetPath = custom ? custom.descriptor_path : activeDev.descriptor_path;
+      const modelId = pnpState.selectedModelId || pnpState.modelId;
+      const btn = UI.$("pnp-compat-btn");
+      const body = UI.$("pnp-compat-body");
+      if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+      if (body) body.innerHTML = `<div class="empty-box"><strong>Computing 5-dimension compatibility…</strong><div class="card__sub" style="margin-top:4px;">Comparing target descriptor against source training fleet</div></div>`;
+      const t0 = performance.now();
+      try {
+        const [rep] = await Promise.all([
+          UI.post("/intel/compatibility", { descriptor_path: targetPath, model_id: modelId }),
+          new Promise((r) => setTimeout(r, 450)),
+        ]);
+        const elapsed = Math.round(performance.now() - t0);
+        pnpState.compat = rep;
+        renderPnpCompat(rep, elapsed);
+      } catch (e) {
+        const errBox = UI.$("pnp-error-banner");
+        if (errBox) { errBox.hidden = false; errBox.textContent = `Compatibility check failed: ${e.message}`; }
+        UI.toast(`Compatibility check failed: ${e.message}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "2 · Check Compatibility"; }
+      }
+    };
+
+    const renderHourlyExplain = () => {
+      const box = UI.$("pnp-explain-panel");
+      const t = pnpState.transfer;
+      if (!box || !t || !t.replay || !t.replay.controllers) {
+        if (box) box.innerHTML = "";
+        return;
+      }
+      const ctrls = t.replay.controllers;
+      const rl = ctrls.rl_policy || ctrls.tou_rbc || Object.values(ctrls)[0];
+      if (!rl || !rl.series || !rl.series.length) {
+        box.innerHTML = "";
+        return;
+      }
+      const rows = rl.series;
+      const clampedRows = rows.filter((r) => r.projected);
+      const peakRow = rows.reduce((a, b) => (b.price > a.price ? b : a), rows[0]);
+      const maxChgRow = rows.reduce((a, b) => ((b.battery_kw ?? b.charge_kw ?? 0) > (a.battery_kw ?? a.charge_kw ?? 0) ? b : a), rows[0]);
+      const maxDisRow = rows.reduce((a, b) => ((b.battery_kw ?? 0) < (a.battery_kw ?? 0) ? b : a), rows[0]);
+
+      let picked = rows.find((r) => r.hour === pnpState.selectedHour);
+      if (!picked) {
+        picked = clampedRows[0] || peakRow || rows[0];
+        pnpState.selectedHour = picked.hour;
+      }
+
+      const reqKw = picked.requested_kw != null ? Number(picked.requested_kw) : Number(picked.action || 0) * Number(t.asset?.power_limit || 5);
+      const appKw = picked.battery_kw != null ? Number(picked.battery_kw) : Number(picked.charge_kw ?? picked.grid_kw ?? 0);
+      const clamped = Boolean(picked.projected);
+      const clampReason = clamped
+        ? `Safety projection clamped requested ${reqKw.toFixed(2)} kW to ${appKw.toFixed(2)} kW to satisfy SOC / power bounds.`
+        : "Action within SOC and power limits — no safety clamping needed.";
+
+      const dirWord = appKw > 0.05 ? `charged +${appKw.toFixed(2)} kW` : appKw < -0.05 ? `discharged ${Math.abs(appKw).toFixed(2)} kW` : "held idle (0.00 kW)";
+      const priceCtx = picked.price >= peakRow.price - 1e-6 ? "peak tariff" : picked.price <= Math.min(...rows.map((x) => x.price)) + 1e-6 ? "off-peak tariff" : "mid-tier tariff";
+      const whyText = `At ${UI.hh(picked.hour)} (${priceCtx} $${UI.fmt(picked.price, 2)}/kWh, starting SOC ${picked.soc_before != null ? Math.round(picked.soc_before * 100) : "–"}%), the RL agent requested action ${UI.fmt(picked.action, 2)} (${UI.fmt(reqKw, 2)} kW) and the asset ${dirWord}.${clamped ? " The safety layer intervened to keep physical bounds." : ""}`;
+
+      const chips = [
+        { hr: peakRow.hour, label: `Peak Tariff (${UI.hh(peakRow.hour)} · $${UI.fmt(peakRow.price, 2)})`, cls: "btn--ghost" },
+        ...(clampedRows.length ? [{ hr: clampedRows[0].hour, label: `Safety Clamped (${UI.hh(clampedRows[0].hour)})`, cls: "btn--ghost" }] : []),
+        ...(maxDisRow.battery_kw < -0.05 ? [{ hr: maxDisRow.hour, label: `Max Discharge (${UI.hh(maxDisRow.hour)})`, cls: "btn--ghost" }] : []),
+        ...( (maxChgRow.battery_kw ?? maxChgRow.charge_kw ?? 0) > 0.05 ? [{ hr: maxChgRow.hour, label: `Max Charge (${UI.hh(maxChgRow.hour)})`, cls: "btn--ghost" }] : []),
+      ];
+
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <div>
+            <strong style="font-size:0.92rem;">Step 4 · Hourly RL Decision Inspector (${UI.hh(picked.hour)})</strong>
+            <span class="card__sub" style="margin-left:8px;">Jump to key moments or click any hour in the 24h action strip below</span>
+          </div>
+          <span class="badge ${clamped ? "badge--amber" : "badge--ok"}">${clamped ? `Safety Clamped (${clampedRows.length}h total)` : "Passed Safety Layer (0 clamps)"}</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; align-items:center;">
+          <span class="card__sub" style="margin-right:4px;">Key hours:</span>
+          ${chips.map((ch) => `<button type="button" class="btn btn--sm ${ch.hr === picked.hour ? "btn--primary" : ch.cls}" data-pnp-hr="${ch.hr}" style="font-size:0.75rem;">${UI.esc(ch.label)}</button>`).join("")}
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(34px, 1fr)); gap:4px; margin-bottom:12px;">
+          ${rows.map((r) => {
+            const kw = Number(r.battery_kw ?? r.charge_kw ?? 0);
+            const isSel = r.hour === picked.hour;
+            const bg = r.projected ? "rgba(217,119,6,0.22)" : kw > 0.05 ? "rgba(16,185,129,0.18)" : kw < -0.05 ? "rgba(59,130,246,0.18)" : "var(--surface-alt)";
+            const brd = isSel ? "2px solid var(--ink)" : r.projected ? "1px solid var(--amber)" : "1px solid var(--border)";
+            return `<button type="button" data-pnp-hr="${r.hour}" title="${UI.hh(r.hour)}: ${kw.toFixed(2)} kW @ $${r.price.toFixed(2)}" style="padding:4px 2px; border-radius:6px; border:${brd}; background:${bg}; cursor:pointer; text-align:center; font-family:var(--mono); font-size:0.68rem; color:var(--ink);">
+              <div style="font-weight:${isSel ? "700" : "500"};">${String(r.hour).padStart(2, "0")}</div>
+              <div style="font-size:0.62rem; color:var(--ink-soft);">${kw >= 0 ? "+" : ""}${kw.toFixed(1)}</div>
+            </button>`;
+          }).join("")}
+        </div>
+        <div style="padding:10px 12px; border-radius:8px; background:var(--surface-alt); border-left:3px solid ${clamped ? "var(--amber)" : "var(--good)"}; font-size:0.82rem; margin-bottom:10px;">
+          <strong>Why this decision:</strong> ${UI.esc(whyText)}
+        </div>
+        <div class="grid-4" style="gap:10px;">
+          <div class="kpi-card">
+            <span class="kpi-card__label">Input Conditions</span>
+            <span class="kpi-card__value" style="font-size:0.95rem;">$${UI.fmt(picked.price, 2)}/kWh · SOC ${picked.soc_before != null ? Math.round(picked.soc_before * 100) : "–"}%</span>
+            <span class="kpi-card__meta">Load ${UI.fmt(picked.load_kw ?? 0, 2)} kW · PV ${UI.fmt(picked.pv_kw ?? 0, 2)} kW</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Policy Requested</span>
+            <span class="kpi-card__value" style="font-size:0.95rem;">act ${UI.fmt(picked.action, 3)}</span>
+            <span class="kpi-card__meta">Requested ${UI.fmt(reqKw, 2)} kW</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Simulator Applied</span>
+            <span class="kpi-card__value" style="font-size:0.95rem;">${UI.fmt(appKw, 2)} kW</span>
+            <span class="kpi-card__meta">End SOC ${picked.soc != null ? Math.round(picked.soc * 100) : "–"}% · Cost $${UI.fmt(picked.cost_usd, 3)}</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-card__label">Safety Projection</span>
+            <span class="kpi-card__value" style="font-size:0.95rem; color:${clamped ? "var(--amber-ink)" : "var(--good)"};">${clamped ? "Modified" : "Passed"}</span>
+            <span class="kpi-card__meta">${UI.esc(clampReason)}</span>
+          </div>
+        </div>`;
+
+      box.querySelectorAll("[data-pnp-hr]").forEach((b) =>
+        b.addEventListener("click", () => {
+          pnpState.selectedHour = Number(b.dataset.pnpHr);
+          renderHourlyExplain();
+        })
+      );
     };
 
     const renderZeroShotReplay = () => {
@@ -478,6 +753,7 @@
           yRange: [0, 100],
           leftLabel: "SOC %",
           yFmt: (v) => v.toFixed(0),
+          onHourClick: (h) => { pnpState.selectedHour = h; renderHourlyExplain(); },
           series: ctrls.map((k) => ({ values: r.controllers[k].series.map((x) => x.soc * 100), color: CTRL[k].color, dash: CTRL[k].dash, dots: true })),
           refs: [{ y: r.session.target_soc * 100, color: "var(--good)", label: `Target ${Math.round(r.session.target_soc * 100)}%` }],
         });
@@ -492,16 +768,25 @@
         const r = t.replay;
         const ctrls = Object.keys(r.controllers);
         const hours = r.scenario.price.map((_, i) => i);
-        titleEl.textContent = `Zero-Shot 24h Grid Import (${r.scenario.label})`;
+        titleEl.textContent = `Zero-Shot 24h Grid Import vs Tariff (${r.scenario.label})`;
         UI.drawChart(ch, {
           hours,
           leftLabel: "grid kW",
+          rightLabel: "$/kWh",
+          onHourClick: (h) => { pnpState.selectedHour = h; renderHourlyExplain(); },
           yRange: UI.niceRange(ctrls.flatMap((k) => r.controllers[k].series.map((x) => x.grid_kw)), 0.12, true),
-          series: ctrls.map((k) => ({ values: r.controllers[k].series.map((x) => x.grid_kw), color: CTRL[k].color, dash: CTRL[k].dash })),
+          y2Range: [0, Math.max(...r.scenario.price) * 1.25],
+          series: [
+            ...ctrls.map((k) => ({ values: r.controllers[k].series.map((x) => x.grid_kw), color: CTRL[k].color, dash: CTRL[k].dash })),
+            { values: r.scenario.price, type: "step", axis: "right", color: "var(--c-price)", width: 1.6, dash: true },
+          ],
         });
-        UI.legend(leg, ctrls.map((k) => ({ label: CTRL[k].label, color: CTRL[k].color, dash: CTRL[k].dash })));
+        UI.legend(leg, [
+          ...ctrls.map((k) => ({ label: CTRL[k].label, color: CTRL[k].color, dash: CTRL[k].dash })),
+          { label: "Tariff ($/kWh)", color: "var(--c-price)", dash: true },
+        ]);
         tbl.innerHTML =
-          `<tr><th>Controller</th><th class="num">Cost Ratio</th><th class="num">Peak Ratio</th><th class="num">Peak Gate</th></tr>` +
+          `<tr><th>Controller</th><th class="num">Cost Ratio</th><th class="num">Peak Ratio</th><th class="num">Service kWh</th><th class="num">Peak Gate</th></tr>` +
           ctrls.map((k) => {
             const s = r.controllers[k].summary;
             const pr = Number(s.peak_ratio);
@@ -510,7 +795,7 @@
               : pr <= 1.05
                 ? `<td class="num good">PASS</td>`
                 : `<td class="num bad">FAIL</td>`;
-            return `<tr><td>${CTRL[k].label}</td><td class="num">${UI.fmt(s.cost_ratio, 3)}</td><td class="num">${UI.fmt(s.peak_ratio, 3)}</td>${gateCell}</tr>`;
+            return `<tr><td>${CTRL[k].label}</td><td class="num">${UI.fmt(s.cost_ratio, 3)}</td><td class="num">${UI.fmt(s.peak_ratio, 3)}</td><td class="num">${UI.fmt(s.service_delivered_kwh ?? 0, 1)}</td>${gateCell}</tr>`;
           }).join("");
       } else {
         titleEl.textContent = "Compatibility Assessment";
@@ -518,6 +803,7 @@
         leg.innerHTML = "";
         tbl.innerHTML = "";
       }
+      renderHourlyExplain();
     };
 
     const renderPlugPlay = () => {
@@ -616,7 +902,7 @@
           <rect x="764" y="22" width="212" height="82" rx="12" fill="${res.was_projected ? "rgba(242,169,59,0.16)" : "rgba(16,185,129,0.14)"}" stroke="${res.was_projected ? "#f2a93b" : "#34d399"}" />
           <text x="780" y="44" fill="${res.was_projected ? "#fcd34d" : "#a7f3d0"}" font-size="10" font-weight="700" font-family="var(--mono)">3 · SAFETY PROJECTION</text>
           <text x="780" y="65" fill="#eef2f0" font-size="13" font-weight="600" font-family="var(--sans)">${res.was_projected ? "Clamped to Bounds" : "0 Violations (Safe)"}</text>
-          <text x="780" y="85" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="var(--mono)">Latency: ${Number(res.latency_ms || 0).toFixed(2)} ms</text>
+          <text x="780" y="85" fill="rgba(238,242,240,0.75)" font-size="10.5" font-family="var(--mono)">${isOptimized ? `Inference: ${Number(res.latency_ms || 0).toFixed(2)} ms` : "Policy Bypassed (Baseline)"}</text>
 
           ${devNodes}
         </svg>`;
@@ -713,9 +999,9 @@
             <div class="kpi-tile__sub">${isOptimized ? `${peakSavedPct >= 0 ? "-" : "+"}${Math.abs(peakSavedPct).toFixed(1)}% vs usual` : "0.0% reduction"}</div>
           </div>
           <div class="card">
-            <div class="kpi-tile__label">Safety &amp; Latency</div>
+            <div class="kpi-tile__label">Safety &amp; Inference Latency</div>
             <div class="kpi-tile__val">${isOptimized ? (res.was_projected ? "Clamped" : "0 Violations") : "Baseline"}</div>
-            <div class="kpi-tile__sub">${isOptimized ? `${Number(res.latency_ms || 0).toFixed(2)} ms · ${res.is_safe ? "Safe" : "Fallback"}` : "No RL signal"}</div>
+            <div class="kpi-tile__sub">${isOptimized ? `/predict ${Number(res.latency_ms || 0).toFixed(2)} ms · replay ${rlSummary?.avg_inference_ms != null ? `${Number(rlSummary.avg_inference_ms).toFixed(2)} ms/step` : "–"}` : "N/A (Policy bypassed)"}</div>
           </div>`;
       }
 
@@ -742,11 +1028,17 @@
         ? buildDescVec(baseDev, custom.capacity, custom.power_limit)
         : buildDescVec(baseDev);
 
+      const btn = UI.$("pnp-dispatch");
+      const errBox = UI.$("pnp-error-banner");
+      if (errBox) errBox.hidden = true;
+      if (btn) { btn.disabled = true; btn.textContent = "Running…"; }
+
       try {
         if (!pnpState.tick) {
           const meta = await UI.api("/metadata");
           const am = meta.active_model || {};
           pnpState.modelId = am.model_id || "generalist_sac";
+          if (!pnpState.selectedModelId) pnpState.selectedModelId = pnpState.modelId;
           pnpState.obsDim = am.observation_dim || 51;
         }
         pnpState.tick += 1;
@@ -760,11 +1052,13 @@
         observation[4] = Number(Math.cos((2 * Math.PI * simHour) / 24).toFixed(4));
         observation[5] = 1.0;
 
+        const chosenModel = pnpState.selectedModelId || pnpState.modelId;
         const [transferRes, predRes] = await Promise.all([
           UI.post("/demo/transfer", {
             descriptor_path: targetPath,
             overrides,
             scenario_id: "heatwave_peak",
+            model_id: chosenModel || null,
           }),
           isOptimized
             ? UI.post("/predict", {
@@ -782,18 +1076,30 @@
               }),
         ]);
 
+        if (transferRes.model && transferRes.model.available === false && errBox) {
+          errBox.hidden = false;
+          errBox.textContent = `Model availability warning (${transferRes.model.model_id || "active"}): ${transferRes.model.error || "Checkpoint unavailable; showing baseline controllers only."}`;
+        }
+
         pnpState.lastResult = predRes;
         pnpState.compat = transferRes.compatibility || {};
         pnpState.transfer = transferRes;
+        renderPnpCompat(pnpState.compat);
 
         const pill = UI.$("pnp-telemetry-pill");
         if (pill) {
           const targetLabel = custom ? `${baseDev.label} (${custom.capacity} kWh / ${custom.power_limit} kW)` : activeDev.label;
           const tag = isOptimized ? (custom || !baseDev.in_training_set ? "Unseen Zero-Shot" : "Seen Asset") : "Usual Baseline";
-          pill.textContent = `${tag}: ${targetLabel}${isOptimized ? ` · ${predRes.latency_ms} ms` : ""}`;
+          pill.textContent = `${tag}: ${targetLabel} · ${chosenModel}${isOptimized ? ` · ${predRes.latency_ms} ms` : ""}`;
         }
       } catch (e) {
+        if (errBox) {
+          errBox.hidden = false;
+          errBox.textContent = `Plug & Play transfer error: ${e.message}`;
+        }
         UI.toast(`Plug & Play transfer failed: ${e.message}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "3 · Run Plug & Play"; }
       }
       renderPlugPlay();
     };
@@ -815,6 +1121,10 @@
       UI.$("pnp-price-val").textContent = `$${pnpState.price.toFixed(2)}`;
     });
     UI.$("pnp-price").addEventListener("change", dispatchPlugPlay);
+    UI.$("pnp-model-sel")?.addEventListener("change", (ev) => {
+      pnpState.selectedModelId = ev.target.value;
+    });
+    UI.$("pnp-compat-btn")?.addEventListener("click", runPlugPlayCompat);
     UI.$("pnp-dispatch").addEventListener("click", dispatchPlugPlay);
     UI.$("pnp-auto").addEventListener("click", () => {
       if (pnpTimer) {

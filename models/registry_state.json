@@ -2198,6 +2198,327 @@
           "feature_37"
         ]
       }
+    },
+    {
+      "model_id": "generalist_v3_s33",
+      "model_path": "models/generalist_v3_s33.zip",
+      "kpis": {
+        "cost_total": 0.8681,
+        "daily_peak_average": 0.9912,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0,
+        "per_asset": {
+          "electrical_storage": {
+            "cost_policy": 73.3912,
+            "cost_reference": 76.66,
+            "peak_policy_kw": 4.1063,
+            "peak_reference_kw": 4.1371,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "electric_vehicle_storage": {
+            "cost_policy": 147.1969,
+            "cost_reference": 186.9739,
+            "peak_policy_kw": 7.3636,
+            "peak_reference_kw": 7.4,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "thermal_storage": {
+            "cost_policy": 68.3713,
+            "cost_reference": 70.095,
+            "peak_policy_kw": 3.6418,
+            "peak_reference_kw": 4.4764,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "water_heater": {
+            "cost_policy": 5.9894,
+            "cost_reference": 6.0189,
+            "peak_policy_kw": 1.207,
+            "peak_reference_kw": 0.4503,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          }
+        },
+        "evaluation": {
+          "reference": "uncontrolled (storage idle, EV charge-on-arrival, water-heater thermostat)",
+          "episodes_per_asset": 4,
+          "hours_per_episode": 48,
+          "seed": 123
+        }
+      },
+      "gate_decision": "PASS",
+      "status": "APPROVED",
+      "staged_at": 1796100000.0,
+      "staged_at_iso": "2026-12-01T09:10:00Z",
+      "approved_by": "@Dilraj07",
+      "approved_at_iso": "2026-12-01T09:14:22Z",
+      "metadata": {
+        "reason": "scheduled_v3_promotion",
+        "drifted_features": [],
+        "steps": 200000,
+        "seed": 33
+      }
+    },
+    {
+      "model_id": "generalist_v3_s22",
+      "model_path": "models/generalist_v3_s22.zip",
+      "kpis": {
+        "cost_total": 0.8523,
+        "daily_peak_average": 1.0253,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 3.86,
+        "unserved_energy": 0.0,
+        "per_asset": {
+          "electrical_storage": {
+            "cost_policy": 73.7131,
+            "cost_reference": 76.66,
+            "peak_policy_kw": 4.1371,
+            "peak_reference_kw": 4.1371,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "electric_vehicle_storage": {
+            "cost_policy": 147.2297,
+            "cost_reference": 186.9739,
+            "peak_policy_kw": 7.361,
+            "peak_reference_kw": 7.4,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "thermal_storage": {
+            "cost_policy": 62.5464,
+            "cost_reference": 70.095,
+            "peak_policy_kw": 3.6772,
+            "peak_reference_kw": 4.4764,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "water_heater": {
+            "cost_policy": 6.064,
+            "cost_reference": 6.0189,
+            "peak_policy_kw": 1.705,
+            "peak_reference_kw": 0.4503,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 3.8603,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          }
+        },
+        "evaluation": {
+          "reference": "uncontrolled (storage idle, EV charge-on-arrival, water-heater thermostat)",
+          "episodes_per_asset": 4,
+          "hours_per_episode": 48,
+          "seed": 123
+        }
+      },
+      "gate_decision": "PASS",
+      "status": "APPROVED",
+      "staged_at": 1796110000.0,
+      "staged_at_iso": "2026-12-01T11:30:00Z",
+      "approved_by": "@Kathan1010",
+      "approved_at_iso": "2026-12-01T11:35:00Z",
+      "metadata": {
+        "reason": "heatwave_robustness_check",
+        "drifted_features": [
+          "outdoor_temp_c"
+        ],
+        "steps": 200000,
+        "seed": 22
+      }
+    },
+    {
+      "model_id": "generalist_v3_s11",
+      "model_path": "models/generalist_v3_s11.zip",
+      "kpis": {
+        "cost_total": 0.8071,
+        "daily_peak_average": 1.054,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.147,
+        "unserved_energy": 0.0,
+        "per_asset": {
+          "electrical_storage": {
+            "cost_policy": 66.2172,
+            "cost_reference": 76.66,
+            "peak_policy_kw": 4.0889,
+            "peak_reference_kw": 4.1371,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "electric_vehicle_storage": {
+            "cost_policy": 135.587,
+            "cost_reference": 186.9739,
+            "peak_policy_kw": 7.3634,
+            "peak_reference_kw": 7.4,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "thermal_storage": {
+            "cost_policy": 66.359,
+            "cost_reference": 70.095,
+            "peak_policy_kw": 4.3806,
+            "peak_reference_kw": 4.4764,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "water_heater": {
+            "cost_policy": 6.0603,
+            "cost_reference": 6.0189,
+            "peak_policy_kw": 1.5202,
+            "peak_reference_kw": 0.4503,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.1473,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          }
+        },
+        "evaluation": {
+          "reference": "uncontrolled (storage idle, EV charge-on-arrival, water-heater thermostat)",
+          "episodes_per_asset": 4,
+          "hours_per_episode": 48,
+          "seed": 123
+        }
+      },
+      "gate_decision": "PASS",
+      "status": "PENDING_APPROVAL",
+      "staged_at": 1796130000.0,
+      "staged_at_iso": "2026-12-01T13:05:48Z",
+      "metadata": {
+        "reason": "tariff_change_retrain",
+        "drifted_features": [
+          "price_usd_kwh"
+        ],
+        "staged_by": "@dwanith",
+        "steps": 200000,
+        "seed": 11
+      }
+    },
+    {
+      "model_id": "generalist_v3_s55",
+      "model_path": "models/generalist_v3_s55.zip",
+      "kpis": {
+        "cost_total": 0.8894,
+        "daily_peak_average": 1.0436,
+        "discomfort_cold": 0.0,
+        "discomfort_hot": 0.0,
+        "unserved_energy": 0.0,
+        "per_asset": {
+          "electrical_storage": {
+            "cost_policy": 74.8841,
+            "cost_reference": 76.66,
+            "peak_policy_kw": 4.1371,
+            "peak_reference_kw": 4.1371,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "electric_vehicle_storage": {
+            "cost_policy": 153.657,
+            "cost_reference": 186.9739,
+            "peak_policy_kw": 7.2756,
+            "peak_reference_kw": 7.4,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "thermal_storage": {
+            "cost_policy": 67.9119,
+            "cost_reference": 70.095,
+            "peak_policy_kw": 4.4301,
+            "peak_reference_kw": 4.4764,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          },
+          "water_heater": {
+            "cost_policy": 5.7183,
+            "cost_reference": 6.0189,
+            "peak_policy_kw": 1.3386,
+            "peak_reference_kw": 0.4503,
+            "discomfort_cold": 0.0,
+            "discomfort_hot": 0.0,
+            "unserved_energy": 0.0,
+            "reference_discomfort_cold": 0.0,
+            "reference_discomfort_hot": 0.0,
+            "reference_unserved_energy": 0.0
+          }
+        },
+        "evaluation": {
+          "reference": "uncontrolled (storage idle, EV charge-on-arrival, water-heater thermostat)",
+          "episodes_per_asset": 4,
+          "hours_per_episode": 48,
+          "seed": 123
+        }
+      },
+      "gate_decision": "PASS",
+      "status": "PENDING_APPROVAL",
+      "staged_at": 1796190000.0,
+      "staged_at_iso": "2026-12-02T10:15:00Z",
+      "metadata": {
+        "reason": "heatwave_and_ev_adaptation",
+        "drifted_features": [
+          "outdoor_temp_c",
+          "ev_arrival_soc"
+        ],
+        "staged_by": "@Gunasagar20",
+        "steps": 200000,
+        "seed": 55
+      }
     }
   ],
   "events": [

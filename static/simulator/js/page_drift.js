@@ -56,10 +56,15 @@
     const runs = histRes.status === "fulfilled" ? histRes.value.runs || [] : [];
     const incidents = incRes.status === "fulfilled" ? incRes.value.incidents || [] : [];
 
+    const initModes = latest?.injected?.modes?.length
+      ? Object.fromEntries(latest.injected.modes.filter((x) => x.mode !== "none").map((x) => [x.mode, x.severity ?? 0.6]))
+      : (latest?.injected?.mode && latest.injected.mode !== "none" ? { [latest.injected.mode]: latest.injected.severity ?? 0.6 } : {});
+
     const state = {
-      mode: latest?.injected?.mode || "none",
+      selected: initModes, // { modeId: severity }
       report: latest,
       feature: null,
+      elapsedMs: null,
     };
 
     const renderLiveCard = (d) => {
@@ -124,11 +129,17 @@
       const feat = state.feature || (r.features.find((f) => f.drifted) || r.features[0]).feature;
       state.feature = feat;
       const badgeCls = r.status === "stable" ? "badge--ok" : r.status === "warning" ? "badge--warn" : "badge--bad";
+      const flaggedCount = r.features.filter((f) => f.drifted).length;
+      const timeline = r.response_timeline || [];
+      const shadow = r.shadow_decision || null;
+      const cand = r.staged_candidate || null;
+      const elapsedNote = state.elapsedMs != null ? ` · Backend returned in ${state.elapsedMs} ms` : "";
+
       box.innerHTML = `
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--border); margin-bottom:12px;">
           <div>
             <span class="badge ${badgeCls}" style="font-size:0.85rem; padding:5px 12px;">${UI.esc(r.status.toUpperCase())}</span>
-            <span class="mono" style="margin-left:10px; color:var(--ink-mute);">${r.window_rows} window rows vs ${r.reference_rows} ref rows · seed ${inj.seed}</span>
+            <span class="mono" style="margin-left:10px; color:var(--ink-mute);">${r.window_rows} window rows vs ${r.reference_rows} ref rows · ${flaggedCount}/${r.features.length} flagged · seed ${inj.seed}${elapsedNote}</span>
           </div>
           <div style="border-left:3px solid var(--amber); padding-left:12px; max-width:520px;">
             <div class="mono" style="font-size:0.7rem; text-transform:uppercase; color:var(--amber-ink);">Recommended · ${UI.esc(r.recommendation.action.replace(/_/g, " "))}</div>
@@ -146,6 +157,40 @@
             </div>`
           ).join("")}
         </div>
+        ${timeline.length || shadow ? `
+        <div class="grid-2" style="margin-top:14px;">
+          <div style="padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);">
+            <div class="card__title" style="font-size:0.9rem; margin-bottom:8px;">What Happens Next · Response Timeline</div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              ${timeline.map((t) => {
+                const bCls = t.status === "PASS" || t.status === "OK" ? "badge--ok" : (t.status === "FAIL" || t.status === "HOLD" ? "badge--bad" : "badge--amber");
+                return `<div style="display:flex; gap:10px; align-items:flex-start; font-size:0.8rem;">
+                  <span class="badge ${bCls}" style="min-width:96px; text-align:center;">${UI.esc(t.status)}</span>
+                  <div><strong>${UI.esc(t.step)}</strong><div class="card__sub">${UI.esc(t.detail)}</div></div>
+                </div>`;
+              }).join("")}
+              ${cand ? `<div style="margin-top:4px; font-size:0.78rem;">Staged Candidate: <strong class="mono">${UI.esc(cand.model_id)}</strong> · Gate <span class="badge ${cand.gate_decision === "PASS" ? "badge--ok" : "badge--bad"}">${UI.esc(cand.gate_decision)}</span> · <a href="/app/approvals" data-nav="approvals">Review in Approvals →</a></div>` : ""}
+            </div>
+          </div>
+          ${shadow ? `
+          <div style="padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <span class="card__title" style="font-size:0.9rem;">Shadow Mode &amp; Safety Decision</span>
+              <span class="badge ${shadow.mode === "shadow_verified" ? "badge--ok" : "badge--amber"}">${UI.esc(shadow.mode.replace(/_/g, " "))}</span>
+            </div>
+            <div class="grid-2" style="gap:8px; margin-bottom:8px;">
+              <div style="padding:8px; border-radius:6px; background:var(--surface); border:1px solid var(--border);">
+                <div style="font-size:0.72rem; color:var(--ink-mute);">Proposed RL Action</div>
+                <div class="mono" style="font-size:0.95rem; font-weight:700;">${UI.fmt(shadow.proposed_action, 3)} (${UI.fmt(shadow.proposed_kw, 2)} kW)</div>
+              </div>
+              <div style="padding:8px; border-radius:6px; background:var(--surface); border:1px solid var(--border);">
+                <div style="font-size:0.72rem; color:var(--ink-mute);">Applied / Fallback Action</div>
+                <div class="mono" style="font-size:0.95rem; font-weight:700;">${UI.fmt(shadow.applied_action, 3)} (${UI.fmt(shadow.applied_kw, 2)} kW)</div>
+              </div>
+            </div>
+            <div class="card__sub"><strong>Reason:</strong> ${UI.esc(shadow.reason)} (Sample tariff $${UI.fmt(shadow.sample_price, 2)}/kWh)</div>
+          </div>` : ""}
+        </div>` : ""}
         <div class="grid-asymmetric" style="margin-top:14px;">
           <div class="table-wrap">
             <div class="card__head">
@@ -212,22 +257,35 @@
           </div>
           ${!canRun ? `<span class="badge badge--warn">Auditor role required to induce drift runs</span>` : ""}
         </div>
-        <form class="controls-bar" id="drift-run-form">
-          <div class="field" style="flex:1 1 360px;">
-            <label>Drift Scenario</label>
-            <div class="segmented" id="drift-mode-seg">
-              ${catalogue.modes.map((m) => `<button type="button" data-mode="${m.id}" class="${m.id === state.mode ? "on" : ""}">${UI.esc(m.label)}</button>`).join("")}
+        <form class="controls-bar" id="drift-run-form" style="flex-direction:column; align-items:stretch; gap:12px;">
+          <div class="field" style="width:100%;">
+            <label>Drift Scenarios (select one or more, adjust severity per scenario)</label>
+            <div id="drift-mode-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:8px;">
+              ${catalogue.modes.map((m) => {
+                const isNone = m.id === "none";
+                const checked = isNone ? Object.keys(state.selected).length === 0 : (state.selected[m.id] != null);
+                const sev = state.selected[m.id] ?? 0.6;
+                return `<div class="drift-mode-card" data-mode="${m.id}" style="padding:8px 10px; border:1px solid ${checked ? "var(--amber)" : "var(--border-strong)"}; border-radius:8px; background:${checked ? "rgba(217,119,6,0.08)" : "var(--surface)"};">
+                  <label style="display:flex; align-items:center; gap:8px; cursor:${canRun ? "pointer" : "not-allowed"}; font-weight:600; font-size:0.84rem; margin:0;">
+                    <input type="checkbox" class="drift-mode-chk" data-mode="${m.id}" ${checked ? "checked" : ""} ${canRun ? "" : "disabled"} />
+                    <span>${UI.esc(m.label)}</span>
+                  </label>
+                  ${!isNone ? `<div style="display:flex; align-items:center; gap:6px; margin-top:6px;" class="drift-sev-row" ${checked ? "" : "hidden"}>
+                    <input type="range" class="drift-mode-sev" data-mode="${m.id}" min="0.05" max="1" step="0.05" value="${sev}" ${canRun ? "" : "disabled"} style="flex:1;" />
+                    <span class="mono drift-sev-lbl" data-mode="${m.id}" style="font-size:0.75rem; min-width:34px; text-align:right;">${Math.round(sev * 100)}%</span>
+                  </div>` : `<div style="font-size:0.72rem; color:var(--ink-mute); margin-top:4px;">Clean seeded window</div>`}
+                </div>`;
+              }).join("")}
             </div>
           </div>
-          <div class="field">
-            <label>Severity <span id="drift-sev-val">60%</span></label>
-            <input id="drift-sev-in" type="range" min="0" max="1" step="0.05" value="0.6" ${canRun ? "" : "disabled"} />
+          <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; justify-content:space-between;">
+            <div class="field" style="min-width:110px;">
+              <label>Window Seed</label>
+              <input id="drift-seed-in" type="number" min="0" value="42" ${canRun ? "" : "disabled"} />
+            </div>
+            <div id="drift-run-status" class="mono" style="font-size:0.8rem; color:var(--ink-mute); flex:1;"></div>
+            <button class="btn btn--primary" type="submit" id="drift-go-btn" ${canRun ? "" : "disabled"}>Run Drift Detection</button>
           </div>
-          <div class="field" style="min-width:90px;">
-            <label>Seed</label>
-            <input id="drift-seed-in" type="number" min="0" value="42" ${canRun ? "" : "disabled"} />
-          </div>
-          <button class="btn btn--primary" type="submit" id="drift-go-btn" ${canRun ? "" : "disabled"}>Run Drift Detection</button>
         </form>
         <div id="drift-lab-out"></div>
       </section>
@@ -272,34 +330,86 @@
 
     renderReport();
 
-    UI.$("drift-mode-seg")?.querySelectorAll("button").forEach((b) =>
-      b.addEventListener("click", () => {
-        state.mode = b.dataset.mode;
-        UI.$("drift-mode-seg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    const syncModeCards = () => {
+      const hasAny = Object.keys(state.selected).length > 0;
+      root.querySelectorAll(".drift-mode-card").forEach((card) => {
+        const m = card.dataset.mode;
+        const chk = card.querySelector(".drift-mode-chk");
+        const sevRow = card.querySelector(".drift-sev-row");
+        const on = m === "none" ? !hasAny : (state.selected[m] != null);
+        if (chk) chk.checked = on;
+        if (sevRow) sevRow.hidden = !on;
+        card.style.borderColor = on ? "var(--amber)" : "var(--border-strong)";
+        card.style.background = on ? "rgba(217,119,6,0.08)" : "var(--surface)";
+      });
+    };
+
+    root.querySelectorAll(".drift-mode-chk").forEach((chk) =>
+      chk.addEventListener("change", () => {
+        const m = chk.dataset.mode;
+        if (m === "none") {
+          state.selected = {};
+        } else if (chk.checked) {
+          const slider = root.querySelector(`.drift-mode-sev[data-mode="${m}"]`);
+          state.selected[m] = slider ? Number(slider.value) : 0.6;
+        } else {
+          delete state.selected[m];
+        }
+        syncModeCards();
       })
     );
-    UI.$("drift-sev-in")?.addEventListener("input", () => {
-      UI.$("drift-sev-val").textContent = `${Math.round(UI.$("drift-sev-in").value * 100)}%`;
-    });
+
+    root.querySelectorAll(".drift-mode-sev").forEach((sl) =>
+      sl.addEventListener("input", () => {
+        const m = sl.dataset.mode;
+        const v = Number(sl.value);
+        state.selected[m] = v;
+        const lbl = root.querySelector(`.drift-sev-lbl[data-mode="${m}"]`);
+        if (lbl) lbl.textContent = `${Math.round(v * 100)}%`;
+      })
+    );
+
     UI.$("drift-run-form")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       if (!canRun) return;
       const btn = UI.$("drift-go-btn");
+      const statusEl = UI.$("drift-run-status");
+      const outEl = UI.$("drift-lab-out");
+      const entries = Object.entries(state.selected);
+      const injections = entries.length
+        ? entries.map(([mode, severity]) => ({ mode, severity }))
+        : [{ mode: "none", severity: 0.0 }];
+      const primary = injections[0];
+
       btn.disabled = true;
       btn.textContent = "Detecting…";
+      if (statusEl) statusEl.textContent = `Running KS/PSI/AUC/Evidently on ${injections.map((x) => `${x.mode} (${Math.round(x.severity * 100)}%)`).join(" + ")}…`;
+      if (outEl) {
+        outEl.innerHTML = `<div class="empty-box"><strong>Running drift detection &amp; shadow evaluation…</strong><div class="card__sub" style="margin-top:4px;">Applying ${UI.esc(injections.map((x) => x.mode).join(" + "))} to seeded 7-day window (168 rows) vs 14-day reference (336 rows)</div></div>`;
+      }
+
+      const t0 = performance.now();
       try {
-        state.report = await UI.post("/demo/drift/run", {
-          mode: state.mode,
-          severity: Number(UI.$("drift-sev-in").value),
-          seed: Number(UI.$("drift-seed-in").value) || 0,
-        });
+        const [report] = await Promise.all([
+          UI.post("/demo/drift/run", {
+            mode: primary.mode,
+            severity: primary.severity,
+            seed: Number(UI.$("drift-seed-in").value) || 0,
+            injections,
+          }),
+          new Promise((r) => setTimeout(r, 500)),
+        ]);
+        state.elapsedMs = Math.round(performance.now() - t0);
+        state.report = report;
         state.feature = null;
+        if (statusEl) statusEl.textContent = `Completed in ${state.elapsedMs} ms · Status: ${report.status.toUpperCase()}`;
         renderReport();
         const h = await UI.api("/demo/drift/history?limit=15");
         UI.$("drift-hist-body").innerHTML = (h.runs || [])
           .map((r) => `<tr><td>${UI.esc(r.mode.replace(/_/g, " "))}</td><td class="num">${Math.round(r.severity * 100)}%</td><td><span class="badge">${UI.esc(r.status)}</span></td><td class="num">${UI.fmt(r.domain_auc, 2)}</td><td>${UI.esc(r.action.replace(/_/g, " "))}</td></tr>`)
           .join("");
       } catch (e) {
+        if (statusEl) statusEl.textContent = `Failed: ${e.message}`;
         UI.toast(`Drift run failed: ${e.message}`);
       } finally {
         btn.disabled = false;

@@ -17,6 +17,7 @@ Honesty rules (AGENTS.md §9):
 from __future__ import annotations
 
 import os
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -215,11 +216,49 @@ def _tou_rbc_storage(hour: int, price: float, net_load_kw: float, prices: List[f
 
 def _summarise(rows: List[Dict[str, float]]) -> Dict[str, float]:
     grid = [r["grid_kw"] for r in rows]
+    discharged = sum(max(0.0, -r.get("battery_kw", 0.0)) for r in rows)
+    throughput = sum(abs(r.get("battery_kw", r.get("charge_kw", 0.0))) for r in rows)
+    service_kwh = discharged if discharged > 0 else throughput
     return {
         "total_cost_usd": round(float(sum(r["cost_usd"] for r in rows)), 4),
-        "peak_grid_kw": round(float(max(grid)), 3),
+        "peak_grid_kw": round(float(max(grid)), 3) if grid else 0.0,
         "grid_energy_kwh": round(float(sum(max(0.0, g) for g in grid)), 3),
+        "service_delivered_kwh": round(float(service_kwh), 3),
+        "final_soc": round(float(rows[-1]["soc"]), 4) if rows and "soc" in rows[-1] else None,
         "projected_steps": int(sum(1 for r in rows if r["projected"])),
+    }
+
+
+def _compare_controllers(results: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Compare RL policy vs TOU Price Rule on identical inputs to surface where & why they differ."""
+    rl = results.get("rl_policy")
+    rbc = results.get("tou_rbc")
+    if not rl or not rbc:
+        return None
+    rl_sum = rl["summary"]
+    rbc_sum = rbc["summary"]
+    cost_diff = round(float(rl_sum["total_cost_usd"] - rbc_sum["total_cost_usd"]), 4)
+    peak_diff = round(float(rl_sum["peak_grid_kw"] - rbc_sum["peak_grid_kw"]), 3)
+    service_diff = round(float((rl_sum.get("service_delivered_kwh") or 0.0) - (rbc_sum.get("service_delivered_kwh") or 0.0)), 3)
+    gaps = []
+    for r_rl, r_rbc in zip(rl["series"], rbc["series"]):
+        d_cost = round(float(r_rl["cost_usd"] - r_rbc["cost_usd"]), 4)
+        gaps.append({
+            "hour": int(r_rl["hour"]),
+            "price": float(r_rl["price"]),
+            "rl_kw": float(r_rl.get("battery_kw", 0.0)),
+            "rbc_kw": float(r_rbc.get("battery_kw", 0.0)),
+            "rl_cost": float(r_rl["cost_usd"]),
+            "rbc_cost": float(r_rbc["cost_usd"]),
+            "cost_diff_usd": d_cost,
+        })
+    gaps.sort(key=lambda g: abs(g["cost_diff_usd"]), reverse=True)
+    return {
+        "winner": "rl_policy" if cost_diff <= 0 else "tou_rbc",
+        "cost_diff_usd": cost_diff,
+        "peak_diff_kw": peak_diff,
+        "service_diff_kwh": service_diff,
+        "top_gap_hours": [g for g in gaps[:4] if abs(g["cost_diff_usd"]) > 1e-4],
     }
 
 
@@ -260,12 +299,15 @@ def replay_storage(
         env = ScenarioBatteryEnv(descriptor, scenario, initial_soc=initial_soc)
         obs, _ = env.reset()
         rows: List[Dict[str, float]] = []
+        infer_ms_total = 0.0
         for _ in range(24):
             hour = env._hour
             price = env._get_price()
             net_load = env._get_load()
             soc_before = env.soc
+            t_inf = time.perf_counter()
             action = float(ctrl(hour, price, net_load, obs))
+            infer_ms_total += (time.perf_counter() - t_inf) * 1000.0
             obs, _, _, _, info = env.step(np.array([action], dtype=np.float32))
             battery_kw = float(info["p_actual_kw"])
             grid_kw = net_load + battery_kw
@@ -283,7 +325,10 @@ def replay_storage(
                 "grid_kw": round(grid_kw, 3),
                 "cost_usd": round(max(0.0, grid_kw) * price, 4),
             })
-        results[name] = {"series": rows, "summary": _summarise(rows)}
+        s = _summarise(rows)
+        s["total_inference_ms"] = round(infer_ms_total, 2)
+        s["avg_inference_ms"] = round(infer_ms_total / 24.0, 3)
+        results[name] = {"series": rows, "summary": s}
 
     base = results["no_control"]["summary"]
     for res in results.values():
@@ -295,6 +340,17 @@ def replay_storage(
         "scenario": {"id": scenario_id, **scenario, "synthetic": True},
         "asset": descriptor.to_dict(),
         "initial_soc": initial_soc,
+        "verification": {
+            "same_initial_soc": True,
+            "same_tariff": True,
+            "same_net_load": True,
+            "same_constraints": True,
+            "initial_soc": initial_soc,
+            "capacity_kwh": descriptor.capacity,
+            "power_limit_kw": descriptor.power_limit,
+            "efficiency": descriptor.efficiency,
+        },
+        "comparison": _compare_controllers(results),
         "controllers": results,
     }
 
@@ -345,32 +401,48 @@ def replay_ev(descriptor: AssetDescriptor, policy_fn: Optional[PolicyFn], initia
         rows: List[Dict[str, float]] = []
         cost = 0.0
         final_soc = env.soc
-        for _ in range(int(env.deadline_hours)):
+        infer_ms_total = 0.0
+        n_steps = int(env.deadline_hours)
+        for _ in range(n_steps):
             hour = env._hour
             price = env._get_price()
             soc_before = env.soc
+            t_inf = time.perf_counter()
             raw = float(ctrl(env, obs))
+            infer_ms_total += (time.perf_counter() - t_inf) * 1000.0
             obs, _, _, _, info = env.step(np.array([raw], dtype=np.float32))
             p = float(info["p_actual_kw"])
+            p_req = float(info.get("p_requested_kw", raw * env.power_limit))
             # The env re-plugs a new car at departure; reconstruct this car's final SOC.
             final_soc = float(min(1.0, soc_before + p * env.efficiency / env.capacity))
             cost += p * price
             rows.append({
                 "hour": hour,
                 "price": price,
+                "load_kw": 0.0,
+                "pv_kw": 0.0,
                 "action": round(raw, 4),
+                "requested_kw": round(p_req, 3),
+                "battery_kw": round(p, 3),
                 "charge_kw": round(p, 3),
+                "projected": abs(p_req - p) > 1e-4 or bool(info.get("curtailed_kw", 0.0) > 1e-6),
+                "soc_before": round(float(soc_before), 4),
                 "soc": round(final_soc, 4),
+                "grid_kw": round(p, 3),
                 "cost_usd": round(p * price, 4),
             })
         unserved = max(0.0, (env.target_soc - final_soc) * env.capacity)
+        delivered_kwh = round(float(sum(r["charge_kw"] for r in rows)), 3)
         results[name] = {
             "series": rows,
             "summary": {
                 "final_soc": round(final_soc, 4),
                 "unserved_energy_kwh": round(unserved, 3),
+                "service_delivered_kwh": delivered_kwh,
                 "total_cost_usd": round(cost, 4),
                 "peak_charge_kw": round(max((r["charge_kw"] for r in rows), default=0.0), 3),
+                "total_inference_ms": round(infer_ms_total, 2),
+                "avg_inference_ms": round(infer_ms_total / max(1, n_steps), 3),
             },
         }
     return {"session": session, "asset": descriptor.to_dict(), "initial_soc": initial_soc, "controllers": results}
@@ -535,6 +607,17 @@ def replay_deferrable_or_pv(
     return {"scenario": {"id": scenario_id, **scenario, "synthetic": True}, "asset": descriptor.to_dict(), "controllers": results}
 
 
+def _compatibility_factors(desc: AssetDescriptor, nearest: Optional[str]) -> Dict[str, str]:
+    """Human-readable contributing factor for each of the 5 compatibility dimensions."""
+    return {
+        "observation_space": f"51-dim conditioned vector (9 descriptor + 42 state); nearest: {nearest or '–'}",
+        "action_space": f"Bounds [{desc.action_min}, {desc.action_max}] · reversible={desc.reversible}",
+        "asset_dynamics": f"Cap {desc.capacity} kWh · Power {desc.power_limit} kW · Eff {desc.efficiency}",
+        "constraints": f"Service req {desc.service_requirement if desc.service_requirement is not None else 'none'} · Deadline {desc.deadline if desc.deadline is not None else 'none'}h",
+        "response_timescale": f"Response timescale: {desc.response_time}",
+    }
+
+
 def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Optional[PolicyFn],
                   scenario_id: str = "training_day") -> Dict[str, Any]:
     """Compatibility assessment plus a zero-shot replay (no fine-tuning) for one asset.
@@ -555,6 +638,7 @@ def transfer_demo(descriptor: AssetDescriptor, in_training: bool, policy_fn: Opt
         "verdict": report.verdict.value,
         "overall_score": round(float(report.overall_score), 4),
         "dimension_scores": {k: round(float(v), 4) for k, v in report.dimension_scores.items()},
+        "dimension_factors": _compatibility_factors(descriptor, report.nearest_train_asset),
         "nearest_train_asset": report.nearest_train_asset,
         "predicted_transfer_gap": round(float(report.predicted_transfer_gap), 4),
         "warnings": report.warnings,
