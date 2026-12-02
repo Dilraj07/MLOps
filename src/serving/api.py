@@ -182,7 +182,21 @@ def execute_autonomous_retrain(
             extra={"extra_data": {"candidate_id": candidate_id, "reason": reason, "drifted_features": drifted_features}},
         )
         try:
-            train_and_save_generalist(output_path=candidate_path, total_timesteps=retrain_timesteps)
+            import inspect
+            train_kwargs: Dict[str, Any] = {
+                "output_path": candidate_path,
+                "total_timesteps": retrain_timesteps,
+            }
+            if "base_model_path" in inspect.signature(train_and_save_generalist).parameters:
+                for cand_base in (
+                    _active_model_info.get("model_path"),
+                    "models/generalist_v3_s44.zip",
+                    "models/generalist_sac.zip",
+                ):
+                    if cand_base and os.path.exists(cand_base):
+                        train_kwargs["base_model_path"] = cand_base
+                        break
+            train_and_save_generalist(**train_kwargs)
         except Exception as e:
             logger.error(f"[closed-loop] Retraining execution failed: {e}")
             AUTONOMOUS_RETRAIN_TOTAL.labels(status="failed").inc()

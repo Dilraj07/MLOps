@@ -414,7 +414,7 @@
             UI.navigate(a.dataset.nav);
           })
         );
-        const driftDetected = report.status === "alarm" || report.status === "warning" || (report.signals && Object.values(report.signals).some(Boolean));
+        const driftDetected = report.status === "drift" || report.status === "alarm" || report.status === "warning" || (report.signals && Object.values(report.signals).some(Boolean));
         const autoRetrain = Boolean(UI.$("drift-auto-retrain")?.checked);
         let retrainResult = null;
         if (driftDetected && autoRetrain) {
@@ -431,8 +431,9 @@
           });
           retrainResult = alertResp.retrain_result || null;
           await UI.refreshTopStatus();
-          if (statusEl && retrainResult) {
-            statusEl.textContent = `Retrained ${retrainResult.candidate_id} · Gate: ${retrainResult.gate_decision}`;
+          const retId = retrainResult?.model_id || retrainResult?.candidate_id;
+          if (statusEl && retId) {
+            statusEl.textContent = `Retrained ${retId} · Gate: ${retrainResult.gate_decision}`;
           }
         }
 
@@ -450,10 +451,11 @@
           }
         } catch {}
 
-        if (retrainResult && retrainResult.candidate_id) {
-          const cid = retrainResult.candidate_id;
+        const retCid = retrainResult?.model_id || retrainResult?.candidate_id;
+        if (retrainResult && retCid) {
+          const cid = retCid;
           const gate = retrainResult.gate_decision || "UNKNOWN";
-          const k = retrainResult.kpis || {};
+          const k = retrainResult.staging_details?.kpis_evaluated || retrainResult.kpis || {};
           const canApprove = UI.can("approve_models");
           if (canApprove && gate === "PASS") {
             const dec = await UI.confirmModal({

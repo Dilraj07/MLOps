@@ -120,9 +120,12 @@ def train_and_save_generalist(
     buffer_size: int = 10000,
     batch_size: int = 64,
     learning_starts: int = 100,
+    base_model_path: Optional[str] = None,
 ) -> str:
     """
     Train Generalist SAC across heterogeneous asset environments and save checkpoint.
+    When ``base_model_path`` points to a compatible 51-dim checkpoint, fine-tune from
+    it instead of starting from random weights.
 
     Args:
         total_timesteps: Environment steps (1 step = 1 simulated hour).
@@ -131,6 +134,7 @@ def train_and_save_generalist(
         buffer_size: Replay buffer capacity in transitions.
         batch_size: Gradient-step minibatch size.
         learning_starts: Random-action steps collected before learning begins.
+        base_model_path: Optional existing SAC checkpoint to warm-start from.
 
     Returns:
         ``output_path``.
@@ -138,21 +142,37 @@ def train_and_save_generalist(
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     env = MultiAssetConditionedEnv(seed=seed)
 
-    print(f"[generalist_sac] Training SAC on {env.num_assets} asset families for {total_timesteps} steps...")
-    model = SAC(
-        policy="MlpPolicy",
-        env=env,
-        learning_rate=3e-4,
-        buffer_size=buffer_size,
-        learning_starts=learning_starts,
-        batch_size=batch_size,
-        tau=0.005,
-        gamma=0.99,
-        seed=seed,
-        verbose=0,
-    )
+    model = None
+    if base_model_path and os.path.exists(base_model_path):
+        try:
+            loaded = SAC.load(base_model_path, env=env, custom_objects={"buffer_size": buffer_size})
+            if getattr(loaded.observation_space, "shape", None) == env.observation_space.shape:
+                model = loaded
+                print(
+                    f"[generalist_sac] Fine-tuning SAC from {base_model_path} on "
+                    f"{env.num_assets} asset families for {total_timesteps} steps..."
+                )
+        except Exception as exc:
+            print(f"[generalist_sac] Could not warm-start from {base_model_path} ({exc}); training fresh.")
 
-    model.learn(total_timesteps=total_timesteps)
+    if model is None:
+        print(f"[generalist_sac] Training SAC on {env.num_assets} asset families for {total_timesteps} steps...")
+        model = SAC(
+            policy="MlpPolicy",
+            env=env,
+            learning_rate=3e-4,
+            buffer_size=buffer_size,
+            learning_starts=learning_starts,
+            batch_size=batch_size,
+            tau=0.005,
+            gamma=0.99,
+            seed=seed,
+            verbose=0,
+        )
+        model.learn(total_timesteps=total_timesteps)
+    else:
+        model.learn(total_timesteps=total_timesteps, reset_num_timesteps=False)
+
     model.save(output_path)
     print(f"[generalist_sac] Saved trained generalist SAC model to {output_path}")
     # NOTE: sac_cz1.zip is the production multi-building policy (obs_space=88, action_space=25).
