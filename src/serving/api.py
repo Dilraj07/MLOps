@@ -352,10 +352,11 @@ def load_model(model_path: Optional[str] = None, algorithm: str = "SAC", model_i
         model_id = resolved_id
 
     from stable_baselines3 import PPO, SAC
+    from src.serving.model_compat import load_sb3_model
     AlgClass = SAC if algorithm == "SAC" else PPO
     # Avoid allocating huge training replay buffers (e.g. 300k steps) during inference serving
-    load_kwargs: Dict[str, Any] = {"custom_objects": {"buffer_size": 1}} if algorithm == "SAC" else {}
-    new_model = AlgClass.load(model_path, **load_kwargs)
+    custom_objects: Optional[Dict[str, Any]] = {"buffer_size": 1} if algorithm == "SAC" else None
+    new_model = load_sb3_model(AlgClass, model_path, custom_objects=custom_objects)
     with _model_lock:
         now_ts = time.time()
         _loaded_model = new_model
@@ -684,7 +685,7 @@ async def ready():
 
 
 @app.get("/metadata", response_model=MetadataResponse)
-async def metadata(user: Optional[AuthUser] = Depends(require_role("viewer"))):
+async def metadata(user: Optional[AuthUser] = Depends(require_role_or_api_key("viewer"))):
     """Inspect active serving runtime metadata, supported asset families, and schema contract."""
     from src.registry.gate import PromotionGate
     gate = PromotionGate()

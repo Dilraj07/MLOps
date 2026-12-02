@@ -73,7 +73,9 @@ def run_loop():
         # 3. Normal stable prediction (/predict: dynamically matches active model observation space)
         obs_dim = 42
         try:
-            with urllib.request.urlopen(f"{BASE_URL}/metadata", timeout=2) as r:
+            meta_headers = {"X-API-Key": API_KEY} if API_KEY else {}
+            meta_req = urllib.request.Request(f"{BASE_URL}/metadata", headers=meta_headers)
+            with urllib.request.urlopen(meta_req, timeout=2) as r:
                 meta = json.loads(r.read())
                 m_dim = meta.get("active_model", {}).get("observation_dim", 51)
                 # Model total features minus 9 descriptor features

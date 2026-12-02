@@ -85,7 +85,8 @@ def build_demo_router(get_model: Callable[[], Any], get_model_info: Callable[[],
                 }
             try:
                 from stable_baselines3 import SAC
-                m = SAC.load(cand_path)
+                from src.serving.model_compat import load_sb3_model
+                m = load_sb3_model(SAC, cand_path)
                 if getattr(m.observation_space, "shape", (0,))[0] != 9 + demo.STATE_DIM:
                     return None, {
                         "model_id": model_id,
