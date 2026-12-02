@@ -109,11 +109,6 @@
             <div class="card__head"><h3 class="card__title">Battery State of Charge (%)</h3><div class="legend" id="u-leg-soc"></div></div>
             <div class="chart" id="u-ch-soc"></div>
           </div>
-          <div class="card">
-            <div class="card__head"><h3 class="card__title">24h Performance Scorecard</h3><span class="mono" id="u-score-hr">full day</span></div>
-            <div class="table-wrap"><table class="score" id="u-score-tbl"></table></div>
-            <div id="u-compare-card" style="margin-top:12px;"></div>
-          </div>
         </div>
       </section>
 
@@ -315,58 +310,6 @@
         ],
       });
       UI.legend(UI.$("u-leg-soc"), ctrls.map((c) => ({ label: CTRL[c].label, color: CTRL[c].color, dash: CTRL[c].dash })));
-
-      UI.$("u-score-hr").textContent = showUpto < 0 ? "press Play" : showUpto >= 23 ? "full day" : `through ${UI.hh(showUpto)}`;
-      const agg = {};
-      for (const [c, v] of Object.entries(d.controllers)) {
-        const rows = v.series.slice(0, showUpto + 1);
-        const discharged = rows.reduce((a, r) => a + Math.max(0, -(r.battery_kw || 0)), 0);
-        agg[c] = {
-          cost: rows.reduce((a, r) => a + r.cost_usd, 0),
-          peak: rows.length ? Math.max(...rows.map((r) => r.grid_kw)) : 0,
-          service: discharged,
-          finalSoc: rows.length ? rows[rows.length - 1].soc : d.initial_soc,
-          proj: rows.filter((r) => r.projected).length,
-        };
-      }
-      const base = agg.no_control;
-      let tbl = `<tr><th>Controller</th><th class="num">Cost</th><th class="num">vs Ref</th><th class="num">Peak kW</th><th class="num">Service (kWh)</th><th class="num">End SOC</th><th class="num">Peak Gate</th></tr>`;
-      for (const [c, a] of Object.entries(agg)) {
-        const r = showUpto >= 0 && base.cost ? a.cost / base.cost : null;
-        const cls = r === null || Math.abs(r - 1) < 1e-6 ? "" : r < 1 ? "good" : "bad";
-        const pr = showUpto >= 0 && base.peak > 0 ? a.peak / base.peak : null;
-        const gateCell = c === "no_control"
-          ? `<td class="num">baseline</td>`
-          : pr === null
-            ? `<td class="num">–</td>`
-            : pr <= 1.05
-              ? `<td class="num good">PASS (${pr.toFixed(2)}×)</td>`
-              : `<td class="num bad">FAIL (${pr.toFixed(2)}×)</td>`;
-        tbl += `<tr><td>${CTRL[c].label}</td><td class="num">$${UI.fmt(a.cost, 2)}</td><td class="num ${cls}">${r === null ? "–" : UI.pct(r)}</td><td class="num">${UI.fmt(a.peak, 2)}</td><td class="num">${UI.fmt(a.service, 1)}</td><td class="num">${Math.round((a.finalSoc ?? 0) * 100)}%</td>${gateCell}</tr>`;
-      }
-      UI.$("u-score-tbl").innerHTML = tbl;
-
-      const cmpEl = UI.$("u-compare-card");
-      const cmp = d.comparison;
-      if (cmpEl) {
-        if (!cmp) {
-          cmpEl.innerHTML = "";
-        } else if (showUpto >= 0) {
-          const rlWin = cmp.winner === "rl_policy";
-          const gapSign = cmp.cost_diff_usd >= 0 ? "+" : "";
-          const topHours = (cmp.top_gap_hours || [])
-            .map((g) => `<span class="mono" style="display:inline-block; margin-right:10px;">${UI.hh(g.hour)} ($${g.price.toFixed(2)}): RL ${g.rl_kw.toFixed(1)} kW vs Rule ${g.rbc_kw.toFixed(1)} kW (${g.cost_diff_usd >= 0 ? "+" : ""}$${g.cost_diff_usd.toFixed(2)})</span>`)
-            .join("");
-          cmpEl.innerHTML = `
-            <div style="padding:10px 12px; border-radius:8px; border-left:3px solid ${rlWin ? "var(--good)" : "var(--amber)"}; background:var(--surface-alt); font-size:0.8rem;">
-              <strong>${rlWin ? "Trained model outperforms Price rule" : "Price rule outperforms Trained model"}</strong>
-              <span class="mono" style="margin-left:8px;">(${gapSign}$${cmp.cost_diff_usd.toFixed(2)} cost diff · ${cmp.peak_diff_kw >= 0 ? "+" : ""}${cmp.peak_diff_kw.toFixed(2)} kW peak diff)</span>
-              ${topHours ? `<div style="margin-top:6px; color:var(--ink-soft);">Largest hourly divergences: ${topHours}</div>` : ""}
-            </div>`;
-        } else {
-          cmpEl.innerHTML = "";
-        }
-      }
     };
 
     const runReplay = async () => {
