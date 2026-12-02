@@ -624,15 +624,14 @@
         <div>
           <p class="page-header__eyebrow">Model Intelligence &amp; Operations</p>
           <h1 class="page-header__title">Models &amp; Observability</h1>
-          <p class="page-header__sub">Owned models, utilization, compatibility, transfer evidence, and live serving telemetry.</p>
+          <p class="page-header__sub">Owned models, compatibility, transfer evidence, and live serving telemetry.</p>
         </div>
       </div>
       <div class="subtabs" role="tablist">
         <button class="subtab" type="button" data-tab="landscape">1 · Model Landscape</button>
-        <button class="subtab" type="button" data-tab="utilization">2 · Utilization</button>
-        <button class="subtab" type="button" data-tab="explorer">3 · Asset Compatibility</button>
-        <button class="subtab" type="button" data-tab="studio">4 · Model Staging</button>
-        <button class="subtab" type="button" data-tab="telemetry">5 · Live Telemetry</button>
+        <button class="subtab" type="button" data-tab="explorer">2 · Asset Compatibility</button>
+        <button class="subtab" type="button" data-tab="studio">3 · Model Staging</button>
+        <button class="subtab" type="button" data-tab="telemetry">4 · Live Telemetry</button>
       </div>
       <div id="intel-body"><div class="empty-box">Loading…</div></div>`;
 
@@ -645,9 +644,6 @@
         if (tab === "landscape") {
           STATE.landscape = STATE.landscape || (await api("/intel/landscape"));
           renderLandscape(body, STATE.landscape);
-        } else if (tab === "utilization") {
-          STATE.utilization = await api("/intel/utilization");
-          renderUtilization(body, STATE.utilization);
         } else if (tab === "explorer") {
           STATE.assets = STATE.assets || (await api("/intel/assets"));
           renderExplorer(body, STATE.assets);

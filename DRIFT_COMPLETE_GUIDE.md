@@ -116,3 +116,46 @@ C:\Users\katha\Desktop\MLOPs\.venv\python.exe -m pytest tests/test_monitor.py te
 ### Card 4 (Bottom Right): `Drift Alert Incidents`
 - Audit log of real closed-loop drift incidents (`Time`, `Source`, `Severity`, `Action Taken`) from `GET /alerts/drift/history` (visible to **Auditor** or **Approver** roles).
 
+---
+
+## 6. How Every Threshold Is Decided (Justifications)
+
+All 5 Signal Card thresholds live in [src/monitor/drift_lab.py](file:///c:/Users/katha/Downloads/MLOps/src/monitor/drift_lab.py#L38-L114) and are grounded in statistical best practices and our 5% safety tolerance:
+
+| Signal Card | Threshold | Code Constant | Why This Exact Value |
+|---|---|---|---|
+| **Evidently DataDrift** | `>= 50%` of columns (`>= 3/6`) | `EVIDENTLY_DATASET_SHARE = 0.5` | **Evidently AI's built-in default.** Dataset-wide drift should require at least half of the columns to shift so a single noisy feature does not trigger a false dataset alarm. |
+| **Feature Drift** | `>= 2 of 6` features | `DRIFT_SHARE_ALARM = 1 / 3` | More sensitive than Evidently (`2` vs `3` columns). Uses a **Bonferroni-corrected KS test** (`KS_ALPHA = 0.05 / 6` so testing 6 features at once keeps total false-positive rate under 5% instead of ~26%) plus standard **PSI bands** (`0.10` moderate, `0.25` major). |
+| **Window vs Ref AUC** | `warn >= 0.60`, `alarm >= 0.70` | `AUC_WARNING = 0.60`, `AUC_ALARM = 0.70` | Standard **adversarial validation** rule of thumb. `AUC = 0.50` is a pure coin flip (window and reference are indistinguishable); `0.60` indicates mild separability; `>= 0.70` proves a linear classifier can reliably separate live traffic from training data (catches multi-feature joint shifts). |
+| **Data Quality** | `>= 5%` out-of-range (or `+25%` stuck zeros) | `QUALITY_ALARM = 0.05`, `STUCK_ALARM = 0.25` | Tolerates rare `< 5%` telemetry glitches, but if `>= 5%` of rows violate physical sensor bounds (e.g. `-30 °C to 50 °C`, `0–20 kW` solar) or sensors freeze at `0`, it flags a broken pipeline (`fix_pipeline`) rather than retraining on corrupted physics. |
+| **Policy Cost Impact** | `> +0.05` (`+5%`) | `POLICY_ALARM = 0.05` | Matches our **5% (`1.05×`) Production Gate tolerance** in [src/registry/gate.py](file:///c:/Users/katha/Downloads/MLOps/src/registry/gate.py#L26). Even if weather shifts (`AUC = 1.00`), as long as policy cost degrades by `<= +0.05` (e.g. `+0.043` in 100% Heatwave), the model is generalizing well → **`WATCH`**. Only when cost worsens by `> +0.05` (e.g. `Tariff change`) does it recommend **`RE-EVALUATE`** / retraining. |
+
+### What Is `SEED` Used For?
+- In **Controlled Drift Lab** (`SEED = 42`), `Seed` controls the random number generator for the 7-day monitoring window (weather noise, which rows get replaced by drift, and CV splits for `AUC`).
+- **Reproducibility:** Same `Scenario` + `Severity` + `Seed` gives the **exact same** numbers every time.
+- **Robustness check:** Changing `Seed` (`42` → `99`) tests a different random week to prove detection isn't a fluke of one sample.
+
+---
+
+## 7. Spoken Presentation Script & Viva Q&A
+
+### 45-Second Spoken Script (While Pointing at the 5 Signal Cards)
+> *"In production, we don't just check if inputs look different — we separate **what** changed from **whether the model actually broke**, using 5 independent signals:*
+>
+> *1. **Evidently DataDrift (`>= 50%`)** uses Evidently AI's standard dataset-level threshold, and **Feature Drift (`>= 2 of 6`)** uses a Bonferroni-corrected KS test (`0.05 / 6`) plus PSI (`0.10 / 0.25`) so a single noisy column doesn't trigger a false alarm.*
+>
+> *2. **Window vs Ref AUC (`warn >= 0.6, alarm >= 0.7`)** trains a classifier to tell new traffic apart from training data — `0.5` is a coin flip, while `0.7+` proves the joint distribution genuinely shifted.*
+>
+> *3. **Data Quality (`>= 5%` out-of-range)** catches broken sensors before we ever retrain on garbage data.*
+>
+> *4. **Policy Cost Impact (`> +0.05`)** is tied directly to our **5% (`1.05×`) Production Gate**. Look at this 100% Heatwave run: weather shifted (`3/6` features, `AUC 1.00`), **but Policy Cost Impact is only `+0.043`**, which is below `+0.05`. That proves our generalist model still handles the heatwave, so the system wisely recommends **WATCH** instead of wasting compute or risking a bad retrain.*
+>
+> *Only when Policy Cost Impact crosses `+0.05` (like in a Tariff Change) do we trigger a closed-loop retrain — and even then, the new candidate is staged for human approval in Governance rather than auto-promoted."*
+
+### Quick Follow-Up Answers
+- **Q: *"Why Bonferroni (`0.05 / 6`)?"*** → *"When testing 6 features at once, a plain `0.05` threshold gives a ~26% false-alarm rate; dividing by 6 keeps false positives under 5%."*
+- **Q: *"Why `+0.05` for Policy Cost Impact?"*** → *"It matches our `1.05×` safety promotion gate in [src/registry/gate.py](file:///c:/Users/katha/Downloads/MLOps/src/registry/gate.py) — a 5% operational tolerance band."*
+- **Q: *"What if a sensor breaks?"*** → *"Data Quality (`>= 5%` out-of-range) triggers **Fix Pipeline**, blocking retraining so we never train the RL agent on corrupted physics."*
+- **Q: *"Why does 100% Heatwave say `WATCH` instead of changing the model?"*** → *"Because covariate drift without performance degradation (`+0.043 <= +0.05`) means the model already generalizes to the heatwave; retraining unnecessarily risks regressions."*
+
+
