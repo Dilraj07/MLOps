@@ -121,7 +121,15 @@ A **model card** documents what a model is for, what it should never be used for
 
 **Lineage** tells the history of the artifact. It can record the Git commit and working-tree status, dataset reference and checksum where available, configuration, seeds, framework versions, hardware, external run IDs, and checkpoint SHA-256. It labels evidence reproducible, partial, or incomplete. The reproducible classification checks for clean Git metadata, seeds, dataset checksum and artifact checksum. A directory or synthetic environment may lack a dataset file checksum. Capturing metadata helps repeat the run but does not ensure bit-for-bit matching, particularly across different hardware or floating-point kernels. Use the comparison endpoint to explain exactly which inputs changed between models. [Lineage and run comparison](../src/governance/lineage.py) · [Example model manifest](schemas/model-manifest.example.yaml)
 
+### Model explainability
+
+**Model Explainability** runs a 24-hour residential battery replay with the active policy. Feature importance ranks the five battery input groups by their average absolute Shapley contribution. The hourly chart shows signed contributions for one requested action, relative to the average action across the replay. The calculation checks every combination of input groups and uses the same 24 observations as its reference. Asset descriptors and padding stay fixed. These results describe the selected battery scenario and the request before safety projection. [Replay explanation](../src/serving/governance_explain.py)
+
 ## 9. What the fairness audit measures
+
+Run `python -m scripts.run_fairness_metrics --demo` from the repository root to print the report with IBM AIF360. The project report includes statistical parity difference and the standard deviation of the two group outcome rates. The optional demo prints equal opportunity difference using synthetic paired labels because the current project audit has one outcome label per row.
+
+**Run and log reweighing** recalculates the report and appends a governance audit event with the requester, calculation method, sample sources, and before/after statistical parity difference. The results shown on page load are a preview.
 
 The fairness question here is whether simulated groups receive favorable outcomes at comparable rates under the selected definitions. **IBM AIF360** accepts a table with a binary group field and a favorable/unfavorable outcome. The code can also use a NumPy implementation of the reweighing calculation if AIF360 is unavailable. Its inputs combine rows from saved per-asset evaluations with rows from a simulated 24-hour district dispatch. Per-asset evaluation rows are favorable at a cost ratio at or below `0.95`. District rows are favorable when curtailment is at or below `0.5 kW`. Those are source-specific tests. The pooled audit combines them under a single label, so always disclose which rows are being compared. [Fairness inputs and methods](../src/governance/fairness.py)
 

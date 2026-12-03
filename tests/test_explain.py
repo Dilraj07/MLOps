@@ -4,7 +4,20 @@ import pytest
 
 from src.explain.attributor import SimpleGradientAttributor
 from src.explain.faithfulness import FaithfulnessChecker
+from src.explain.shapley import group_shapley_values
 from src.explain.templates import ExplanationGenerator
+
+
+def test_exact_group_shapley_shares_an_interaction():
+    observations = np.array([[0.0, 0.0, 20.0], [2.0, 4.0, 20.0]])
+    baseline, actions, values = group_shapley_values(
+        lambda batch: batch[:, 0] * batch[:, 1] + batch[:, 2],
+        observations,
+        [(0,), (1,)],
+    )
+    assert baseline == 24.0
+    np.testing.assert_allclose(values, [[-2.0, -2.0], [2.0, 2.0]])
+    np.testing.assert_allclose(baseline + values.sum(axis=1), actions)
 
 
 def test_explanation_generator_battery():

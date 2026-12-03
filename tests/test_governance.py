@@ -124,6 +124,10 @@ def test_policy_enforcement_blocks_production_and_allows_when_satisfied(gov_env:
         },
     )
     assert r_reg.status_code == 200
+    gov_headers = {"Authorization": f"Bearer {gov_tok}"}
+    before_risks = client.get("/governance/risks?model_id=sac_gov_test_v1", headers=gov_headers)
+    assert before_risks.status_code == 200
+    assert before_risks.json()["assessments"] == []
 
     # 2. Attempt to promote to production WITHOUT model card, risk assessment, or approval -> BLOCKED (403)
     r_block = client.post(
@@ -162,10 +166,27 @@ def test_policy_enforcement_blocks_production_and_allows_when_satisfied(gov_env:
     # 4. Complete Risk Assessment
     r_risk = client.post(
         "/governance/risks/sac_gov_test_v1/assess",
-        headers={"Authorization": f"Bearer {gov_tok}"},
-        json={"overall_tier": "high", "purpose_and_use": "Energy dispatch"},
+        headers=gov_headers,
+        json={
+            "overall_tier": "high",
+            "purpose_and_use": "Simulated energy dispatch",
+            "incorrect_prediction_impact": "May leave an EV undercharged in simulation",
+        },
     )
     assert r_risk.status_code == 200
+    r_risks = client.get("/governance/risks?model_id=sac_gov_test_v1", headers=gov_headers)
+    assert r_risks.status_code == 200
+    [assessment] = r_risks.json()["assessments"]
+    assert assessment["assessment_id"] == r_risk.json()["assessment_id"]
+    assert assessment["assessed_by"] == "@carol_gov"
+    assert assessment["incorrect_prediction_impact"] == "May leave an EV undercharged in simulation"
+    r_models = client.get("/governance/models", headers=gov_headers)
+    assert r_models.status_code == 200
+    model = next(m for m in r_models.json()["models"] if m["model_id"] == "sac_gov_test_v1")
+    assert model["risk_tier"] == "high"
+    events = gov_audit.query_audit_events(model_id="sac_gov_test_v1", action="risk_assessment_submitted")
+    assert len(events) == 1
+    assert events[0]["resource_id"] == assessment["assessment_id"]
 
     # 5. Submit HITL Approval Request (as Dave)
     r_sub = client.post(

@@ -666,6 +666,40 @@ p { margin: 0; }
 .badge--bad { background: var(--bad-soft); color: var(--bad); border-color: rgba(185, 28, 28, 0.25); }
 .badge--amber { background: var(--amber-soft); color: var(--amber-ink); border-color: rgba(242, 169, 59, 0.45); }
 
+.gov-attribution-row {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr) 4.5rem;
+  gap: 8px;
+  align-items: center;
+  margin-block: 8px;
+  font-size: 0.85rem;
+}
+
+.gov-attribution-row output { text-align: right; }
+
+.gov-attribution-track {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--surface-2, #edf1ee);
+}
+
+.gov-attribution-track--signed::after {
+  content: "";
+  position: absolute;
+  inset: -3px auto -3px 50%;
+  border-left: 1px solid var(--ink-soft);
+}
+
+.gov-attribution-track > span {
+  position: absolute;
+  height: 100%;
+  background: #22766a;
+  border-radius: 3px;
+}
+
+.gov-attribution-track > .gov-attribution-bar--negative { background: #a15210; }
+
 .subtabs {
   display: flex;
   flex-wrap: wrap;

@@ -1,6 +1,10 @@
 """Tests for IBM AI Fairness 360 (AIF360) data bias audit and Reweighing debiasing."""
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
+from src.governance.audit import query_audit_events, verify_audit_chain
 from src.governance.fairness import run_aif360_bias_audit
 from src.serving.api import app
 
@@ -35,3 +39,23 @@ def test_aif360_project_eval_and_endpoint():
     body = resp.json()
     assert body["algorithm"].startswith("Reweighing")
     assert abs(body["after"]["statistical_parity_difference"]) < 1e-3
+
+
+def test_reweighing_button_records_a_verified_audit_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The button returns weighted results and saves an event in the audit chain."""
+    monkeypatch.setenv("GOVERNANCE_DB_PATH", str(tmp_path / "governance.db"))
+    monkeypatch.setenv("AUTH_REQUIRED", "false")
+    client = TestClient(app)
+    resp = client.post("/governance/fairness/debias", json={})
+
+    assert resp.status_code == 200
+    report = resp.json()
+    assert report["sample_count"] > 0
+    assert "after" in report
+    [event] = query_audit_events(action="aif360_reweighing_audit")
+    assert event["outcome"] == "success"
+    details = event["details"]
+    assert details["sample_count"] == report["sample_count"]
+    assert details["library"] == report["library"]
+    assert details["spd_after"] == report["after"]["statistical_parity_difference"]
+    assert verify_audit_chain()["valid"] is True

@@ -13,6 +13,9 @@
 **Phase 2 Deliverable: Generalist RL Controller, Transfer Learning & Production MLOps Pipeline**  
 *Production MLOps architecture featuring W&B experiment tracking, Prefect workflow orchestration, FastAPI model serving, sandboxed Sim-to-Real Shadow Gateway, multi-building district grid coordination, Evidently drift monitoring, and Docker + Prometheus + Grafana monitoring.*
 
+The Governance dashboard shows registered model risk tiers and lets authorized reviewers [record and review risk assessments](docs/15-risk-register.md).
+Its [fairness audit](docs/GOVERNANCE_IN_PLAIN_ENGLISH.md#9-what-the-fairness-audit-measures) compares original and reweighted sample metrics and logs each manual run.
+
 ---
 
 ## 1. Executive Summary & Research Vision

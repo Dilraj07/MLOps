@@ -1,5 +1,7 @@
 # 15 — Risk Register
 
+In the Governance dashboard, open **Model Risk Classifications & Assessments** to see each registered model and its review status. The registered tier can exist before a reviewer has submitted an assessment. Users with the `assess_risk` permission can record the intended use, impact of errors, risk tier, and supporting evidence. The submission updates the registered tier and records the reviewer in the audit trail. Expand a model's assessment to see its review history.
+
 | ID | Risk | Impact | Mitigation / evidence |
 |---|---|---|---|
 | R-01 | Simulator does not support selected asset family | Invalid coverage claims | Inspect scenario schema; implement custom environment; document scope |

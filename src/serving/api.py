@@ -2123,10 +2123,16 @@ def _demo_get_model():
     return m
 
 
+def _governance_policy_snapshot() -> tuple[Any, Dict[str, Any]]:
+    """Read the active policy and its identity together for governance explanations."""
+    with _model_lock:
+        return _loaded_model, dict(_active_model_info)
+
+
 app.include_router(build_auth_router())
 app.include_router(build_demo_router(_demo_get_model, lambda: _active_model_info))
 app.include_router(build_model_intelligence_router())
-app.include_router(build_governance_router())
+app.include_router(build_governance_router(_governance_policy_snapshot))
 
 
 STATIC_DIR = os.getenv("STATIC_DIR", "static")

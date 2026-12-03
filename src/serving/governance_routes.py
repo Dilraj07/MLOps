@@ -4,7 +4,7 @@ auditable MLOps governance APIs with backend RBAC enforcement.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -211,7 +211,7 @@ class UpdateIncidentRequest(BaseModel):
     remediation_notes: str = ""
 
 
-def build_governance_router() -> APIRouter:
+def build_governance_router(get_policy_snapshot: Callable[[], tuple[Any, Dict[str, Any]]]) -> APIRouter:
     """Create the ``/governance`` FastAPI router."""
     router = APIRouter(prefix="/governance", tags=["governance"])
 
@@ -219,6 +219,21 @@ def build_governance_router() -> APIRouter:
     @router.get("/overview")
     async def overview(user: Optional[AuthUser] = Depends(require_permission("view_governance"))) -> Dict[str, Any]:
         return gov_service.get_dashboard_overview()
+
+    @router.get("/policy-explainability")
+    def policy_explainability(
+        user: Optional[AuthUser] = Depends(require_permission("view_governance")),
+    ) -> Dict[str, Any]:
+        """Explain the active policy's requested actions on a residential battery replay."""
+        from src.serving.governance_explain import explain_battery_policy
+
+        model, model_info = get_policy_snapshot()
+        if model is None:
+            raise HTTPException(status_code=503, detail="No active policy is loaded.")
+        try:
+            return {"model_id": model_info.get("model_id"), **explain_battery_policy(model)}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # ── 2. Model Identity, Registry & Lifecycle History ─────────────────────────
     @router.get("/models")
@@ -740,15 +755,19 @@ def build_governance_router() -> APIRouter:
     async def fairness_debias(
         user: Optional[AuthUser] = Depends(require_permission("view_governance")),
     ) -> Dict[str, Any]:
+        """Return the reweighing report and record the run in the audit chain."""
         from src.governance.fairness import run_aif360_bias_audit
         report = run_aif360_bias_audit()
-        gov_service.audit.log_event(
+        gov_audit.record_audit_event(
             category="governance",
             action="aif360_reweighing_audit",
             actor=_actor_handle(user),
             actor_role=_actor_role(user),
-            outcome="debiased" if report.get("bias_removed") else "audited",
+            resource_type="fairness_report",
+            resulting_state=report.get("status", "reweighed"),
             details={
+                "library": report.get("library"),
+                "data_source": report.get("data_source"),
                 "sample_count": report.get("sample_count"),
                 "spd_before": (report.get("before") or {}).get("statistical_parity_difference"),
                 "spd_after": (report.get("after") or {}).get("statistical_parity_difference"),
