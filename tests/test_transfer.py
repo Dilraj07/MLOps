@@ -1,11 +1,13 @@
 """Tests for transfer learning diagnosis and adapters."""
+from unittest.mock import Mock
+
 import numpy as np
 import pytest
 
 from src.assets.schema import AssetDescriptor
 from src.compatibility.checker import CompatibilityChecker, CompatibilityReport, TransferVerdict
 from src.transfer.adapter import ActionAdapter, ConstraintMask, ObservationAdapter
-from src.transfer.diagnosis import FailureCause, TransferFailureDiagnoser
+from src.transfer.diagnosis import DiagnosisResult, FailureCause, TransferFailureDiagnoser
 
 
 @pytest.fixture
@@ -27,6 +29,28 @@ def sample_compat_report(sample_descriptor):
                           "dynamics": 0.3, "constraints": 0.5, "timescale": 1.0},
         nearest_train_asset="battery_10kwh",
     )
+
+
+def test_onboarding_returns_zero_shot_kpis_when_diagnosis_skips_retraining(
+    monkeypatch, sample_descriptor, sample_compat_report,
+):
+    from src.pipeline import flows, telemetry
+
+    kpis = {"cost_total": 1.2}
+    diagnosis = DiagnosisResult(primary_cause=FailureCause.ACTION_SPACE_MISMATCH, retrain_budget=0)
+    tracker = Mock(wandb_run_id=None)
+    tracker.run_stage.side_effect = [
+        sample_descriptor, sample_compat_report, {"kpis": kpis}, {"decision": "FAIL"}, diagnosis,
+    ]
+    monkeypatch.setattr(flows, "wandb", None)
+    monkeypatch.setattr(telemetry, "PipelineExecutionTracker", Mock(return_value=tracker))
+
+    result = flows.onboard_new_asset.fn("asset.yaml", "generalist.zip", "test", {}, [])
+
+    assert result["status"] == "requires_adapter_or_manual_review"
+    assert result["kpis"] == kpis
+    assert result["diagnosis"] is diagnosis
+    tracker.publish_prefect_artifacts.assert_called_once_with(final_status="COMPLETED")
 
 
 def test_diagnosis_detects_action_mismatch(sample_descriptor, sample_compat_report):

@@ -335,6 +335,7 @@ def _shadow_policy_fn(obs: np.ndarray) -> List[float]:
 def _load_sb3_model(model_path: str, algorithm: str = "SAC"):
     """Load an SB3 policy from disk without allocating a full training replay buffer."""
     from stable_baselines3 import PPO, SAC
+
     from src.serving.model_compat import load_sb3_model
 
     alg_class = SAC if algorithm == "SAC" else PPO

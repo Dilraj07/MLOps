@@ -277,12 +277,12 @@ def onboard_new_asset(
 
         # 8. Few-shot fine-tuning (using active/optimized descriptor)
         if diagnosis.retrain_budget <= 0:
-            print(f"Skipping few-shot fine-tuning (budget=0 for {diagnosis.primary_failure.value}); returning diagnosis.")
+            print(f"Skipping few-shot fine-tuning (budget=0 for {diagnosis.primary_cause.value}); returning diagnosis.")
             tracker.publish_prefect_artifacts(final_status="COMPLETED")
             return {
                 "status": "requires_adapter_or_manual_review",
                 "diagnosis": diagnosis,
-                "kpis": zero_shot_kpis,
+                "kpis": eval_results["kpis"],
                 "active_descriptor": active_descriptor.to_dict(),
                 "wandb_run_id": tracker.wandb_run_id,
             }
